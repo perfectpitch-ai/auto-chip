@@ -14,7 +14,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 例如，验证 FIFO 在反压期间能否保持输出稳定时，设计侧负责实现握手逻辑，验证侧独立编写断言并通过注错检查断言能否发现故障。若回归失败，评审会结合采样时序和检查结果判断应修改 RTL、验证环境还是接口约定。修复后重新执行自检、回归和评审。
 
-**v0.3.0** 在单机上串行调度任务。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要另行配置模型、容器、EDA 工具、许可证及适配器。仓库不包含 VCS 适配器。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
+**v0.3.0** 在单机上串行调度任务。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
 ## 飞书云文档
 
@@ -202,6 +202,8 @@ PY
 
 ### 2.4 第 4 步：准备外部运行环境（镜像、网络、认证与适配器）
 
+Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#fastone-runtime)。下面的 Docker 配置示例用于其他部署。
+
 `init` 只建骨架。跑真实任务前，先确认本机容器服务正常（`docker version` / `docker info`），并准备好下表 6 项外部依赖（若团队已有现成部署，直接向运维获取对应镜像摘要、网络名、认证方式和适配器即可）：
 
 | 准备项 | 填到哪里 / 放到哪里 | 就绪条件 |
@@ -211,14 +213,9 @@ PY
 | **Agent 受控网络** | `agents.yaml` 的 `network` | 事先建好并限制出口只通模型服务；配置文件里的 `network_reviewed: true` 只是人工确认标记，不会自动建网或配防火墙 |
 | **EDA 受控网络** | `tools.yaml` 的 `network` | 能访问所需许可证服务；如果工具完全离线，直接填 `none` |
 | **Agent 认证** | [`config/cli.json`](#agent-auth) | 宿主机保存私有网关凭据，框架负责启动所选 CLI |
-| **EDA 工具适配器** | `framework/adapters/vcs_adapter.py` | **需由部署方提供（工程不自带）**，负责把框架命令翻译成 VCS 等具体工具调用并输出标准结果 |
+| **EDA 工具适配器** | `framework/adapters/vcs_adapter.py` | 内置适配器执行 VCS 编译、仿真、自检和 URG 覆盖率采集 |
 
-如果团队已准备好适配器（假设在 `/home/chip/tool-adapters/vcs_adapter.py`），把它放到共享适配器目录：
-
-```sh
-cp /home/chip/tool-adapters/vcs_adapter.py framework/adapters/vcs_adapter.py
-ls -l framework/adapters/vcs_adapter.py
-```
+四个工具共用入口 `["python3", "/adapters/vcs_adapter.py"]`。选择该入口后，框架会向相应角色说明工程交付格式，自动将本轮仿真目录只读挂载给覆盖率任务。适配器要求独立的 Verilog/SystemVerilog 源文件和 `engineering/verification/vcs.json`。自定义工具请使用独立文件名，避免触发内置适配器专用约定。
 
 宿主机上的 `framework/adapters/` 会以只读方式挂载到 EDA 容器里的 `/adapters/`，因此下面配置里的命令统一写 `/adapters/vcs_adapter.py`。需要自己构建镜像或编写适配器时，分别参考 `framework/containers/` 下的 Dockerfile 和 [工程实现说明书 · 第 6 章](IMPLEMENTATION.md#6-eda-执行与工具适配合同)。
 
@@ -327,7 +324,7 @@ PY
 # DEMO_REAL_CONFIG_END
 ```
 
-> 如果 EDA 工具需要许可证环境变量，必须写进 `tools.yaml` 的 `environment` 字段，仅在宿主机终端里 `export` 不会透传进容器。
+> 使用 Docker/Podman 时，如果 EDA 工具需要许可证环境变量，必须写进 `tools.yaml` 的 `environment` 字段，仅在宿主机终端里 `export` 不会透传进容器。
 
 下面的命令校验 5 份部署配置的 JSON 语法。`cli.json` 由下一步的 `doctor` 检查。
 
@@ -590,7 +587,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 | 参数 | Agent 默认 / EDA 默认 | 说明 |
 | --- | --- | --- |
-| `runtime` | `"docker"` / `"docker"` | 容器运行时，支持 `docker` 或 `podman` |
+| `runtime` | `"docker"` / `"docker"` | 容器运行时，支持 `docker`、`podman` 和站点专用的 `singularity` |
 | `image` | `null` / `null` | 本机已存在的镜像摘要（`镜像名@sha256:64位摘要`），运行时不会自动拉取 |
 | `network` | `"none"` / `"none"` | 容器网络名。禁止 `host`、默认 `bridge`/`default` 及共享网络；Agent 须指向只放行模型服务的受控网络，离线 EDA 可填 `none` |
 | `network_reviewed` | `false` / `false` | 人工确认该网络已落实出口限制（设为 `true` 不会自动建网） |
@@ -630,7 +627,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 - **4 个基础工具**：`build`（编译）、`verification_selftest`（验证自检）、`simulate`（仿真）、`coverage`（覆盖率）。
 - **4 个扩展检查工具**（默认关闭）：`check_lint`、`check_cdc`、`check_formal`、`check_synthesis`。它们是可选工具能力，没有增加额外流程阶段；最终回归必须跑哪些工具，以已评审验证方案里的验收矩阵为准。
 
-单个工具的配置示例（假设部署方已提供 `/adapters/vcs_adapter.py`）：
+单个工具的配置示例（使用内置 VCS 适配器）：
 
 ```json
 {
@@ -851,7 +848,7 @@ harness-project/
 │   ├── core/                         # 控制器、Agent/EDA 执行器、评审计票、产物存储
 │   ├── stages/                       # 四个阶段的编排脚本
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
-│   ├── adapters/                     # 放置部署方提供的 EDA 适配器
+│   ├── adapters/                     # 内置 VCS/URG 适配器和工程格式说明
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
 │   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
 │   ├── roles/                        # 7 类 Agent 角色说明

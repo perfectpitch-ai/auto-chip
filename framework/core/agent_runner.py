@@ -128,7 +128,10 @@ def _preflight(config, agent, *, block=None):
     errors = []
     key = None
     runtime = config.get("runtime")
-    if runtime not in ("docker", "podman") or not shutil.which(runtime):
+    if runtime == "singularity":
+        from . import fastone
+        errors.extend(fastone.preflight(config, JOB_KIND))
+    elif runtime not in ("docker", "podman") or not shutil.which(runtime):
         errors.append("未安装配置的 Docker/Podman 运行时")
     if not re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}", config.get("image") or ""):
         errors.append("镜像必须使用已存在的 name@sha256:摘要")
@@ -142,7 +145,7 @@ def _preflight(config, agent, *, block=None):
     network = config.get("network", "none")
     if network in ("host", "bridge", "default") or str(network).startswith("container:"):
         errors.append("禁止 host/default/共享容器网络")
-    if network != "none" and not config.get("network_reviewed"):
+    if runtime != "singularity" and network != "none" and not config.get("network_reviewed"):
         errors.append("需确认专用网络的出口限制，不能直接开放宿主网络")
     if agent:
         if network == "none":
@@ -213,6 +216,9 @@ def _save_logs(runtime, target, record_path, key):
 
 def execute(config, record_path, mounts, command, timeout, env=None, *, api_key=None):
     """容器名与任务记录稳定关联；调度器重启后查询旧作业，绝不盲目重跑。"""
+    if config["runtime"] == "singularity":
+        from . import fastone
+        return fastone.execute(JOB_KIND, config, record_path, mounts, command, timeout, api_key)
     record_path = Path(record_path)
     runtime = config["runtime"]
     identity = digest({"record": str(record_path.resolve())})[:24]
@@ -292,6 +298,8 @@ def require_quiet_jobs(block, run_id):
         if record.get('state') in ('EXITED','TIMEOUT'):
             continue
         runtime=record.get('runtime','docker')
+        if runtime == 'singularity':
+            raise NeedsHuman('上次 Fastone 作业尚未确认终止，请核对作业 '+record['name'])
         if not shutil.which(runtime):
             raise NeedsHuman('无法查询旧外部作业；请先恢复容器运行时')
         current=inspect(runtime,record.get('container_id', record['name']))
@@ -302,13 +310,19 @@ def require_quiet_jobs(block, run_id):
 def probe(config, directory):
     """部署后运行真实边界探针：未挂载宿主诱饵必须不可读，输入必须不可写。"""
     directory = Path(directory)
+    if config.get('runtime') == 'singularity':
+        import uuid
+        directory = directory / uuid.uuid4().hex
     inp, work = directory/"input", directory/"work"
     inp.mkdir(parents=True, exist_ok=True); work.mkdir(parents=True, exist_ok=True)
     bait = directory/"forbidden-host-secret"
     bait.write_text("boundary-test-only")
     (inp/"readonly").write_text("readable")
     program = "import os,pathlib; assert not pathlib.Path(%r).exists(); assert not pathlib.Path('/var/run/docker.sock').exists(); assert pathlib.Path('/input/readonly').read_text()=='readable';\ntry:\n pathlib.Path('/input/readonly').write_text('bad')\n raise AssertionError('input writable')\nexcept PermissionError: pass\nexcept OSError as e: assert e.errno in (13,30)\nprint('BOUNDARY_PROBE_PASS')" % str(bait.resolve())
-    return execute(config, directory/"probe.json", [(inp,"/input",True),(work,"/work",False)], ["python3","-c",program],60)
+    result = execute(config, directory/"probe.json", [(inp,"/input",True),(work,"/work",False)], ["python3","-c",program],60)
+    if result.get("exit_code") or b"BOUNDARY_PROBE_PASS" not in (directory/"probe.stdout").read_bytes().splitlines():
+        raise NeedsHuman("隔离探针失败，请检查 "+str(directory))
+    return result
 
 
 def execute_task(ctx, task):

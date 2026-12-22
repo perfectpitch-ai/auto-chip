@@ -281,10 +281,10 @@ harness.py (main)
 - `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`。启用 `cli.json` 时，省略 `model` 或设为 `null` 将使用 `gpt-6.3-astra`。生效的模型 ID 写入基线并通过 `--model` 传给 Codex。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
 
 - 未启用私有 JSON 时，`auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
-- 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。
+- Docker/Podman 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。
 - Codex 启动的 Shell 默认排除该变量。导出作业日志时会替换本次读取到的密钥原文。这些措施只能减少意外暴露。Codex 进程能读取密钥，容器内同权限进程、原始容器日志、历史输出和模型网关都属于需要保护的范围。请使用可信镜像和独立的限额凭据，限制出站访问。不要把调试日志直接公开。
 
-### 5.3 内置容器安全边界
+### 5.3 Docker 和 Podman 的隔离边界
 
 `agent_runner.py` 与 `eda_runner.py` 各自实现一套完整的容器生命周期管理（`preflight`、`container_args`、`inspect`、`execute`、`require_quiet_jobs` 和 `probe`），把容器名绑定到 `state/jobs/` 下的持久化作业记录中，支持崩溃后按名查询旧容器。
 
@@ -297,6 +297,33 @@ harness.py (main)
 - 任务超时后框架会尝试停止容器并保存已产生的日志；如果容器未能确认停止，作业状态会记为 `STOP_UNCONFIRMED`，后续恢复不会盲目假定旧任务已经退出。
 
 ---
+
+<a id="fastone-runtime"></a>
+### Fastone 上的 Singularity 与 Slurm
+
+运行时按 Block 显式选择。默认 Docker 和 Podman 的参数与密钥路径保持原样。Fastone 站点使用 `core/fastone.py` 在登录节点执行模型任务，通过 `srun -p compute` 提交 EDA 作业。两个执行器的输入、提交、证据和验收格式不变。需要站点提供 Python 3.12、Singularity、Slurm、Codex CLI、VCS S-2021.09-SP2 和 Verdi T-2022.06 的 URG。路径定义在站点后端，迁移前需逐项核对。
+
+| 文件 | Fastone 设置 |
+| --- | --- |
+| `config/cli.json` | 继续使用私有配置，网关用 HTTPS，模型 ID 以网关实际支持的值为准。只允许文件所有者读写 |
+| `config/agents.yaml` | 选 `runtime=singularity`、`network=fastone-model`，提供 `codex_sha256`。镜像格式为 `/绝对路径/镜像.sif@sha256:64位摘要` |
+| `config/tools.yaml` | 同样固定 SIF 和摘要，选 `runtime=singularity`、`network=fastone-license`，设置站点的 `license_vendor_port`，`environment` 留空。四个工具入口统一为 `["python3", "/adapters/vcs_adapter.py"]` |
+| `config/project.yaml` | 明确每轮 Agent 任务次数和工作区字节数上限。Agent 次数按任务尝试计数，一次尝试可包含多次模型请求 |
+
+**隔离方式。** 两类容器只启用回环网络，使用独立的 PID、IPC 和临时目录。每次启动校验 SIF，模型任务另校验 Codex 摘要。容器入口 `fastone_bridge.py` 核验普通用户、无有效 Linux capabilities、禁止提升权限和只读输入。镜像、宿主工具库和框架自身仍需由可信部署方维护。
+
+- 默认 Codex 保持 `workspace-write`。该站点旧内核不能嵌套 bubblewrap，部署时显式选 `agent_isolation=singularity`。容器入口确认自己是 PID 1、挂载范围符合白名单后，才在容器内部将 Codex 的内层模式改为 `danger-full-access`，隔离由外层 Singularity 承担。此时 CLI 可以写入本角色会话、工作区、提交目录和容器可写临时区域。不得在宿主直接使用此内层模式。
+- 每次 Agent 任务建立专用 Unix socket。宿主通过标准输入向代理进程提供真实密钥。代理只接受配置模型的 Responses 请求，通过 HTTPS 转发到已配置网关。容器仅见本地占位凭据。授权的任务材料会发送到该网关。
+- EDA 不启动模型代理。许可服务地址来自站点初始化脚本，只转发管理端口与配置中的 vendor 端口。许可服务重启后若端口变化，需要核对站点设置并重跑计数器示例。Verdi 在这里提供 URG，未配置图形界面。
+- EDA 使用 Slurm 资源申请。进程限制包括 CPU 亲和性、每进程虚拟地址空间上限以及按实际用户统计的进程上限。它们不提供整个作业的硬性 cgroup 配额。若记录停在 `CREATING` 或 `RUNNING`，先按作业名和 Slurm ID 核对队列与私有日志。未确认旧作业结束时框架会阻止重复派发。
+
+在部署目录执行以下命令可复检隔离与 EDA，不会调用模型。每次为计数器选用新目录，报告位于该目录的 `report.json`。独立运行 EDA 示例无需业务 SPEC。正式启动前需补齐真实输入并通过 `doctor`。
+
+```bash
+python3.12 -B framework/harness.py isolation-probe --target both --block blocks/fastone
+python3.12 -B examples/fastone_counter/run.py --deployment blocks/fastone --block "blocks/counter-$(date +%Y%m%d-%H%M%S)"
+python3.12 -B framework/harness.py doctor --block blocks/fastone
+```
 
 ## 6. EDA 执行与工具适配合同
 
@@ -316,7 +343,7 @@ stage3_verify → eda_runner.run
 stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 → 交 3.5 评审
 ```
 
-> 框架本身只定义通用接口，不自带针对特定芯片或特定商业 EDA 环境的适配器，也不内置商业工具及许可证。
+> 工程包含 [VCS / URG 适配器](framework/adapters/README.md)。商业工具和许可证由部署环境提供。内置适配器要求仿真成功后才采集覆盖率，由执行器把同轮仿真工作目录只读挂载到 `/upstream/simulate`。
 
 ### 6.2 适配器的输入、输出与校验规则
 

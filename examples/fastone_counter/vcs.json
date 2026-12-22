@@ -1,0 +1,7 @@
+{
+  "top": "tb",
+  "sources": ["design/counter.sv", "verification/tb.sv"],
+  "dut_modules": ["counter"],
+  "config": "default",
+  "seed": 1
+}

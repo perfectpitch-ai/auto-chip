@@ -361,6 +361,46 @@ def allowed_sources(state, task):
     return result
 
 
+def _vcs_instructions(state, task):
+    """只发固定的编译与回报格式，部署的命令、路径和环境变量不进入角色输入。"""
+    role = task["role_type"]
+    if role not in ("design_plan", "design_impl", "verification_plan", "verification_impl",
+                    "plan_reviewer", "result_reviewer"):
+        return ""
+    tools = state["baseline"]["configs"].get("tools", {}).get("tools", {})
+    # 与 eda_runner 中启用 VDB 交接的入口一致，避免影响其他适配器或混合部署。
+    for tool in ("build", "verification_selftest", "simulate", "coverage"):
+        item = tools.get(tool, {})
+        if not item.get("enabled") or item.get("command", [])[:2] != ["python3", "/adapters/vcs_adapter.py"]:
+            return ""
+
+    common = """
+## VCS / URG 工程约定
+
+本轮使用内置适配器。方案须把本侧实现需要的模块名、端口、位宽、时钟、复位与观测约定写全。首次实现的业务依据只来自本侧方案。修复和评审仍限于任务授权范围。
+设计侧将完整 RTL 与观测适配合并为 engineering/design/dut.sv。DUT 顶层模块名沿用原始输入，未指定时统一用 dut。接口和行为不得猜测。
+使用可直接编译的独立 SystemVerilog 源码，不依赖 include、宏定义、DPI、$system、$fopen、脚本、外部库或额外编译选项。若原始要求无法用这套工具满足，按角色规则报告冲突，保留原标准。
+"""
+    if role in ("design_plan", "design_impl") or task.get("review_group") == "2.4":
+        return common
+    return common + """
+### 验证工程和验收矩阵
+
+- 验证方案必须完整写明 contracts/acceptance.json 中的检查 ID、自检 ID、模式、expected_checker、覆盖目标、配置与门槛。接口确认后两份材料须一致，验证实现只从方案取得这些信息。
+- 相同配置下 required_tools 先列 simulate 再列 coverage，构建与环境自检由前序阶段执行。只支持一对 coverage_targets，code 取 URG LINE，functional 取 GROUP。两项 config 都用 default，门槛须有原文依据。用真实 covergroup 采集功能覆盖。required_selftests 必须包括 positive、negative、end_to_end。
+- 验证侧实现交付 engineering/verification/tb.sv（顶层 tb，含独立参考模型和检查器）和 engineering/verification/vcs.json。下例中 dut_modules 改为实际 DUT 模块名。sources 相对 engineering/，只引用设计侧约定文件，不提交或复制设计代码。
+{"top":"tb","sources":["design/dut.sv","verification/tb.sv"],"dut_modules":["dut"],"seed":1,"config":"default"}
+
+### 仿真标记
+
+TB 用 $value$plusargs("HARNESS_MODE=%s", mode) 取模式。自检另读 HARNESS_SELFTEST=%s 取得自检 ID。每个 HARNESS_ 标记单独占一行，尖括号替换为实际值，不打印其他同前缀行。
+- simulate 回归按 required_checks 逐项汇总真实比较，每个 ID 恰好打印一次 HARNESS_CHECK <检查ID> PASS 或 HARNESS_CHECK <检查ID> FAIL。
+- positive 正常样本通过时只打印 HARNESS_CHECK <expected_checker> PASS，误报须使仿真失败。
+- negative 在检查器输入注错，end_to_end 在 DUT 事务路径实际注错。两种模式在注错点打印 HARNESS_INJECT <自检ID>，随后仅在对应检查器确实发现预期错误时打印 HARNESS_DETECTED <expected_checker>。漏检、错检或意外错误均须失败。
+- 每次仿真完成全部检查后最后打印 HARNESS_DONE <mode>。通过标记必须来自真实判定。评审核对检查逻辑、注错路径和覆盖范围，不能仅凭日志标记通过。
+"""
+
+
 def prepare(block, framework, state, task):
     """只挂载这里生成的输入包，源工程、历史、其他角色目录均不进入容器。"""
     base = task_workspace(block, task)
@@ -388,6 +428,7 @@ def prepare(block, framework, state, task):
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
     instructions = (Path(framework) / "AGENTS.md").read_text() + "\n" + (
         safe_file(framework, state["baseline"]["configs"]["agents"]["role_files"][task["role_type"]])).read_text()
+    instructions += _vcs_instructions(state, task)
     atomic_write(input_dir / "AGENTS.md", instructions)
     # 模版属于格式约定，不扩充业务输入；只发送本任务允许生成的模版。
     for name in task.get("outputs", []):

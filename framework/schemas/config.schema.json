@@ -175,7 +175,8 @@
         "runtime": {
           "enum": [
             "docker",
-            "podman"
+            "podman",
+            "singularity"
           ]
         },
         "image": {
@@ -257,6 +258,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "agent_isolation": {
+          "enum": ["workspace-write", "singularity"]
+        },
+        "codex_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "codex_binary": {
           "type": "string"
         },
@@ -322,7 +330,8 @@
         "runtime": {
           "enum": [
             "docker",
-            "podman"
+            "podman",
+            "singularity"
           ]
         },
         "image": {
@@ -623,6 +632,11 @@
             "check_synthesis"
           ],
           "additionalProperties": false
+        },
+        "license_vendor_port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
         },
         "environment": {
           "type": "object",
