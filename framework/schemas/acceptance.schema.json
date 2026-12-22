@@ -130,10 +130,38 @@
               "check_lint",
               "check_cdc",
               "check_formal",
-              "check_synthesis"
+              "check_synthesis",
+              "check_rdc"
             ]
           },
           "minItems": 2
+        },
+        "regression_matrix": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "config": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "seeds": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              }
+            },
+            "required": [
+              "config",
+              "seeds"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

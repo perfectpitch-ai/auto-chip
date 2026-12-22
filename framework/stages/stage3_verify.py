@@ -6,7 +6,7 @@
 import json
 from core import artifacts as a, agent_runner, eda_runner, review
 from .stage1_input import ORIGINALS, task
-from .stage2_plan import DP, VP, OBS, ACC, feedback_for, revise
+from .stage2_plan import DP, VP, OBS, ACC, revise
 
 DESIGN_ISSUES = 'docs/设计实现问题清单.md'
 VERIFICATION_ISSUES = 'docs/验证实现问题清单.md'
@@ -45,6 +45,7 @@ def require_quiet(ctx):
 
 
 def implementation_problem(ctx,item,reason):
+    item.pop('issue_id',None)
     side='design' if item['id']=='3.1' else 'verification'
     name=DESIGN_ISSUES if side=='design' else VERIFICATION_ISSUES
     value={'task_id':item['id'],'attempt':item['attempt'],'basis_hash':item['basis_hash'],
@@ -123,23 +124,35 @@ def execution_documents(ctx,item):
 def schedule_repair(ctx,side,manual_feedback=None,issue_id=None,records=None,gate=None):
     """修复重用实现角色与会话，任务 attempt 递增；每次派发计一次尝试。"""
     gate=gate or eda_runner.acceptance_gate(ctx.block,ctx.state)
-    records=records or [ctx.state['tasks'][k]['record'] for k in ('3.5.r1','3.5.r2','3.5.r3') if 'record' in ctx.state['tasks'][k]]
-    votes=[r['packet']['review'] for r in records if r['packet']['review']['verdict']==side]
-    checks=sorted({k for v in votes for k in v['check_ids']}) or gate['failures']
-    refs=sorted({k for v in votes for k in v['feedback']['requirement_ids']})
-    issue=ctx.state['issues'].get(issue_id) if issue_id else review.identify_issue(ctx.state['issues'],checks,refs)
-    if not issue:
-        raise a.HarnessError('修复缺少有效问题编号')
+    if gate.get('infra_error'):
+        raise a.HarnessError('执行异常应先补齐执行证据，不能派发实现修复')
+    if not issue_id:
+        # 未指定问题的人工路由只有唯一在途问题时才可自动选取。
+        active = [i for i in ctx.state['issues'].values() if not i['resolved'] and i.get('group') == '3.5']
+        if len(active) > 1:
+            raise a.HarnessError('存在多个未决问题，须指定修复问题编号')
+        if active:
+            issue_id = active[0]['id']
+        elif manual_feedback is not None:
+            review.controlled(ctx.block,ctx.state,manual_feedback,'candidate',side)
+            target = dict(feedback=manual_feedback, config='manual', location=None,
+                          check_ids=sorted(set(gate['failures']) & set(gate['measures'])))
+            issue_id = review.ballot.issue_key('3.5',target)
+            ctx.state['issues'].setdefault(issue_id,dict(
+                id=issue_id,group='3.5',target=target,check_ids=target['check_ids'],
+                requirement_ids=manual_feedback.get('requirement_ids',[]),repairs=0,stagnant=0,
+                resolved=False,last_measures={},awaiting_evaluation=False,history=[]))
+        else:
+            raise a.HarnessError('没有可归因的在途问题，请提供受控反馈')
+    issue = ctx.state['issues'].get(issue_id)
+    if not issue or issue['resolved'] or issue.get('group')!='3.5':
+        raise a.HarnessError('修复缺少未关闭的结果问题编号')
     reason=review.stop_reason(issue)
     if reason:
         ctx.wait(ctx.state['tasks']['3.5'],reason,'iteration')
         return False
-    if manual_feedback is not None:
-        obs=ctx.state['artifacts'].get(OBS)
-        contract=json.loads(a.Store(ctx.block).get(obs['sha256'])) if obs else {'events':[]}
-        fb=review.sanitize(manual_feedback,a.original_requirement_ids(ctx.block,ctx.state),contract,issue['id'],side)
-    else:
-        fb=feedback_for(ctx,records,side,side,issue['id'])
+    raw = manual_feedback if manual_feedback is not None else issue['target']['feedback']
+    fb = review.controlled(ctx.block,ctx.state,raw,issue_id,side)
     source='3.1' if side=='design' else '3.2'
     key='feedback/'+a.task_key(ctx.state['tasks'][source])+'-repair.json'
     ctx.artifact(key,a.canonical(fb))
@@ -165,23 +178,13 @@ def result_review(ctx,item):
         gate['measures']['blocked:'+key]=0 if blocked else 100
         if blocked:gate['failures'].append('blocked:'+key)
     gate['passed']=not gate['failures']
-    for issue in ctx.state['issues'].values():
-        review.evaluate_progress(issue,gate)
     cycle=ctx.state['review_cycles'].get('3.5',0)
-    decision=review.tally(records,'3.5',gate,cycle,ctx.state['baseline']['configs']['workflow'])
-    # A fixed blocker remains a stop even if a reviewer renames it or proposes
-    # another supplement. A genuinely resolved issue is closed before this check.
-    reasons=[review.stop_reason(i) for i in ctx.state['issues'].values() if not i['resolved']]
-    reasons=[r for r in reasons if r]
-    if reasons and not (decision['action']=='advance' and gate['passed']):
-        decision.update(action='human',reason='；'.join(reasons))
+    decision=review.adjudicate(ctx,item,records,gate)
     record=ctx.decision_record(item,decision)
     name,body=a.review_report('3.5',records,record,gate)
     ctx.artifact('docs/'+name+'.md',body,item)
     action=decision['action']
     if action=='advance':
-        for issue in ctx.state['issues'].values():
-            issue.update(resolved=True,awaiting_evaluation=False)
         # Freeze the actual container tool entry and configured adapter sources
         # along with engineering, so delivery does not point to a mutable host script.
         ctx.artifact('replay/tool_driver.py',(ctx.framework/'tools/tool_driver.py').read_bytes(),item)
@@ -199,9 +202,11 @@ def result_review(ctx,item):
     elif action=='human':
         ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
     elif action=='repair':
-        schedule_repair(ctx,decision['verdict'],records=records,gate=gate)
+        schedule_repair(ctx,decision['verdict'],issue_id=decision['issue_id'],gate=gate)
     elif action=='revise':
-        revise(ctx,item['id'],records,decision['verdict'])
+        revise(ctx,item['id'],decision)
+    elif action=='supplement' and decision.get('recheck'):
+        review.recheck(ctx,item,decision)
     elif action=='supplement':
         ctx.state['review_cycles']['3.5']=cycle+1
         blocked=[k for k in ('3.1','3.2') if ctx.state['tasks'][k].get('outcome')!='COMPLETE']
@@ -212,6 +217,8 @@ def execute(ctx,item):
     if item['kind']=='decision':
         result_review(ctx,item)
     elif item['kind'] in ('agent','review'):
+        if item['kind']=='review':
+            review.prepare_review(ctx.state,item)
         record=agent_runner.execute_task(ctx,item)
         if item['kind']=='agent':
             implementation_problem(ctx,item,record['packet']['notes'])

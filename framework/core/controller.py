@@ -47,7 +47,7 @@ class Controller:
     def run_dir(self):
         return self.block/'runs'/self.state['run_id']
 
-    def initialize(self, block_id):
+    def initialize(self, block_id, assured=False):
         if self.state or (self.block/'config/project.yaml').exists():
             raise a.HarnessError('已有 Block，禁止覆盖初始化')
         a.identifier(block_id)
@@ -57,6 +57,9 @@ class Controller:
             value = a.read_json(source)
             if source.stem == 'project':
                 value['block_id'] = block_id
+                if assured:
+                    value['assurance']=dict(requirements=True,issue_review=True,implementation=True,
+                                            multi_model=True,isolation=True,rtl_checks=[])
             a.write_json(self.block/'config'/source.name, value)
         cli_path = self.block / 'config/cli.json'
         if not cli_path.exists() and not cli_path.is_symlink():
@@ -72,6 +75,8 @@ class Controller:
         if self.state:
             return
         cfg = a.configs(self.block)
+        if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
+            raise a.NeedsHuman('严格模式需在 config/cli.json 配置三种获准的 reviewer_models')
         validate_policy(cfg['workflow'])
         if cfg['project']['framework_version'] != VERSION:
             raise a.HarnessError('Block 固定的框架版本不匹配')
@@ -171,6 +176,8 @@ class Controller:
         task['role'] = task['role_base']+'-e'+str(self.state['epoch'])
         if task['kind'] == 'review':
             task['role'] += '-a'+str(task['attempt'])
+            from .review import assignment
+            task['assignment_snapshot']=assignment(self.state,task)
         task['basis_hash'] = a.task_basis(self.state, task)
         task['status'] = 'RUNNING'
         # Count remediation when dispatched, not only when code is successfully changed.
@@ -191,6 +198,10 @@ class Controller:
     def invalidate(self, root_ids):
         """失效依赖闭包并重建有效视图；问题计数、独立提交与旧证据保持不变。"""
         affected = set(root_ids)
+        # 单席重试仍属原复核轮。另两席的提交和已确认问题保持锁定，材料摘要由
+        # prepare_review 重新核对。重跑整个评审组或上游产物时则清除复核上下文。
+        single = self.state['tasks'][next(iter(affected))] if len(affected) == 1 else {}
+        retry_group = single.get('review_group') if single.get('kind') == 'review' else None
         while True:
             extra = {k for k, t in self.state['tasks'].items() if set(t['deps']) & affected}
             if extra <= affected:
@@ -198,6 +209,11 @@ class Controller:
             affected |= extra
         for key in affected:
             task = self.state['tasks'][key]
+            task.pop('model_audit', None)
+            task.pop('assignment_snapshot', None)
+            challenge = task.pop('challenge', None)
+            if key == retry_group and challenge and challenge['attempt'] == task['attempt']:
+                task['challenge'] = dict(challenge, attempt=task['attempt']+1)
             task['status'] = 'PENDING'
             task['attempt'] += 1
             for field in ('record', 'submission_hash', 'basis_hash', 'output_map', 'completed_order', 'result', 'outcome', 'error'):
@@ -207,6 +223,15 @@ class Controller:
         kept = {n: e for n, e in self.state['artifacts'].items()
                 if e['task_id'] == 'system' or (n.startswith('engineering/') and root_ids != ['1'])
                 or n in ('docs/设计修复记录.md', 'docs/验证修复记录.md')}
+        if '1' in affected:
+            # Retain previous attempts in the checkpoint store, never in the new task inputs.
+            kept.clear()
+            fresh=definitions()
+            for key,task in fresh.items():
+                task['attempt']=self.state['tasks'][key]['attempt']
+            self.state['tasks']=fresh
+            self.state['review_cycles']={}
+            self.state['sessions']={}
         tasks = sorted((t for t in self.state['tasks'].values() if t['status'] == 'DONE'), key=lambda t: t.get('completed_order', 0))
         for task in tasks:
             kept.update(task.get('output_map', {}))
@@ -214,6 +239,8 @@ class Controller:
             path = a.artifact_path(self.run_dir, name)
             if path.is_file():
                 path.unlink()
+        if '3.4' in affected:
+            self.state.pop('seed_extension',None)
         self.state['artifacts'] = kept
         for entry in kept.values():
             self.materialize(entry)
@@ -301,7 +328,23 @@ class Controller:
         if changed:
             if not accept_changes:
                 raise a.HarnessError('输入/配置/框架已变化，需要 --accept-changes')
+            if any(not p['resolved'] and ('target' not in p or 'group' not in p)
+                   for p in self.state['issues'].values()):
+                raise a.NeedsHuman('旧版未决问题缺少逐项复核信息，请保留原运行并在新 Block 重新执行')
+            if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
+                raise a.NeedsHuman('本项目要求三种评审模型，不得静默降级')
             validate_policy(cfg['workflow'])
+            # New evidence is mandatory after any baseline change. Retain approved seed
+            # requests, unless the new owner-approved matrix explicitly incorporates them.
+            self.state.pop('seed_extension',None)
+            extra=self.state.get('additional_seeds')
+            if extra and latest.get('scope_sha'):
+                new_scope=json.loads(a.Store(self.block).get(latest['scope_sha']))
+                matrix={row['config']:row['seeds'] for row in new_scope['regression_matrix']}
+                if set(extra)-set(matrix):
+                    raise a.NeedsHuman('新基线不含已追加种子的配置，请先确认新矩阵或在新 Block 运行')
+                remaining={cfg:[s for s in values if s not in matrix[cfg]] for cfg,values in extra.items()}
+                self.state['additional_seeds']={k:v for k,v in remaining.items() if v}
             latest['framework_hash'] = framework_hash(self.framework)
             self.state['baseline'] = latest
             self.state['epoch'] += 1

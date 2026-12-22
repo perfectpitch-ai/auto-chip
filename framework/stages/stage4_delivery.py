@@ -20,6 +20,10 @@ def finish(ctx,item,extra=None):
     if not frozen:
         problems.append('missing_approved_snapshot')
         frozen={'artifacts':{},'baseline_hash':ctx.state['baseline']['hash']}
+    if frozen.get('additional_seeds',{}) != ctx.state.get('additional_seeds',{}):
+        problems.append('seed_scope_changed')
+    if frozen.get('hash') != a.digest({k:v for k,v in frozen.items() if k!='hash'}):
+        problems.append('snapshot_checksum_changed')
     expected=copy.deepcopy(ctx.state)
     expected['artifacts']=frozen['artifacts']
     try:
@@ -70,7 +74,10 @@ def finish(ctx,item,extra=None):
         '需求与SPEC验收矩阵':a.table(['来源','条款','检查项','结论'],[[r.get('source'),r['id'],', '.join(r['checks']),
                       'PASS' if all(measures.get(c)==100 for c in r['checks']) else '未满足/缺证据'] for r in spec.get('requirements',[])]),
         '代码覆盖率与功能覆盖率':a.json_block(gate.get('coverage_results',[])),
-        '必要检查与自检':a.json_block({'checks':spec.get('required_checks',[]),'selftests':spec.get('required_selftests',[]),'actual':measures}),
+        '必要检查与自检':a.json_block({'checks':spec.get('required_checks',[]),'selftests':spec.get('required_selftests',[]),'actual':measures,
+                         'assurance':gate.get('assurance',{}),'additional_seeds':expected.get('additional_seeds',{}),
+                         'matrix_results':gate.get('matrix_results',[]),
+                         'execution_errors':gate.get('execution_errors',[])}),
         '评审与修复记录':a.json_block({'issues':ctx.state['issues'],'reports':[n for n in available if '评审' in n or '评分' in n or '修复记录' in n]}),
         '遗留问题与例外':a.json_block({'failures':gate['failures'],'unresolved_issues':report_data['unresolved_issues']})}
 
@@ -81,6 +88,8 @@ def finish(ctx,item,extra=None):
     a.atomic_write(delivery/'Block验收报告.md',report)
     for name,raw in available.items():
         a.atomic_write(a.artifact_path(delivery,name),raw)
+    if 'witnesses' in gate:
+        a.write_json(delivery/'witnesses.json',gate['witnesses'])
     cfg=ctx.state['baseline']['configs']
     a.write_json(delivery/'replay.json',{'framework_version':VERSION,'run_id':ctx.state['run_id'],
                   'tools':cfg['tools'],'approved_snapshot':frozen.get('hash'),

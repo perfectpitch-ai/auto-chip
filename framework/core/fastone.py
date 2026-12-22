@@ -93,16 +93,18 @@ def _bind(src, dst, ro):
     return ["--bind", str(src.resolve()) + ":" + dst + (":ro" if ro else ":rw")]
 
 
-def _agent_command(cfg, command, socket_dir, key, stack, timeout):
+def _agent_command(cfg, command, socket_dir, key, stack, timeout, *, audit=None):
     from core import model_proxy
     if not key or not cfg.get("model"):
         raise NeedsHuman("Fastone 需要已配置的模型网关")
-    stack.enter_context(model_proxy.serve(socket_dir / f"{PORT}.sock", cfg["api_base_url"],
-                                         key, cfg["model"], timeout))
     args = list(command)
     indices = [i for i, v in enumerate(args) if v.startswith("model_providers.harness.base_url=")]
     if len(indices) != 1 or args[:2] != ["codex", "exec"]:
         raise NeedsHuman("拒绝不受支持的 CLI 入口")
+    if args.count("--model") != 1 or args[args.index("--model")+1:args.index("--model")+2] != [cfg["model"]]:
+        raise NeedsHuman("Codex 请求模型与代理允许的模型不一致")
+    stack.enter_context(model_proxy.serve(socket_dir / f"{PORT}.sock", cfg["api_base_url"],
+                                         key, cfg["model"], timeout, audit=audit))
     args[indices[0]] = f'model_providers.harness.base_url="http://127.0.0.1:{PORT}/v1"'
     # 站点 0.154 版本早于以下功能，未知功能名会使 CLI 直接退出。
     absent = {"agent_message_board", "agent_message_board_mcp", "guardian_conversation_history_tools"}
@@ -113,7 +115,7 @@ def _agent_command(cfg, command, socket_dir, key, stack, timeout):
     return args
 
 
-def _run(request, key, tmpdir, stack):
+def _run(request, key, tmpdir, stack, *, audit=None):
     cfg, kind = request["config"], request["kind"]
     timeout = request["timeout"]
     image, sha = cfg["image"].rsplit("@sha256:", 1)
@@ -156,7 +158,7 @@ def _run(request, key, tmpdir, stack):
         args += _bind(CODEX, PATCH, True)
         spec["readonly"].append(PATCH)
         if not request["probe"]:
-            command = _agent_command(cfg, command, sockets, key, stack, timeout)
+            command = _agent_command(cfg, command, sockets, key, stack, timeout, audit=audit)
             spec["ports"] = [PORT]
             spec["external_sandbox"] = cfg.get("agent_isolation") == "singularity"
             if spec["external_sandbox"]:
@@ -166,6 +168,8 @@ def _run(request, key, tmpdir, stack):
                 spec["readonly"].extend(["/harness-bridge.py", "/run/harness", CODEX])
             spec["env"].update(CODEX_HOME="/codex", HARNESS_SESSION_KEY="local-only",
                                LANG="C.UTF-8", RAYON_NUM_THREADS=str(spec["cpus"]))
+        elif any(dst == "/codex" for _, dst, _ in mounts):
+            spec["env"]["CODEX_HOME"] = "/codex"
     args += [image, python, "-I", "-B", "/harness-bridge.py", json.dumps(spec)] + command
     with subprocess.Popen(args, cwd="/", stdin=subprocess.DEVNULL, env=_base_env(), start_new_session=True) as proc:
         try:
@@ -191,10 +195,12 @@ def _worker(path):
     write_json(path, record)
     key = None
     if request["kind"] == "agent" and not request["probe"]:
+        from core import model_proxy
         key = sys.stdin.buffer.readline(8194).strip().decode("ascii")
+        record["model_audit"] = model_proxy.new_audit(request["config"]["model"])
     try:
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="hfast-") as t, contextlib.ExitStack() as stack:
-            rc = _run(request, key, Path(t), stack)
+            rc = _run(request, key, Path(t), stack, audit=record.get("model_audit"))
         record.update(state="EXITED", exit_code=rc)
     except subprocess.TimeoutExpired:
         record.update(state="TIMEOUT", exit_code=124)
@@ -208,7 +214,7 @@ def _worker(path):
     return record["exit_code"]
 
 
-def execute(kind, cfg, path, mounts, command, timeout, key=None):
+def execute(kind, cfg, path, mounts, command, timeout, key=None, *, isolation_probe=False):
     """将调度记录与唯一外部作业绑定。进程重启后复用已结束的结果，未知状态不重发。"""
     if "api_key" in cfg or (kind != "agent" and key is not None):
         raise NeedsHuman("拒绝在调度配置或 EDA 中传递密钥")
@@ -216,7 +222,9 @@ def execute(kind, cfg, path, mounts, command, timeout, key=None):
     if errors:
         raise NeedsHuman("；".join(errors))
     path = Path(path).resolve()
-    probe = not any(dst in ("/job", "/codex") for _,dst,_ in mounts)
+    probe = isolation_probe or not any(dst in ("/job", "/codex") for _,dst,_ in mounts)
+    if isolation_probe and (key is not None or kind != "agent" or command[:3] != ["python3", "-I", "-c"]):
+        raise NeedsHuman("隔离探针禁止使用凭据或调用 Codex")
     request = dict(kind=kind, config=cfg, command=command, timeout=timeout, probe=probe,
                    mounts=[[str(Path(src).absolute()), dst, ro] for src,dst,ro in mounts])
     signature = digest(request)

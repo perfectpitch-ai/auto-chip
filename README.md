@@ -16,6 +16,12 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 **v0.3.0** 在单机上串行调度任务。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
+### 启用严格验收
+
+在新建 Block 时加 `--assured`，按[严格验收操作说明](docs/assurance.md)确认必验条款与覆盖门槛，配置[三模型评审和隔离探针](docs/reviewer-routing.md)。只有 2.4、2.5、3.5 使用三个不同的评审模型。框架按具体问题归因和复核，在 3.3 核对接口，在 3.4 按[配置和种子](framework/adapters/README.md)保存执行证据。原有四个阶段和单模型初始化方式保留。
+
+可用 `add-seeds` 在评审批准前追加种子。[独立评估](docs/assurance.md#独立评估)在冻结工程副本里试验 RTL 变异和不同版本的 RTL、TB 组合，报告单独保存，不改变交付结论。
+
 ## 飞书云文档
 
 以下链接沿用飞书原有访问权限。
@@ -75,7 +81,7 @@ python3 -B -m unittest discover -s framework/tests -v
 | **CLI** | 命令行工具，这里专指唯一入口脚本 `framework/harness.py`。 |
 | **基线（baseline）** | 本轮运行锁定下来的“原始输入 + 配置文件 + 框架代码”快照。运行中途改动其中任何一项，都算基线变更。 |
 | **硬门槛** | 连评审多数票都不能绕过的死标准，包括：必要工具已执行、验证自检（含错误注入）命中、代码与功能覆盖率达标、无未解决失败项。 |
-| **有效多数** | 3 位评审员独立打分（3 个维度各 0～2 分），总分 ≥ 5 且没有 0 分才算有效票；至少 2 张结论一致的有效票才形成有效结论。 |
+| **有效多数** | 3 人独立评分，每维 0～2 分，总分 ≥ 5 且各维均非零才计票。自动归因要求同一问题至少两张有效票确认相同责任方。单人发现的具体疑点需要复核。 |
 | **受控反馈** | 经过脱敏和格式限制的报错摘要——只包含原始条款号、现象分类和约定的信号数值，**严禁**把验证源码、参考模型或完整测试计划传给设计侧。 |
 
 ### 1.3 使用前先记这 5 条铁律
@@ -255,6 +261,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `api_base_url` | 必填，使用支持 Bearer 认证和流式 Responses API 的 HTTPS 网关。可保留路径前缀，缺少 `/v1` 时自动补齐。不要加 `/responses`、查询参数或凭据 |
 | `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
+| `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init`、导出环境变量或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 

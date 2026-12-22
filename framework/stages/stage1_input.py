@@ -22,6 +22,10 @@ def execute(ctx, item):
     if item['outcome'] != 'COMPLETE':
         ctx.wait(item, item.get('error') or record['packet']['notes'] or '输入检查阻塞', 'input')
         return
+    from core.scope import KEY
+    pinned=ctx.state['baseline'].get('scope_sha')
+    if pinned:
+        ctx.artifact(KEY,a.Store(ctx.block).get(pinned),item)
     ctx.complete(item, record['sha256'])
     ctx.decision_record(item, {'action':'advance', 'verdict':None, 'reason':'输入检查完成，分别进入设计与验证方案'})
 

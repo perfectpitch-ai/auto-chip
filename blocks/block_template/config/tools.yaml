@@ -37,6 +37,11 @@
       "timeout_seconds": null,
       "enabled": false
     },
+    "check_rdc": {
+      "command": [],
+      "timeout_seconds": null,
+      "enabled": false
+    },
     "check_formal": {
       "command": [],
       "timeout_seconds": null,

@@ -151,6 +151,39 @@
             "additionalProperties": false
           },
           "minItems": 0
+        },
+        "error_kind": {
+          "type": "string",
+          "enum": [
+            "NOT_RUN",
+            "BLOCKED",
+            "TIMEOUT",
+            "TOOL_ERROR",
+            "LICENSE_ERROR",
+            "INVALID_EVIDENCE",
+            "INSUFFICIENT_EVIDENCE",
+            "COMPILE_ERROR",
+            "IMPLEMENTATION_MISMATCH",
+            "BEHAVIOR_FAILURE",
+            "COVERAGE_FAILURE"
+          ]
+        },
+        "config": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "stimulus_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "stimulus_log": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -174,6 +207,9 @@
         "source_fingerprint": {
           "type": "string"
         },
+        "reuse": {
+          "type": "object"
+        },
         "reports": {
           "type": "array",
           "items": {
@@ -189,6 +225,22 @@
         },
         "reason": {
           "type": "string"
+        },
+        "error_kind": {
+          "type": "string",
+          "enum": [
+            "NOT_RUN",
+            "BLOCKED",
+            "TIMEOUT",
+            "TOOL_ERROR",
+            "LICENSE_ERROR",
+            "INVALID_EVIDENCE",
+            "INSUFFICIENT_EVIDENCE",
+            "COMPILE_ERROR",
+            "IMPLEMENTATION_MISMATCH",
+            "BEHAVIOR_FAILURE",
+            "COVERAGE_FAILURE"
+          ]
         }
       },
       "required": [

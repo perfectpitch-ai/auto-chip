@@ -2,7 +2,10 @@
 
 不启动模型、不写全局状态；阶段脚本执行返回的动作，控制器保存检查点。
 """
-from collections import Counter
+import io
+import json
+import re
+from . import artifacts as a, issue_ballot as ballot
 from .artifacts import HarnessError, digest
 
 
@@ -14,50 +17,18 @@ def validate_policy(policy):
             raise HarnessError('配置偏离本版已确认规则: '+key)
 
 
-def tally(records, group, gate, supplement_rounds, policy):
+def tally(records, group, gate, supplement_rounds, policy, *, prior=None, locked=None, rechecking=None):
     validate_policy(policy)
-    if len(records)!=3 or len({r['packet']['role_id'] for r in records})!=3:
-        raise HarnessError('评审必须来自三个独立实例')
-    valid=[]; rejected=[]
-    for record in records:
-        packet=record['packet']; review=packet['review']
-        scores=list(review['scores'].values())
-        if packet['status']=='COMPLETE' and min(scores)>0 and sum(scores)>=5:
-            valid.append((packet['role_id'],review))
-        else:
-            rejected.append(packet['role_id'])
-    counts=Counter(r['verdict'] for _,r in valid)
-    majority=next((v for v,n in counts.items() if n>=2),None)
-    result={'valid_votes':[{ 'role':role,'verdict':r['verdict'],'scores':r['scores']} for role,r in valid],
-            'invalid_votes':rejected,'counts':dict(counts),'verdict':majority,
-            'minority':[role for role,r in valid if r['verdict']!=majority]}
-    uncertain=not majority or majority=='inconclusive'
-    # 事实冲突不能由脚本猜真伪；触发一次独立补证，仍未解决交给人类。
-    if any(r['fact_conflict'] for _,r in valid):
-        uncertain=True; result['reason']='评审提出需核实的事实或证据冲突'
-    if uncertain:
-        result.update(action='supplement' if supplement_rounds<1 else 'human',
-                      reason=result.get('reason','没有有效多数，或结论为证据不足'))
-    elif majority in ('approve','ready'):
-        if not gate['passed']:
-            result.update(action='supplement' if supplement_rounds<1 else 'human',
-                          reason='硬性验收条件未满足，多数票不能豁免: '+','.join(gate['failures']))
-        else:
-            result.update(action='advance',reason='达到有效多数且本阶段门槛满足')
-    elif majority in ('input','human'):
-        result.update(action='human',reason='原始输入需要人类修改' if majority=='input' else '执行条件或权限预算需要人工处理')
-    elif majority in ('design','verification'):
-        result.update(action='repair',reason='有效多数归因为本侧实现问题')
-    else:
-        result.update(action='revise',reason='有效多数要求更新方案或接口并重新评审')
-    return result
+    if rechecking is None:
+        rechecking = supplement_rounds >= 1
+    return ballot.decide(records, group, gate, supplement_rounds, prior or {}, locked or {}, rechecking)
 
 
 def identify_issue(issues, checks, requirements):
-    """跨归因/角色共用问题账本；重叠失败目标沿用同一未关闭问题 ID。"""
+    """兼容旧版人工账本。自动裁决使用精确目标，不按重叠检查或条款合票。"""
     checks=set(checks); requirements=set(requirements)
     for issue in issues.values():
-        if not issue['resolved'] and (checks & set(issue['check_ids']) or
+        if 'target' not in issue and not issue['resolved'] and (checks & set(issue['check_ids']) or
                                      requirements & set(issue['requirement_ids'])):
             issue['check_ids']=sorted(checks|set(issue['check_ids']))
             issue['requirement_ids']=sorted(requirements|set(issue['requirement_ids']))
@@ -78,8 +49,6 @@ def evaluate_progress(issue, gate):
         return
     before=issue['last_measures']; after=gate['measures']
     keys=issue['check_ids']
-    if keys and all(k not in gate.get('failures', keys) and k in after for k in keys):
-        issue['resolved']=True
     improved=any(after.get(k,-1)>before.get(k,-1) for k in keys)
     issue['stagnant']=0 if improved else issue['stagnant']+1
     issue['awaiting_evaluation']=False
@@ -126,3 +95,227 @@ def sanitize(feedback, requirement_ids, observation, issue_id, side):
         observations.append(sample)
     return {"issue_id": issue_id, "recipient": side, "requirement_ids": sorted(set(feedback["requirement_ids"])),
             "symptom": feedback["symptom"], "observations": observations}
+
+
+COMMON = {
+    '2.4': {'requirements': '逐条核对需求、约束与优先级',
+            'feasibility': '检查实现可行性、时序与资源风险',
+            'boundary': '推演复位、并发及异常反例',
+            'interface': '核查接口约定、回补完整性和遗留问题'},
+    '2.5': {'traceability': '核查每项条款到场景、判据和门槛的映射',
+            'oracle': '核对参考模型、观测、身份与采样',
+            'negative': '检查遗漏场景、负向用例和注错可行性',
+            'interface': '核查回补、接口与遗留问题'},
+    '3.5': {'evidence': '逐项核对当前版本、必验项、配置、种子和原始证据',
+            'checker': '检查 Checker、覆盖、自检与真实判据的有效性',
+            'reproduction': '核查复现、失败归因、反证与工具异常',
+            'implementation': '对照原始要求、批准方案与实际 RTL/TB，检查复位优先级、并发和采样语义'},
+}
+FOCUS = {
+    '2.4': ('requirements', 'feasibility', 'boundary'),
+    '2.5': ('traceability', 'oracle', 'negative'),
+    '3.5': ('evidence', 'checker', 'reproduction'),
+}
+
+
+def _strict(state):
+    return state['baseline']['configs']['project'].get('assurance', {}).get('issue_review', False)
+
+
+def _open(state, group):
+    return {k: i for k, i in state['issues'].items() if not i['resolved'] and i.get('group') == group}
+
+
+def _snapshot(state, task):
+    return digest(dict(group=task['review_group'], baseline=state['baseline']['hash'],
+                       sources=a.allowed_sources(state, task),
+                       dependencies={k: state['tasks'][k].get('submission_hash') for k in task['deps']}))
+
+
+def _challenge(state, group):
+    item = state['tasks'][group]
+    challenge = item.get('challenge', {})
+    return challenge if challenge.get('attempt') == item['attempt'] else {}
+
+
+def assignment(state, task):
+    """定向问题只含程序产生的编号、白名单现象和材料定位。不给作者或其他评审看票。"""
+    if 'assignment_snapshot' in task:
+        return task['assignment_snapshot']
+    group = task['review_group']
+    challenge = _challenge(state, group)
+    common = COMMON[group]
+    specialty = FOCUS[group][int(task['id'][-1]) - 1]
+    focus = common[specialty]
+    if group == '3.5' and specialty == 'evidence':
+        focus += '，结合静态检查深查 RTL/TB 实现语义与方案的一致性'
+    questions = []
+    available = a.allowed_sources(state, task)
+    for key, issue in sorted(_open(state, group).items()):
+        if key in challenge.get('locked', {}):
+            continue
+        target = issue['target']
+        loc = target['location']
+        if loc and loc['path'] not in available:
+            loc = None
+        refs = sorted({ref for h in issue['history'] for v in h.get('votes', [])
+                       for ref in v['evidence_refs'] if ref in available})
+        questions.append(dict(issue_id=key, check_ids=target['check_ids'], feedback=target['feedback'],
+                              config=target['config'], location=loc, evidence_refs=refs))
+    return dict(common=common, specialty=specialty, focus=focus, questions=questions)
+
+
+def prepare_review(state, task):
+    """在原有评审入口使用全新的轮次上下文，始终从本组当前授权材料生成问题。"""
+    group = task['review_group']
+    challenge = _challenge(state, group)
+    if challenge and challenge['snapshot'] != _snapshot(state, task):
+        raise HarnessError('匿名复核的材料与初审版本不一致')
+    task['purpose'] = task.setdefault('base_purpose', task['purpose'])
+    if _strict(state) or challenge or _open(state, group):
+        task['purpose'] += '\n逐问题评审任务 ' + a.canonical(assignment(state, task))
+
+
+def _feedback_scope(block, state, group):
+    ids = a.original_requirement_ids_by_source(block, state)
+    if group == '2.4':
+        ids.pop('verification_constraints', None)
+    return set().union(*ids.values())
+
+
+def controlled(block, state, raw, issue_id, side):
+    entry = state['artifacts'].get('contracts/observation.json')
+    observation = json.loads(a.Store(block).get(entry['sha256'])) if entry else {'events': []}
+    scope = _feedback_scope(block, state, '2.4' if side == 'design' else '2.5')
+    return sanitize(raw, scope, observation, issue_id, side)
+
+
+def validate_submission(block, state, task, packet, available):
+    """结构验证之外，检查必查清单、专项、问题投票和本轮证据的授权范围。"""
+    review = packet['review']
+    group = task['review_group']
+    enhanced = 'findings' in review
+    if not set(review['evidence_refs']) <= set(available):
+        raise HarnessError('评审引用了未提供或不存在的证据')
+    if _strict(state) and not enhanced:
+        raise HarnessError('缺少逐问题评审字段 common_checks、specialty、findings 或 issue_votes')
+
+    def proof(item):
+        if not set(item['evidence_refs']) <= set(available):
+            raise HarnessError('引用了未授权的专项、检查或复核证据')
+        if not item.get('assessment', item.get('rationale', '')).strip():
+            raise HarnessError('评审必须写明核查事实和依据')
+
+    questions = {}
+    if enhanced:
+        plan = assignment(state, task)
+        questions = {q['issue_id']: q for q in plan['questions']}
+        common = review['common_checks']
+        ids = {c['id'] for c in common}
+        expected = set(plan['common'])
+        if len(ids) != len(common) or ids != expected:
+            raise HarnessError('公共检查缺项、重复或多报: ' + str(sorted(expected ^ ids)))
+        if review['specialty']['id'] != plan['specialty']:
+            raise HarnessError('专项不匹配，应深查 ' + plan['specialty'])
+        for item in common + [review['specialty']]:
+            proof(item)
+        replied = [v['issue_id'] for v in review['issue_votes']]
+        if len(set(replied)) != len(replied) or set(replied) != set(questions):
+            raise HarnessError('须对每个定向问题独立投一票: ' + str(sorted(questions)))
+        for vote in review['issue_votes']:
+            proof(vote)
+            if vote['position'] == 'confirm':
+                if vote['attribution'] not in task['review_options'] or vote['attribution'] in ballot.POSITIVE:
+                    raise HarnessError('确认问题必须另给本阶段合法归因，无法判定可选 inconclusive')
+            elif vote['attribution'] != 'none':
+                raise HarnessError('驳回或未决不允许指定责任方')
+
+    if not ballot.eligible(packet):
+        # 保存低分原票供审计，不能通过其中的内容扩大反馈或复核范围。
+        return
+    causes = {v['attribution'] for v in review.get('issue_votes', []) if v['position'] == 'confirm'}
+    seen = set(questions)
+    for finding in ballot.proposals(review):
+        if finding['attribution'] not in task['review_options'] or finding['attribution'] in ballot.POSITIVE:
+            raise HarnessError('问题归因不属于本阶段')
+        causes.add(finding['attribution'])
+        if finding['attribution'] in ('design', 'verification') and not finding['check_ids']:
+            raise HarnessError('实现修复须指明检查目标')
+        if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}', c) for c in finding['check_ids']):
+            raise HarnessError('检查编号不得包含自由文本')
+        if enhanced:
+            if finding['location']['path'] not in review['evidence_refs'] or not finding['rationale'].strip():
+                raise HarnessError('新问题须给出本轮证据定位和依据')
+            loc = finding['location']
+            raw = a.Store(block).get(available[loc['path']])
+            if not loc['path'].startswith('sources/assets/'):
+                line = next((line for i, line in enumerate(io.BytesIO(raw), 1) if i == loc['line']), None)
+                if line is None or loc['column'] > max(1, len(line.decode(errors='replace').rstrip('\r\n'))):
+                    raise HarnessError('问题定位超出本轮证据范围')
+            if finding['feedback']['symptom'] == 'none':
+                raise HarnessError('新问题必须指定具体现象')
+        side = 'design' if group == '2.4' else 'verification'
+        controlled(block, state, finding['feedback'], 'candidate', side)
+        key = ballot.issue_key(group, ballot.target_for(finding))
+        if key in seen:
+            raise HarnessError('同一问题只允许一次提议或复核票: ' + key)
+        seen.add(key)
+    if enhanced:
+        unsettled = any(v['position'] == 'uncertain' for v in review['issue_votes'])
+        verdict = review['verdict']
+        if (verdict in ballot.POSITIVE and (causes or unsettled)
+                or verdict in ballot.ROUTES and verdict not in causes):
+            raise HarnessError('提交结论须与逐问题表态一致')
+
+
+def adjudicate(ctx, item, records, gate):
+    """将证据、每份少数意见和逐项关闭依据写入同一账本，供检查点恢复。"""
+    state = ctx.state
+    group = item['review_group']
+    for key, record in zip(item['deps'], records):
+        task = state['tasks'][key]
+        locked = a.review_directory(ctx.block, state, task) / (task['role'] + '.json')
+        if (record['packet']['basis_hash'] != a.task_basis(state, task)
+                or record['sha256'] != task['submission_hash'] or a.read_json(locked) != record
+                or json.loads(a.Store(ctx.block).get(record['sha256'])) != record['packet']):
+            raise HarnessError('锁票后提交或授权材料发生变化: ' + key)
+    snapshots = {_snapshot(state, state['tasks'][k]) for k in item['deps']}
+    if len(snapshots) != 1:
+        raise HarnessError('评审材料版本不一致')
+    snapshot = snapshots.pop()
+    prior = _open(state, group)
+    if not gate.get('infra_error'):
+        for issue in prior.values():
+            evaluate_progress(issue, gate)
+    challenge = _challenge(state, group)
+    if challenge and challenge['snapshot'] != snapshot:
+        raise HarnessError('初审和复核材料版本不同')
+    cycle = state['review_cycles'].get(group, 0)
+    result = tally(records, group, gate, cycle, state['baseline']['configs']['workflow'],
+                   prior=prior, locked=challenge.get('locked'), rechecking=bool(challenge))
+    result['snapshot'] = snapshot
+    for row in result['issue_decisions']:
+        if row.get('carried'):
+            continue
+        key = row['issue_id']
+        target = row['target']
+        issue = state['issues'].setdefault(key, dict(
+            id=key, group=group, target=target, check_ids=target['check_ids'],
+            requirement_ids=target['feedback']['requirement_ids'], repairs=0,
+            stagnant=0, last_measures={}, awaiting_evaluation=False, history=[]))
+        issue['resolved'] = row['status'] in ('rejected', 'verified')
+        issue['history'].append(dict(row, snapshot=snapshot, attempt=item['attempt']))
+    pending = [i for i in state['issues'].values() if not i['resolved']]
+    stalled = [i['id'] + ' ' + stop_reason(i) for i in pending if stop_reason(i) and i.get('group') == group]
+    if stalled and not result.get('recheck') and not gate.get('infra_error'):
+        result.update(action='human', reason='；'.join(stalled))
+    if result['action'] == 'advance' and (group == '3.5' and pending or _open(state, group)):
+        result.update(action='human', reason='存在没有逐项关闭依据的问题')
+    return result
+
+
+def recheck(ctx, item, decision):
+    """同一材料下只重启本组三个独立评审，已形成多数的问题不再重复计票。"""
+    locked = {row['issue_id']: row for row in decision['issue_decisions'] if row['status'] == 'confirmed'}
+    ctx.invalidate(item['deps'])
+    item['challenge'] = dict(attempt=item['attempt'], snapshot=decision['snapshot'], locked=locked)

@@ -62,6 +62,17 @@
         "type": "string"
       },
       "minItems": 0
+    },
+    "group": {
+      "type": "string",
+      "enum": [
+        "2.4",
+        "2.5",
+        "3.5"
+      ]
+    },
+    "target": {
+      "type": "object"
     }
   },
   "required": [

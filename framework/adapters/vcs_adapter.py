@@ -17,10 +17,20 @@ ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}"
 MODULE = r"[A-Za-z_][A-Za-z0-9_]*"
 CM = ["-cm", "line+cond+branch+tgl", "-cm_dir", "simv.vdb"]
 DIAGNOSTIC = re.compile(r"^\s*(?:Error[-:]|Fatal[-:]|UVM_(?:ERROR|FATAL)\b)", re.I)
+LICENSE_ERROR = re.compile(
+    r"(?:licen[cs]e|flex(?:lm|net)).{0,100}(?:error|fail|denied|expired|unavailable|not available|"
+    r"cannot|no such|exceeded|not found|refused)|"
+    r"(?:failed|unable|cannot|could not|denied|no valid|no available).{0,100}licen[cs]e|"
+    r"all licen[cs]es (?:are )?in use|Error-\[(?:VCS_)?LIC(?:ENSE)?\]", re.I)
+HDL_ERROR = re.compile(r"syntax error|parse error|Error-\[(?:SE|IND|URMI|ICPD|TMAFTC|ICTTFC|XMRE|"
+                       r"SV-.*?)\]|Error[-:].*src_\d+\.(?:sv|v)\b", re.I)
 
 
 class Failure(Exception):
     """An executed build, test or check failed."""
+    def __init__(self, message, kind="BEHAVIOR_FAILURE"):
+        super().__init__(message)
+        self.kind = kind
 
 
 def unique_fields(pairs):
@@ -85,7 +95,7 @@ def project(source, dest):
     if root.is_symlink() or manifest.parent.is_symlink():
         raise ValueError("invalid engineering directory")
     config = read(manifest)
-    if not isinstance(config, dict) or set(config) - {"top", "sources", "config", "seed", "dut_modules"}:
+    if not isinstance(config, dict) or set(config) - {"top", "sources", "config", "seed", "dut_modules", "config_tops"}:
         raise ValueError("unsupported vcs.json fields")
     if not re.fullmatch(MODULE, config["top"]):
         raise ValueError("invalid VCS top")
@@ -94,6 +104,13 @@ def project(source, dest):
             or any(not re.fullmatch(MODULE, name) for name in modules)):
         raise ValueError("invalid DUT module list")
     identifier(config.get("config", "default"))
+    if "config_tops" in config:
+        tops = config["config_tops"]
+        if (not isinstance(tops, dict) or tops.get(config.get("config", "default")) != config["top"]
+                or not all(identifier(name) and isinstance(top, str) and re.fullmatch(MODULE, top)
+                           and top not in modules for name, top in tops.items())
+                or len(set(tops.values())) != len(tops)):
+            raise ValueError("config_tops must map distinct configurations to distinct testbench tops")
     seed = config.get("seed", 1)
     if type(seed) is not int or not 0 < seed < 2**31:
         raise ValueError("seed must be a positive 31-bit integer")
@@ -135,19 +152,54 @@ def markers(log, mode):
             if line.strip().startswith("HARNESS_"):
                 events.append(line.strip())
     if not events or events.pop() != "HARNESS_DONE " + mode:
-        raise Failure("missing completion marker for " + mode)
+        raise Failure("missing completion marker for " + mode, "INSUFFICIENT_EVIDENCE")
     return events
 
 
-def check_results(log, expected):
+def stimulus_digest(lines, config, seed):
+    """Hash sampled DUT inputs only. Ignore labels, timestamps and simulator banners."""
+    value = hashlib.sha256()
+    bound = sampled = False
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith("HARNESS_RUN"):
+            if bound or line != f"HARNESS_RUN {config} {seed}":
+                raise Failure("mismatched or duplicate HARNESS_RUN", "INVALID_EVIDENCE")
+            bound = True
+        elif line.startswith("HARNESS_STIMULUS"):
+            match = re.fullmatch(r"HARNESS_STIMULUS ([0-9a-fA-F]+)", line)
+            if not match:
+                raise Failure("invalid sampled DUT input", "INVALID_EVIDENCE")
+            # Fixed-width packed vectors. Formatting differences cannot create a new sequence.
+            value.update((match[1].lower().lstrip("0") or "0").encode() + b"\n")
+            sampled = True
+    if not bound or not sampled:
+        raise Failure("missing HARNESS_RUN or sampled DUT inputs", "INSUFFICIENT_EVIDENCE")
+    return value.hexdigest()
+
+
+def check_results(log, expected, profile=None):
     results = {}
-    for line in markers(log, "simulate"):
+    witnesses = set()
+    events = markers(log, "simulate")
+    if profile is not None:
+        profile["stimulus_sha256"] = stimulus_digest(events, profile["config"], profile["seed"])
+        profile["stimulus_log"] = "vcs/simulate.log"
+    for line in events:
+        if profile is not None and line.startswith(("HARNESS_RUN ", "HARNESS_STIMULUS ")):
+            continue
+        witness = re.fullmatch(rf"HARNESS_WITNESS ({ID}) ({ID}) [1-9][0-9]{{0,18}}", line)
+        if witness:
+            if witness[2] not in expected or witness.groups() in witnesses:
+                raise Failure("unknown checker or duplicate HARNESS_WITNESS", "INVALID_EVIDENCE")
+            witnesses.add(witness.groups())
+            continue
         match = re.fullmatch(rf"HARNESS_CHECK ({ID}) (PASS|FAIL)", line)
         if not match or match[1] in results:
-            raise Failure("unexpected or duplicate regression marker")
+            raise Failure("unexpected or duplicate regression marker", "INVALID_EVIDENCE")
         results[match[1]] = match[2]
     if not expected or set(results) != set(expected):
-        raise Failure("regression checker IDs do not match required_checks")
+        raise Failure("regression checker IDs do not match required_checks", "INSUFFICIENT_EVIDENCE")
     return results
 
 
@@ -188,14 +240,26 @@ class Adapter:
             proc = subprocess.run(argv, cwd=self.run_dir, stdin=subprocess.DEVNULL, stdout=out,
                                   stderr=subprocess.STDOUT, timeout=max(0, self.deadline - time.monotonic()))
         entry["exit_code"] = proc.returncode
-        if proc.returncode != 0:
-            raise Failure(f"{argv[0]} exited {proc.returncode}, see {name}")
+        diagnostic = source_error = behavior = False
+        with regular(log).open(errors="replace") as stream:
+            for line in stream:
+                if LICENSE_ERROR.search(line):
+                    raise Failure(f"license failure, exit {proc.returncode}, see {name}", "LICENSE_ERROR")
+                if DIAGNOSTIC.match(line):
+                    diagnostic = True
+                if HDL_ERROR.search(line):
+                    source_error = True
+                if re.match(r"^\s*(?:HARNESS_CHECK \S+ FAIL|UVM_(?:ERROR|FATAL)\b|Fatal:)", line):
+                    behavior = True
+        if proc.returncode or diagnostic:
+            kind = "TOOL_ERROR"
+            if argv[0] == "vcs" and source_error:
+                kind = "COMPILE_ERROR"
+            elif argv[0] == "./simv" and behavior:
+                kind = "BEHAVIOR_FAILURE"
+            raise Failure(f"{argv[0]} exited {proc.returncode}, see {name}", kind)
         if log.stat().st_size == 0:
             raise ValueError("empty log: " + name)
-        if argv[0] in ("vcs", "urg"):
-            with log.open(errors="replace") as stream:
-                if any(DIAGNOSTIC.match(line) for line in stream):
-                    raise Failure("tool diagnostic in " + name)
         return log
 
     def compile(self):
@@ -211,7 +275,7 @@ class Adapter:
         self.run(cmd + self.sources, "build.log")
         simv = regular(self.run_dir / "simv")
         if not simv.stat().st_size or not os.access(simv, os.X_OK):
-            raise Failure("VCS did not produce an executable simv")
+            raise Failure("VCS did not produce an executable simv", "TOOL_ERROR")
 
     def selftest(self):
         tests = self.acceptance["required_selftests"]
@@ -223,7 +287,7 @@ class Adapter:
             mode, name = test["mode"], identifier(test["id"])
             checker = identifier(test["expected_checker"])
             log = self.run(["./simv", "+HARNESS_MODE=" + mode, "+HARNESS_SELFTEST=" + name,
-                            self.seed], f"selftest_{i}.log")
+                            *self.seed_args], f"selftest_{i}.log")
             events = markers(log, mode)
             injection = "HARNESS_INJECT " + name
             matches = [re.fullmatch(rf"HARNESS_DETECTED ({ID})", event) for event in events]
@@ -248,8 +312,9 @@ class Adapter:
     def simulate(self):
         db = self.run_dir / "simv.vdb"
         before = vdb_hash(db) if db.exists() else None
-        log = self.run(["./simv", *CM, "-cm_name", "harness", "+HARNESS_MODE=simulate", self.seed], "simulate.log")
-        checks = check_results(log, self.acceptance["required_checks"])
+        log = self.run(["./simv", *CM, "-cm_name", "harness", "+HARNESS_MODE=simulate", *self.seed_args],
+                       "simulate.log")
+        checks = check_results(log, self.acceptance["required_checks"], self.result if self.matrix else None)
         for name, status in checks.items():
             self.result["checks"].append(dict(id=name, status=status, evidence=list(self.evidence)))
         if "FAIL" in checks.values():
@@ -270,11 +335,15 @@ class Adapter:
         commands = read(inputs / "commands.json")
         log = inputs / "simulate.log"
         expected = self.receipt(inputs, vdb_hash(db), commands, simulation)
+        profile = dict(self.profile) if self.matrix else None
         if (read(inputs / "completed.json") != expected or simulation["status"] != "PASS"
                 or len(commands) != 2 or any(c["exit_code"] != 0 for c in commands)
-                or "FAIL" in check_results(log, self.acceptance["required_checks"]).values()):
+                or "FAIL" in check_results(log, self.acceptance["required_checks"], profile).values()
+                or any(simulation.get(k) != v for k, v in (profile or {}).items())):
             raise ValueError("simulation evidence does not match the approved inputs")
         targets = self.acceptance["coverage_targets"]
+        if self.matrix:
+            targets = [t for t in targets if t["config"] == self.profile["config"]]
         if (len(targets) != 2 or len({t["id"] for t in targets}) != 2
                 or {t["kind"] for t in targets} != {"code", "functional"}
                 or any(t["config"] != self.config.get("config", "default") for t in targets)):
@@ -296,7 +365,31 @@ class Adapter:
             if scores[kind] < target["threshold"]:
                 below.append(target["id"])
         if below:
-            self.result.update(status="FAIL", reason="below coverage target: " + ", ".join(below))
+            self.result.update(status="FAIL", error_kind="COVERAGE_FAILURE",
+                               reason="below coverage target: " + ", ".join(below))
+
+    def select_profile(self, job):
+        """Select the compiled top as well as the simulator and TB seeds."""
+        default = self.config.get("config", "default")
+        seed = self.config.get("seed", 1)
+        self.matrix = self.tool in ("simulate", "coverage") and "regression_matrix" in self.acceptance
+        if self.matrix:
+            config, seed = identifier(job["config"]), job["seed"]
+            matrix = {row["config"]: row["seeds"] for row in self.acceptance["regression_matrix"]}
+            tops = self.config.get("config_tops", {default: self.config["top"]})
+            if (config not in matrix or not set(matrix).issubset(tops) or type(seed) is not int
+                    or not 0 < seed < 2**31 or seed not in matrix[config] and job.get("additional_seed") is not True):
+                raise ValueError("invalid or unsupported regression profile")
+            # The trusted host may append a reviewed seed without changing the frozen contract.
+            self.config.update(top=tops[config], config=config, seed=seed)
+            self.profile = dict(config=config, seed=seed)
+            self.binding.update(self.profile)
+            self.result.update(self.profile)
+        elif "config" in job or "seed" in job:
+            raise ValueError("regression profile requires a matrix and a simulation or coverage job")
+        self.seed_args = ["+ntb_random_seed=" + str(seed)]
+        if "regression_matrix" in self.acceptance:
+            self.seed_args += ["+HARNESS_SEED=" + str(seed), "+HARNESS_CONFIG=" + self.config.get("config", default)]
 
     def execute(self, job, source, upstream, requested=None):
         self.run_dir.mkdir(mode=0o700)
@@ -311,7 +404,7 @@ class Adapter:
             self.config, self.sources, key = project(source.resolve(), None if self.tool == "coverage" else self.run_dir)
             self.binding = dict(source_fingerprint=job["source_fingerprint"], project=key,
                                 acceptance=digest(self.acceptance))
-            self.seed = "+ntb_random_seed=" + str(self.config.get("seed", 1))
+            self.select_profile(job)
             if self.tool == "coverage":
                 self.coverage(upstream)
             else:
@@ -323,7 +416,18 @@ class Adapter:
                 else:
                     self.simulate()
         except (Failure, ValueError, TypeError, KeyError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
-            self.result.update(status="FAIL" if isinstance(exc, Failure) else "INFRA_ERROR", reason=str(exc))
+            if isinstance(exc, Failure):
+                kind = exc.kind
+            elif isinstance(exc, subprocess.TimeoutExpired):
+                kind = "TIMEOUT"
+            elif isinstance(exc, OSError):
+                kind = "TOOL_ERROR"
+            else:
+                kind = "INVALID_EVIDENCE"
+            # Legacy consumers distinguish a completed tool's failing exit from failure to run.
+            # The host uses error_kind to route ambiguous exits away from source-code repair.
+            status = "FAIL" if isinstance(exc, Failure) and kind != "LICENSE_ERROR" else "INFRA_ERROR"
+            self.result.update(status=status, reason=str(exc), error_kind=kind)
             self.result["checks"].append(dict(id="VCS-ADAPTER-ERROR", status="FAIL", evidence=list(self.evidence)))
         save(self.run_dir / "commands.json", self.commands)
         return self.result

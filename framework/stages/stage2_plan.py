@@ -84,41 +84,23 @@ def plan_gate(ctx, group):
     return {'passed':not failures,'failures':failures,'measures':{}}
 
 
-def feedback_for(ctx, records, verdict, recipient, issue_id):
-    """只转发经过字段白名单的反馈；不把理由、票数或对侧方案交给作者。"""
-    valid = [r['packet']['review'] for r in records if r['packet']['review']['verdict']==verdict
-             and min(r['packet']['review']['scores'].values())>0
-             and sum(r['packet']['review']['scores'].values())>=5]
-    if not valid:
-        valid = [r['packet']['review'] for r in records if r['packet']['status']=='COMPLETE']
-    raw = valid[0]['feedback'] if valid else {'requirement_ids':[], 'symptom':'none','observations':[]}
-    entry = ctx.state['artifacts'].get(OBS)
-    observation = json.loads(a.Store(ctx.block).get(entry['sha256'])) if entry else {'events':[]}
-    return review.sanitize(raw, a.original_requirement_ids(ctx.block,ctx.state), observation, issue_id, recipient)
-
-
-def revise(ctx, task_id, records, verdict):
-    """方案问题与实现问题共享问题账本，跨阶段不重置同一问题计数。"""
-    source = {'revise_design_plan':'2.1','revise_verification_plan':'2.2','revise_interface':'2.3.request'}[verdict]
-    checks = sorted({k for r in records for k in r['packet']['review']['check_ids']}) or ['plan:'+source]
-    refs = sorted({k for r in records for k in r['packet']['review']['feedback']['requirement_ids']})
-    issue = review.identify_issue(ctx.state['issues'], checks, refs)
-    if issue.get('awaiting_evaluation'):
-        review.evaluate_progress(issue, {'measures':{}, 'failures':checks})
+def revise(ctx, task_id, decision):
+    """只派发当前已确认问题的受控观察，不把其他发现或原始评审票交给作者。"""
+    source = {'revise_design_plan':'2.1','revise_verification_plan':'2.2',
+              'revise_interface':'2.3.request'}[decision['verdict']]
+    issue = ctx.state['issues'][decision['issue_id']]
     reason = review.stop_reason(issue)
     if reason:
         ctx.wait(ctx.state['tasks'][task_id], reason, 'iteration')
         return
-    side = 'design' if source=='2.1' else 'verification'
-    fb = feedback_for(ctx,records,verdict,side,issue['id'])
+    side = 'design' if source == '2.1' else 'verification'
+    fb = review.controlled(ctx.block,ctx.state,issue['target']['feedback'],issue['id'],side)
     name = 'feedback/'+a.task_key(ctx.state['tasks'][source])+'-revision.json'
     ctx.artifact(name,a.canonical(fb))
     ctx.invalidate([source])
     target = ctx.state['tasks'][source]
     target['issue_id'] = issue['id']
-    if name not in target['sources']:
-        target['sources'].append(name)
-    ctx.state['tasks'][task_id]['status'] = 'PENDING'
+    target['sources'] = [k for k in target['sources'] if not k.startswith('feedback/')] + [name]
 
 
 def review_step(ctx, item):
@@ -126,43 +108,39 @@ def review_step(ctx, item):
     records = [ctx.state['tasks'][d]['record'] for d in item['deps']]
     gate = plan_gate(ctx,group)
     cycle = ctx.state['review_cycles'].get(group,0)
-    decision = review.tally(records,group,gate,cycle,ctx.state['baseline']['configs']['workflow'])
+    decision = review.adjudicate(ctx,item,records,gate)
     record = ctx.decision_record(item,decision)
     name, report = a.review_report(group,records,record,gate)
     ctx.artifact('docs/'+name+'.md',report,item)
     action = decision['action']
     if action=='advance':
         ctx.complete(item)
-        # Only both approvals close a plan remediation, never a single side's vote.
-        if all(ctx.state['tasks'][g]['status']=='DONE' for g in ('2.4','2.5')):
-            for t in ctx.state['tasks'].values():
-                if t['id'].startswith('2.') and t.get('issue_id'):
-                    issue=ctx.state['issues'][t['issue_id']]
-                    issue.update(resolved=True,awaiting_evaluation=False)
     elif action=='human':
         ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
+    elif action=='supplement' and decision.get('recheck'):
+        review.recheck(ctx,item,decision)
     elif action=='supplement':
         ctx.state['review_cycles'][group]=cycle+1
         source='2.1' if group=='2.4' else '2.2'
-        fb=feedback_for(ctx,records,decision['verdict'],'design' if group=='2.4' else 'verification','SUPPLEMENT-'+group)
-        key='feedback/'+a.task_key(item)+'.json';ctx.artifact(key,a.canonical(fb))
         ctx.invalidate([source])
-        ctx.state['tasks'][source]['sources'].append(key)
         ctx.state['tasks'][source]['purpose']+=' 本轮定向补证：补全缺失依据和接口内容后重新独立评审。'
     else:
-        revise(ctx,item['id'],records,decision['verdict'])
+        revise(ctx,item['id'],decision)
 
 
 def execute(ctx, item):
     if item['kind']=='decision':
         review_step(ctx,item)
         return
+    if item['kind']=='review':
+        review.prepare_review(ctx.state,item)
     record=agent_runner.execute_task(ctx,item)
     if item['kind']=='review':
         ctx.complete(item,record['sha256'])
         return
     problem_record(ctx,item,record['packet']['notes'])
     ctx.complete(item,record['sha256'])
+    item.pop('issue_id',None)
     if item['id']=='2.3.offer' and item.get('outcome')=='COMPLETE':
         observation=json.loads(a.Store(ctx.block).get(ctx.state['artifacts'][OBS]['sha256']))
         ctx.artifact('docs/验证观测接口约定.md',a.observation_report(observation),item)
@@ -178,4 +156,5 @@ def on_error(ctx, item, reason):
     item.update(outcome='BLOCKED',error=reason)
     problem_record(ctx,item,reason)
     ctx.complete(item)
+    item.pop('issue_id',None)
     ctx.decision_record(item,{'action':'review','verdict':None,'reason':'方案或接口任务受阻，保存记录后提交方案评审'})

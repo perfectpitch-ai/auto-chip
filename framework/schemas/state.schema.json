@@ -77,6 +77,18 @@
     },
     "acceptance": {
       "type": "object"
+    },
+    "additional_seeds": {
+      "type": "object"
+    },
+    "seed_extension": {
+      "type": "object"
+    },
+    "seed_history": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
     }
   },
   "required": [

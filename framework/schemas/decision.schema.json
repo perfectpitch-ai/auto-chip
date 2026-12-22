@@ -94,6 +94,23 @@
         "type": "string"
       },
       "minItems": 0
+    },
+    "issue_decisions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "minItems": 0
+    },
+    "issue_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$"
+    },
+    "snapshot": {
+      "type": "string"
+    },
+    "recheck": {
+      "type": "boolean"
     }
   },
   "required": [

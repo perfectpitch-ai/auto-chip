@@ -8,6 +8,8 @@ from .artifacts import Store
 from .artifacts import allowed_sources
 from .artifacts import HarnessError, NeedsHuman, digest, read_json, safe_file, write_json
 from .artifacts import validate
+from . import execution_matrix as matrix
+from tools.tool_driver import INFRA_KINDS, error_kind
 
 
 def source_fingerprint(state):
@@ -19,6 +21,10 @@ def collect_tool(work, framework, max_bytes):
     result = read_json(safe_file(work, 'result.json'))
     validate(result, read_json(Path(framework)/'schemas/tool-result.schema.json')['anyOf'][0])
     paths = {'result.json', 'tool.stdout.log', 'tool.stderr.log'}
+    if 'stimulus_sha256' in result and not {'config','seed','stimulus_log'}.issubset(result):
+        raise HarnessError('激励摘要缺少配置、种子或原始日志')
+    if result.get('stimulus_log'):
+        paths.add(result['stimulus_log'])
     if (Path(work)/'partial-result.json').exists(): paths.add('partial-result.json')
     for key in ('checks','coverage','selftests'):
         seen=set()
@@ -38,13 +44,29 @@ def collect_tool(work, framework, max_bytes):
     return result,files
 
 
-def failure_result(block,state,task,reason,reports=None,evidence=None):
+def failure_result(block,state,task,reason,reports=None,evidence=None,kind=None):
     """所有失败都构成可交接记录；不在 runner 内请求人工或路由阶段。"""
-    store=Store(block)
     aggregate={'task_id':task['id'],'basis_hash':task['basis_hash'],
                'source_fingerprint':source_fingerprint(state),'reports':reports or [],
-               'status':'INFRA_ERROR','reason':reason}
-    entries=dict(evidence or {})
+               'status':'INFRA_ERROR','reason':reason,'error_kind':kind or error_kind(reason)}
+    return save_result(block,state,task,aggregate,dict(evidence or {}))
+
+
+def save_result(block,state,task,aggregate,entries):
+    store=Store(block)
+    if task['id']=='3.3':
+        from .quality import attach_implementation
+        attach_implementation(block,state,task,aggregate,entries)
+    elif aggregate['status']=='PASS':
+        # Recheck across both old and new jobs after merging a seed extension.
+        stimuli={}
+        for entry in aggregate['reports']:
+            result=entry['result']
+            if entry['tool']=='simulate' and 'stimulus_sha256' in result:
+                problem=matrix.repeated_stimulus(stimuli,result['config'],result['seed'],result['stimulus_sha256'])
+                if problem:
+                    aggregate.update(status='INFRA_ERROR',error_kind='INSUFFICIENT_EVIDENCE',reason=problem)
+                    break
     name='evidence/integration.json' if task['id']=='3.3' else 'evidence/regression.json'
     entries[name]={'name':name,'sha256':store.put(json.dumps(aggregate,ensure_ascii=False)),
                    'task_id':task['id'],'attempt':task['attempt']}
@@ -53,65 +75,87 @@ def failure_result(block,state,task,reason,reports=None,evidence=None):
     return aggregate,entries
 
 
-def run(block, framework, state, task):
+def run(block, framework, state, task, *, combinations=None):
     """宿主准备冻结工程和作业；容器内 tool_driver 调用已配置适配程序。"""
+    if task['id']=='3.4' and state.get('seed_extension') and combinations is None:
+        from .seed_extension import run_extension
+        return run_extension(block, framework, state, task, run)
     reports=[];evidence={};store=Store(block)
     config=state['baseline']['configs']['tools']
+    failure_kind='BLOCKED'
     try:
         errors=preflight(config)
         if errors:
             raise HarnessError('；'.join(errors))
+        failure_kind='INVALID_EVIDENCE'
         acceptance=json.loads(store.get(state['artifacts']['contracts/acceptance.json']['sha256']))
-        names=['build','verification_selftest'] if task['id']=='3.3' else acceptance['required_tools']
+        plan=matrix.jobs(task['id'],acceptance,state,combinations)
         use_vcs = (config['tools'].get('coverage',{}).get('command',[])[:2]
                    == ['python3','/adapters/vcs_adapter.py'])
-        if use_vcs and 'coverage' in names and 'simulate' in names and names.index('coverage') < names.index('simulate'):
-            names = list(names)
-            names.remove('simulate')
-            names.insert(names.index('coverage'), 'simulate')
         base=Path(block)/'workspaces/eda'/state['run_id']/(task['id']+'-a'+str(task['attempt']))
         source=base/'source';source.mkdir(parents=True,exist_ok=True)
         for name,sha in allowed_sources(state,task).items():
             store.materialize(sha,safe_file(source,name,must_exist=False))
-        for name in names:
+        simulations={}
+        for name,pair in plan:
+            failure_kind='BLOCKED'
             item=config['tools'].get(name)
             if not item or not item.get('enabled') or not item.get('command') or not item.get('timeout_seconds'):
                 raise HarnessError('工具入口、启用状态或时限未配置: '+name)
-            jobdir=base/name/'job';work=base/name/'work'
+            label=matrix.job_name(name,pair)
+            jobdir=base/label/'job';work=base/label/'work'
             jobdir.mkdir(parents=True,exist_ok=True);work.mkdir(parents=True,exist_ok=True)
             job={'tool':name,'command':item['command'],'timeout_seconds':item['timeout_seconds'],
                  'source_fingerprint':source_fingerprint(state),'acceptance':acceptance}
+            if pair:
+                job.update(config=pair[0],seed=pair[1])
+                if pair[1] in state.get('additional_seeds',{}).get(pair[0],[]):
+                    job['additional_seed']=True
             write_json(jobdir/'job.json',job)
-            record_path=Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task['id']+'-a'+str(task['attempt'])+'-'+name+'.json')
+            record_path=Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task['id']+'-a'+str(task['attempt'])+'-'+label+'.json')
             mounts=[(source,'/source',True),(jobdir,'/job',True),(work,'/work',False),
                     (Path(framework)/'tools','/harness-tools',True),(Path(framework)/'adapters','/adapters',True)]
             if use_vcs and name == 'coverage':
-                simulation = next((r for r in reports if r['tool']=='simulate'), None)
+                simulation = simulations.get(pair)
                 if not simulation:
                     raise HarnessError('VCS 覆盖率需要同轮仿真结果')
-                if simulation['result']['status'] != 'PASS':
+                if simulation['status'] != 'PASS':
                     continue
-                mounts.append((base/'simulate'/'work','/upstream/simulate',True))
+                mounts.append((base/matrix.job_name('simulate',pair)/'work','/upstream/simulate',True))
+            failure_kind='TOOL_ERROR'
             record=execute(config,record_path,mounts,
                            ['python3','/harness-tools/tool_driver.py'],item['timeout_seconds']+30,
                            config.get('environment',{}))
             if record['exit_code']:
-                raise HarnessError('EDA 容器异常退出: '+name)
+                raise HarnessError('EDA 容器异常退出: '+label+' exit='+str(record['exit_code']))
+            failure_kind='INVALID_EVIDENCE'
             result,files=collect_tool(work,framework,state['baseline']['configs']['project']['max_evidence_bytes'])
-            prefix='evidence/raw/'+task['id']+'-a'+str(task['attempt'])+'/'+name+'/'
+            prefix='evidence/raw/'+task['id']+'-a'+str(task['attempt'])+'/'+label+'/'
             files['job.json']=(jobdir/'job.json').read_bytes()
             for relative,data in files.items():
                 key=prefix+relative
                 evidence[key]={'name':key,'sha256':store.put(data),'task_id':task['id'],'attempt':task['attempt']}
             reports.append({'tool':name,'result':result,'evidence_prefix':prefix})
-            if result['status']=='INFRA_ERROR':
-                return failure_result(block,state,task,result['reason'],reports,evidence)
+            if name=='simulate':
+                simulations[pair]=result
+            if result['status']!='PASS':
+                kind=matrix.result_kind(result)
+                if result['status']=='INFRA_ERROR' or kind in INFRA_KINDS:
+                    return failure_result(block,state,task,result['reason'],reports,evidence,kind)
+            elif pair and (result.get('config'),result.get('seed'))!=pair:
+                raise HarnessError('工具响应的配置或种子与作业不符: '+label)
+            elif pair and name=='simulate' and 'stimulus_sha256' not in result:
+                return failure_result(block,state,task,'缺少激励摘要: '+label,reports,evidence,'INSUFFICIENT_EVIDENCE')
             if task['id']=='3.3' and result['status']!='PASS':
                 break
         aggregate={'task_id':task['id'],'basis_hash':task['basis_hash'],
                    'source_fingerprint':source_fingerprint(state),'reports':reports,
                    'status':'PASS' if all(r['result']['status']=='PASS' for r in reports) else 'FAIL'}
-    except (HarnessError,OSError,ValueError,KeyError) as exc:
+        for row in reports:
+            if row['result']['status']!='PASS':
+                aggregate.update(reason=row['result']['reason'],error_kind=matrix.result_kind(row['result']))
+                break
+    except (HarnessError,OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
         # Preserve any files produced before an exception, including malformed
         # result.json and time-out logs. They remain in the private evidence domain.
         if 'base' in locals() and base.exists():
@@ -127,96 +171,48 @@ def run(block, framework, state, task):
                         evidence[key]={'name':key,'sha256':store.put(raw),'task_id':task['id'],'attempt':task['attempt']}
                     except (HarnessError,OSError):
                         continue
-        return failure_result(block,state,task,str(exc),reports,evidence)
-    name='evidence/integration.json' if task['id']=='3.3' else 'evidence/regression.json'
-    evidence[name]={'name':name,'sha256':store.put(json.dumps(aggregate,ensure_ascii=False)),
-                    'task_id':task['id'],'attempt':task['attempt']}
-    from .artifacts import task_directory
-    write_json(task_directory(block,state,task)/'tool-result.json',aggregate)
-    return aggregate,evidence
+        return failure_result(block,state,task,str(exc),reports,evidence,error_kind(str(exc),failure_kind))
+    return save_result(block,state,task,aggregate,evidence)
 
 
 def acceptance_gate(block,state):
-    """机器门槛独立于投票：检查版本、需求检查、自检与每项覆盖率。"""
+    """独立重算各项门槛。缺证及设施异常不能由评审票抹去。"""
+    from .artifacts import artifact_path, check_contract
+    from .quality import extend_gate
+    gate=dict(passed=False,failures=[],measures={},coverage_results=[],matrix_results=[],
+              execution_errors=[],infra_error=False)
     store=Store(block)
-    failures=[]; measures={}; coverage_results=[]
+
     def load(name):
         entry=state['artifacts'].get(name)
         return json.loads(store.get(entry['sha256'])) if entry else None
-    spec=load('contracts/acceptance.json')
-    if spec:
-        from .artifacts import check_contract
-        try:
-            check_contract('contracts/acceptance.json', spec, Path(__file__).resolve().parents[1], block, state)
-        except (HarnessError, OSError, ValueError) as exc:
-            return {'passed':False,'failures':['invalid_acceptance_matrix: '+str(exc)],'measures':{}}
-    integration=load('evidence/integration.json'); regression=load('evidence/regression.json')
-    if not spec or not integration or not regression:
-        return {'passed':False,'failures':['missing_execution_evidence'],'measures':{}}
-    expected=source_fingerprint(state)
-    # A published snapshot is also checked against its materialized current view.
-    from .artifacts import artifact_path
-    for name,entry in state['artifacts'].items():
-        if name.startswith(('engineering/','contracts/')):
-            path=artifact_path(Path(block)/'runs'/state['run_id'],name)
-            if not path.is_file() or digest(path.read_bytes())!=entry['sha256']:
-                failures.append('modified:'+name)
-    for report in (integration,regression):
-        if report['source_fingerprint']!=expected:
-            failures.append('stale_'+report['task_id'])
-        if report['status']!='PASS':
-            failures.append('execution_'+report['task_id'])
-    results=[x['result'] for r in (integration,regression) for x in r['reports']]
-    for report in (integration,regression):
-        for entry in report['reports']:
-            prefix=entry.get('evidence_prefix','')
-            for field in ('checks','coverage','selftests'):
-                for row in entry['result'][field]:
-                    for proof in row['evidence']:
-                        artifact=state['artifacts'].get(prefix+proof)
-                        if not artifact:
-                            failures.append('missing_proof:'+row['id'])
-                        else:
-                            try: store.get(artifact['sha256'])
-                            except (HarnessError,OSError): failures.append('corrupt_proof:'+row['id'])
-    checks={}; coverage={}; selftests={}
-    for result in results:
-        for check in result['checks']:
-            # 同 ID 多次执行，只要一次失败就不允许后一次 PASS 覆盖。
-            checks[check['id']]=checks.get(check['id'],True) and check['status']=='PASS'
-        for point in result['coverage']:
-            key=(point['id'],point['config'],point['kind'])
-            if key in coverage:
-                failures.append('duplicate_coverage_'+point['id'])
-            coverage[key]=point['value']
-        for test in result['selftests']:
-            if test['id'] in selftests:
-                failures.append('duplicate_selftest_'+test['id'])
-            selftests[test['id']]=test
-    for check in spec['required_checks']:
-        measures[check]=100 if checks.get(check,False) else 0
-        if not checks.get(check,False): failures.append(check)
-    for target in spec['coverage_targets']:
-        value=coverage.get((target['id'],target['config'],target['kind']))
-        coverage_results.append(dict(target,actual=value,passed=value is not None and value>=target['threshold']))
-        measures[target['id']]=value if value is not None else -1
-        if value is None or value<target['threshold']: failures.append(target['id'])
-    for required in spec['required_selftests']:
-        test=selftests.get(required['id'])
-        valid=bool(test and test['status']=='PASS' and test['mode']==required['mode'] and test['expected_checker']==required['expected_checker'])
-        if valid and required['mode'] in ('negative','end_to_end'):
-            valid=test['injected'] and test['detected'] and test['observed_checker']==required['expected_checker']
-        if valid and required['mode']=='positive':
-            valid=not test['injected'] and not test['detected']
-        measures[required['id']]=100 if valid else 0
-        if not valid: failures.append(required['id'])
-    # 必需工具也不能被少数结果文件代替。
-    actual={x['tool'] for x in regression['reports']}
-    if not set(spec['required_tools']).issubset(actual): failures.append('missing_required_tools')
-    if not {'build','verification_selftest'}.issubset({x['tool'] for x in integration['reports']}):
-        failures.append('missing_integration_tools')
-    return {'passed':not failures,'failures':sorted(set(failures)),'measures':measures,
-            'coverage_results':coverage_results}
+
+    try:
+        spec=load('contracts/acceptance.json')
+        if not spec:
+            gate['failures'].append('missing_execution_evidence')
+            return gate
+        check_contract('contracts/acceptance.json',spec,Path(__file__).resolve().parents[1],block,state)
+        matrix.combinations(spec,state)
+    except (HarnessError,OSError,ValueError,KeyError,TypeError) as exc:
+        matrix.issue(gate,'3.4','runner','INVALID_EVIDENCE','invalid_acceptance_matrix: '+str(exc))
+        return gate
+    try:
+        integration=load('evidence/integration.json')
+        regression=load('evidence/regression.json')
+        for name,entry in state['artifacts'].items():
+            if name.startswith(('engineering/','contracts/')):
+                path=artifact_path(Path(block)/'runs'/state['run_id'],name)
+                if not path.is_file() or digest(path.read_bytes())!=entry['sha256']:
+                    matrix.issue(gate,'3.4','runner','INVALID_EVIDENCE','modified:'+name)
+        results=matrix.collect_reports(gate,spec,state,store,integration,regression,source_fingerprint(state))
+        matrix.evaluate(gate,spec,state,results)
+        extend_gate(block,state,spec,integration or {'reports':[]},regression or {'reports':[]},gate)
+    except (HarnessError,OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+        matrix.issue(gate,'3.4','runner','INVALID_EVIDENCE','invalid_execution_evidence: '+str(exc))
+    gate['failures']=sorted(set(gate['failures']))
+    gate['passed']=not gate['failures']
+    return gate
 
 
 # 以下为本 runner 私有的隔离后端；不经另一个 runner 或共享 isolation 模块。

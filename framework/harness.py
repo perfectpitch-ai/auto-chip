@@ -13,7 +13,7 @@ import sys
 from core import VERSION
 from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
-from core import agent_runner, eda_runner
+from core import agent_runner, eda_runner, scope
 from core.controller import Controller, framework_hash
 
 FRAMEWORK=Path(__file__).resolve().parent
@@ -24,6 +24,17 @@ def doctor(block):
     problems=[]
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block)]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
+    options=cfg['project'].get('assurance',{})
+    if options.get('multi_model') and not cfg['agents'].get('reviewer_models'):
+        problems.append('需提供三个不同的 reviewer_models')
+    if options.get('isolation') or cfg['agents'].get('reviewer_models'):
+        try:
+            agent_runner.require_probe(block,FRAMEWORK,cfg['agents'])
+        except (HarnessError,ValueError,OSError) as exc:
+            problems.append('隔离探针待运行 '+str(exc))
+    for name in options.get('rtl_checks',[]):
+        if not cfg['tools']['tools'].get(name,{}).get('enabled'):
+            problems.append('必需的 RTL 检查未启用 '+name)
     for key in ('max_agent_calls','max_storage_bytes'):
         if not isinstance(cfg['project'].get(key),int) or cfg['project'][key]<=0:
             problems.append('未配置正整数资源预算: '+key)
@@ -33,6 +44,9 @@ def doctor(block):
     try:
         read_inputs(block,cfg)
         read_input_images(block,cfg)
+        if options.get('requirements'):
+            from core.artifacts import snapshot
+            snapshot(block,cfg)
     except (HarnessError,OSError,ValueError) as exc:
         problems.append('原始输入待准备: '+str(exc))
     scope=input_scope(cfg['project'])
@@ -48,10 +62,14 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version',action='version',version=VERSION)
     sub=parser.add_subparsers(dest='command',required=True)
-    for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe'):
+    for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe','scope-draft','add-seeds'):
         command=sub.add_parser(name)
         command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
         if name=='init':command.add_argument('--name',required=True)
+        if name=='init':command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
+        if name=='add-seeds':
+            command.add_argument('--config',required=True)
+            command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
         if name=='run':command.add_argument('--max-steps',type=int,default=1,help='最多推进多少个任务；默认 1，仍受已批准预算约束')
         if name=='resume':
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
@@ -70,6 +88,8 @@ def main(argv=None):
             result=Controller(block,FRAMEWORK).summary()
         elif args.command=='doctor':
             result=doctor(block)
+        elif args.command=='scope-draft':
+            result=scope.draft(block,configs(block))
         elif args.command=='pause':
             if not (block/'state/state.json').exists():raise HarnessError('没有可暂停的运行')
             write_json(block/'state/pause-request.json',{'requested_at':now()})
@@ -77,7 +97,10 @@ def main(argv=None):
         else:
             with lock(block):
                 scheduler=Controller(block,FRAMEWORK)
-                if args.command=='init':result=scheduler.initialize(args.name)
+                if args.command=='init':result=scheduler.initialize(args.name,args.assured)
+                elif args.command=='add-seeds':
+                    from core.seed_extension import schedule
+                    result=schedule(scheduler,args.config,args.seed)
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
                     result=scheduler.run(args.max_steps)
@@ -90,7 +113,8 @@ def main(argv=None):
                     result={}
                     for key,module,config in (('agent',agent_runner,cfg['agents']),('eda',eda_runner,cfg['tools'])):
                         if args.target in (key,'both'):
-                            result[key]=module.probe(config,block/'state/probes'/key)
+                            kwargs={'framework':FRAMEWORK} if key=='agent' else {}
+                            result[key]=module.probe(config,block/'state/probes'/key,**kwargs)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         if result.get('status')=='NEEDS_HUMAN' or result.get('ready') is False:return 2
         return 0

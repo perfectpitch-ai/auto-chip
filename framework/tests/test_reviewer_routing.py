@@ -1,0 +1,319 @@
+"""只使用合成凭据、内存网关和临时作业，不连接模型、启动容器或宣称部署已验收。"""
+from contextlib import nullcontext
+from email.message import Message
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from core import agent_auth, agent_probe, agent_runner, model_proxy
+from core.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_json, task_key, write_json
+from core.controller import Controller, definitions
+from test_harness import SyntheticBackend
+
+KEY = "offline-routing-test-only"
+NAMES = ["vendor-A/v1", "model-B.2", "model-C-3"]
+
+
+def fake_probe(config, path, mounts, command, timeout, env, *, isolation_probe):
+    """模拟两份可核对的作业收据。只用于测试校验器和调度路径。"""
+    spec = json.loads(command[-1])
+    if not isolation_probe or spec["variable"] not in os.environ or env != {"CODEX_HOME": "/codex"}:
+        raise AssertionError("探针环境不符合约定")
+    if any(not Path(p).is_file() for p in spec["forbidden"].values()):
+        raise AssertionError("缺少负向标记")
+    for local, dst, ro in mounts:
+        if not ro:
+            (local / spec["marker"]).write_text(spec["role"])
+    write_json(path, dict(state="EXITED", exit_code=0))
+    atomic_write(path.with_suffix(".stdout"), "BOUNDARY_PROBE_PASS %s %s\n" % (spec["marker"], spec["role"]))
+
+
+class RoutingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.block = Path(temp.name).resolve() / "block"
+        self.controller = Controller(self.block, ROOT)
+        self.controller.initialize("offline")
+        (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 synthetic.")
+        self.cli = self.block / "config/cli.json"
+        self.private = dict(cli="codex", api_base_url="https://offline.example.invalid", api_key=KEY,
+                            model="author", reviewer_models=NAMES)
+        write_json(self.cli, self.private)
+        self.directory = self.block / "state/probes/agent"
+        self.config = dict(configs(self.block)["agents"], runtime="singularity", timeout_seconds=30)
+        self.state = dict(run_id="offline", epoch=0, sessions={}, tasks=definitions(), artifacts={},
+                          baseline=dict(configs=dict(agents=self.config, project=dict(max_submission_bytes=512))))
+        self.calls = []
+
+    def test_private_config_and_recheck_on_dispatch(self):
+        self.assertEqual(self.config["reviewer_models"], NAMES)
+        self.assertNotIn(KEY, json.dumps(self.config))
+        self.assertEqual(agent_auth.credential(self.config, block=self.block), KEY)
+        for models in (None, "xyz", [], NAMES[:2], NAMES+["extra"], ["x", "X", "z"],
+                       ["ok", "with spaces", "z"], ["a", "--flag", "z"], ["a", "b", 3], ["a", "b", KEY]):
+            with self.subTest(models=models), self.assertRaises(HarnessError) as exc:
+                write_json(self.cli, dict(self.private, reviewer_models=models))
+                configs(self.block)
+            self.assertNotIn(KEY, str(exc.exception))
+        for change in (dict(self.private, reviewer_models=NAMES[::-1]),
+                       {k: v for k, v in self.private.items() if k != "reviewer_models"}):
+            write_json(self.cli, change)
+            with self.assertRaises(ValueError):
+                agent_auth.credential(self.config, block=self.block)
+        self.assertTrue(any("Fastone" in x for x in agent_runner.preflight(
+            dict(self.config, runtime="docker"), agent=True, block=self.block)))
+
+    def test_only_three_review_gates_are_routed(self):
+        count = 0
+        for task in self.state["tasks"].values():
+            effective = agent_runner.task_config(self.config, task)
+            if task["kind"] == "review":
+                count += 1
+                self.assertEqual(effective["model"], NAMES[int(task["id"][-1])-1])
+            else:
+                self.assertEqual(effective["model"], "author")
+        self.assertEqual(count, 9)
+        for task in (dict(id="2.4.r4", kind="review", review_group="2.4"),
+                     dict(id="2.4.r1", kind="agent"), dict(id="3.5.r1", kind="review", review_group="2.4")):
+            with self.assertRaises(NeedsHuman):
+                agent_runner.task_config(self.config, task)
+        self.assertEqual(self.config["model"], "author")
+
+    def prove(self):
+        with patch.object(agent_runner, "execute", side_effect=fake_probe) as executor:
+            proof = agent_runner.probe(self.config, self.directory)
+        self.assertEqual(executor.call_count, 2)
+        self.assertNotIn(KEY, str(executor.call_args_list))
+        return proof
+
+    def test_probe_is_bound_to_deployment_roles_and_jobs(self):
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, ROOT, self.config)
+        proof = self.prove()
+        self.assertEqual(proof["status"], "PASS")
+        for _ in range(2):
+            agent_runner.require_probe(self.block, ROOT, self.config)
+        for change in (dict(model="different"), dict(reviewer_models=NAMES[::-1]), dict(image="new"),
+                       dict(network="new"), dict(role_files={}), dict(codex_sha256="b"*64)):
+            with self.assertRaises(NeedsHuman):
+                agent_runner.require_probe(self.block, ROOT, dict(self.config, **change))
+        stdout = self.directory / proof["attempt"] / "design/probe.stdout"
+        stdout.write_text(stdout.read_text() + "tampered\n")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, ROOT, self.config)
+        self.prove()
+        with patch.object(agent_runner, "execute", side_effect=NeedsHuman("failed")), self.assertRaises(NeedsHuman):
+            agent_runner.probe(self.config, self.directory)
+        self.assertEqual(read_json(self.directory / "latest.json")["status"], "FAILED")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, ROOT, self.config)
+
+    def test_actual_probe_program_aborts_on_visible_foreign_marker_or_environment(self):
+        bait = self.block / "canary"
+        bait.write_text("test-only")
+        spec = dict(variable="PROBE_TEST", marker="marker", role="design",
+                    forbidden={"other_role": str(bait)})
+        for addition, check in (({}, "other_role"), ({"PROBE_TEST": "visible"}, "host_environment")):
+            run = subprocess.run([sys.executable, "-I", "-c", agent_probe._PROGRAM, json.dumps(spec)],
+                                 env=dict(CODEX_HOME="/codex", **addition),
+                                 capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("ISOLATION_FAILED " + check, run.stderr)
+
+    def test_changing_role_contents_invalidates_same_path(self):
+        framework = self.block.parent / "framework"
+        atomic_write(framework / "AGENTS.md", "common")
+        role = framework / "roles/design.md"
+        atomic_write(role, "scope 1")
+        config = dict(self.config, role_files={"design_plan": "roles/design.md"})
+        with patch.object(agent_runner, "execute", side_effect=fake_probe):
+            agent_runner.probe(config, self.directory, framework=framework)
+        agent_runner.require_probe(self.block, framework, config)
+        atomic_write(role, "scope 2")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, framework, config)
+
+    def fake_agent(self, config, path, mounts, command, timeout, env, *, api_key):
+        self.assertEqual(api_key, KEY)
+        self.assertNotIn(KEY, repr((config, mounts, command, env)))
+        self.assertEqual(config["model"], command[command.index("--model")+1])
+        paths = {dst: src for src, dst, ro in mounts}
+        self.calls.append((paths["/codex"], command))
+        atomic_write(path.with_suffix(".stdout"), '{"type":"thread.started","thread_id":"thread-%d"}\n' % len(self.calls))
+        write_json(paths["/outbox"] / "submission.json", dict(status="COMPLETE"))
+        return dict(exit_code=0, model_audit=dict(model_proxy.new_audit(config["model"]),
+                                                  actual_model=config["model"], requests=2, completed=2))
+
+    def dispatch(self, name, attempt=1, repair=False, backend=None):
+        item = self.state["tasks"][name]
+        item.update(attempt=attempt, role=item["role_base"] + "-e0", basis_hash="a"*64)
+        if repair:
+            item.update(mode="repair")
+        if item["kind"] == "review":
+            item["role"] += "-a" + str(attempt)
+
+        def prepare(block, framework, state, task):
+            path = agent_runner.task_workspace(block, task)
+            for folder in ("input", "work", "outbox"):
+                (path / folder).mkdir(parents=True, exist_ok=True)
+            return path, path / "outbox"
+
+        with patch.object(agent_runner, "prepare", side_effect=prepare), \
+                patch.object(agent_runner, "_preflight", return_value=([], KEY)) as preflight, \
+                patch.object(agent_runner, "execute", side_effect=backend or self.fake_agent):
+            agent_runner.run(self.block, ROOT, self.state, item)
+            preflight.assert_called_once_with(self.config, agent=True, block=self.block)
+        item.update(status="DONE", record=dict(model_audit=item["model_audit"]))
+        return item["model_audit"]
+
+    def test_roles_sessions_repair_and_review_attempts(self):
+        with self.assertRaises(NeedsHuman):
+            self.dispatch("1")
+        self.assertFalse(self.calls)
+        self.prove()
+        for name in ("2.1", "2.2", "2.3.offer", "3.1"):
+            self.assertEqual(self.dispatch(name)["requested_model"], "author")
+        self.assertIn("thread-1", self.calls[2][1])
+        self.assertNotIn("resume", self.calls[1][1])
+        self.assertEqual(self.calls[0][0], self.calls[2][0])
+        self.dispatch("3.1", attempt=2, repair=True)
+        self.assertNotEqual(self.calls[-1][0], self.calls[-2][0])
+        self.assertNotIn("resume", self.calls[-1][1])
+        sessions = dict(self.state["sessions"])
+        for name in ("2.4.r1", "2.4.r2", "2.4.r3"):
+            audit = self.dispatch(name)
+            self.assertEqual(audit["actual_model"], NAMES[int(name[-1])-1])
+            self.assertEqual(audit["status"], "confirmed")
+            self.assertTrue(audit["probe"])
+        self.dispatch("2.4.r1", attempt=2)
+        self.assertEqual(len({path for path, _ in self.calls[-4:]}), 4)
+        self.assertFalse(any("resume" in cmd for _, cmd in self.calls[-4:]))
+        self.assertEqual(self.state["sessions"], sessions)
+        self.assertNotIn(KEY, json.dumps(self.state))
+
+    def test_no_silent_fallback_or_duplicate_identity(self):
+        self.prove()
+        for i, changes in enumerate((dict(actual_model="author"), dict(actual_model=None),
+                                     dict(requests=3), dict(error="gateway_http_429")), 1):
+            def unavailable(*args, **kwargs):
+                result = self.fake_agent(*args, **kwargs)
+                result["model_audit"].update(changes)
+                return result
+            with self.assertRaises(NeedsHuman):
+                self.dispatch("3.5.r1", attempt=i, backend=unavailable)
+            self.assertEqual(self.state["tasks"]["3.5.r1"]["model_audit"]["status"], "unavailable")
+        self.assertEqual(len(self.calls), 4)
+        self.dispatch("3.5.r1", attempt=5)["actual_model"] = NAMES[1]
+        with self.assertRaises(NeedsHuman):
+            self.dispatch("3.5.r2")
+
+    def test_repair_cannot_mount_the_other_side(self):
+        self.prove()
+        for foreign in ("engineering/verification:*", "feedback/3.2-a1-repair.json"):
+            self.state["tasks"]["3.1"]["sources"] = ["docs/详细设计方案.md", foreign]
+            with self.assertRaisesRegex(NeedsHuman, "本侧"):
+                self.dispatch("3.1", repair=True)
+        self.assertFalse(self.calls)
+
+    def test_gate_retries_only_failed_seat_and_locks_gateway_evidence(self):
+        project = self.block / "config/project.yaml"
+        write_json(project, dict(read_json(project), max_agent_calls=60, max_storage_bytes=100_000_000,
+                                 assurance=dict(multi_model=True)))
+        agents = self.block / "config/agents.yaml"
+        write_json(agents, dict(read_json(agents), runtime="singularity", timeout_seconds=30))
+        backend = SyntheticBackend()
+        self.controller.eda_backend = backend.eda
+
+        def execute(config, path, mounts, command, timeout, env, *, api_key):
+            state = self.controller.state
+            inputs = next(src for src, dst, _ in mounts if dst == "/input")
+            task = state["tasks"][read_json(inputs / "task.json")["id"]]
+            result = self.fake_agent(config, path, mounts, command, timeout, env, api_key=api_key)
+            packet, outbox = backend.agent(self.block, ROOT, state, task)
+            write_json(outbox / "submission.json", packet)
+            if task["id"] == "2.4.r2" and task["attempt"] == 1:
+                result.pop("model_audit")
+            return result
+
+        self.prove()
+        with patch.object(agent_runner, "_preflight", return_value=([], KEY)), \
+                patch.object(agent_runner, "execute", side_effect=execute):
+            result = self.controller.run(100)
+            self.assertEqual(result["status"], "NEEDS_HUMAN", result)
+            self.assertEqual(result["wait"]["task_id"], "2.4.r2", result)
+            self.assertNotIn("2.4.r3", backend.agent_calls)
+            self.assertFalse((self.controller.run_dir / "tasks/2.4.r2-a1/submission.json").exists())
+            self.controller.resume("gateway restored in fixture", retry=True)
+            result = self.controller.run(100)
+            self.assertEqual(result["status"], "COMPLETE", result)
+            self.assertEqual(result["acceptance"]["acceptance_status"], "PASS")
+        self.assertEqual(backend.agent_calls.count("2.4.r1"), 1)
+        self.assertEqual(backend.agent_calls.count("2.4.r2"), 2)
+        for seat in ("2.4.r2", "2.5.r2", "3.5.r2"):
+            key = task_key(self.controller.state["tasks"][seat])
+            locked = read_json(self.controller.run_dir / "tasks" / key / "submission.json")
+            self.assertEqual(locked["model_audit"]["actual_model"], NAMES[1])
+        self.assertNotIn(KEY, json.dumps(self.controller.state))
+
+
+class GatewayTests(unittest.TestCase):
+    def forward(self, audit, payload, stream=False, header=None):
+        # 用内存响应覆盖 HTTPSConnection，不使用 DNS、真实网关或模型。
+        mime = "text/event-stream" if stream else "application/json"
+        data = json.dumps(payload).encode()
+        if stream:
+            data = b'data: {"type":"response.created"}\n\n' + b"data: " + data + b"\n\ndata: [DONE]\n\n"
+        headers = Message()
+        headers["Content-Type"] = mime
+        if header is not None:
+            headers["OpenAI-Model"] = header
+        reply = io.BytesIO(data)
+        reply.headers, reply.status, reply.length = headers, 200, None
+        handler = object.__new__(model_proxy._Responses)
+        handler.server = SimpleNamespace(audit=audit, target=SimpleNamespace(hostname="example.invalid", port=443,
+                                        path="/team/v1"), key=KEY, limit=60, tls=None,
+                                        stopped=SimpleNamespace(is_set=lambda: False))
+        handler._headers = Mock()
+        handler.wfile = io.BytesIO()
+        with patch.object(model_proxy.http.client, "HTTPSConnection") as https:
+            https.return_value.getresponse.return_value = nullcontext(reply)
+            handler._forward(b"{}", mime)
+
+    def test_gateway_json_and_stream_completion_identity(self):
+        audit = model_proxy.new_audit(NAMES[0])
+        response = dict(model=NAMES[0], model_version="v3", status="completed",
+                        usage=dict(input_tokens=5, output_tokens=7, cost_usd=0.125), output="untrusted private text")
+        self.forward(audit, response, header=NAMES[0])
+        self.forward(audit, dict(type="response.completed", response=response), stream=True)
+        self.assertEqual(audit["requests"], audit["completed"])
+        self.assertEqual((audit["input_tokens"], audit["output_tokens"]), (10, 14))
+        self.assertEqual(audit["cost"], {"currency": "USD", "value": 0.25})
+        self.assertIsNone(audit["error"])
+        self.assertNotIn("untrusted", str(audit))
+        self.assertNotIn(KEY, str(audit))
+        self.forward(audit, dict(response, model_version="v4"))
+        self.assertEqual(audit["error"], "model_changed")
+
+    def test_malformed_conflicting_and_missing_evidence(self):
+        for response, header in (({}, None), (dict(status="completed"), None),
+                                 (dict(status="completed", model=KEY), None),
+                                 (dict(status="completed", model="alias"), None),
+                                 (dict(status="completed", model=NAMES[0]), "different")):
+            audit = model_proxy.new_audit(NAMES[0])
+            self.forward(audit, response, header=header)
+            self.assertTrue(audit["error"])
+            self.assertNotIn(KEY, str(audit))
+
+
+if __name__ == "__main__":
+    unittest.main()

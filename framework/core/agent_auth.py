@@ -10,6 +10,18 @@ OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_CODEX_MODEL = "gpt-6.3-astra"
 
 
+def model_id(value):
+    """严格路由与可持久化的网关响应字段只接受明确 ID。"""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,191}", value) is not None
+
+
+def _reviewer_models(value):
+    if (not isinstance(value, list) or len(value) != 3 or not all(map(model_id, value))
+            or len({name.casefold() for name in value}) != 3):
+        raise ValueError("reviewer_models 须依次指定三位评审的三个不同模型 ID")
+    return value
+
+
 def _check_key(key):
     if (not isinstance(key, str) or len(key) > 8192
             or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", key)):
@@ -42,8 +54,8 @@ def _read_cli(block):
     except OSError:
         raise ValueError("无法安全读取 config/cli.json，请检查文件权限及链接") from None
 
-    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model"}:
-        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model")
+    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model", "reviewer_models"}:
+        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model、reviewer_models")
     if data.get("cli") != "codex":
         raise ValueError("config/cli.json 的 cli 目前仅支持 codex")
     if data == {"cli": "codex", "api_base_url": None, "api_key": None, "model": None}:
@@ -58,14 +70,17 @@ def _read_cli(block):
             or not model.isprintable() or any(c.isspace() for c in model)):
         raise ValueError("config/cli.json 中的 model 须为有效的模型 ID，或使用 null")
     key = _check_key(data.get("api_key"))
-    if key in url or (model and key in model):
+    settings = {"cli": data["cli"], "api_base_url": url, "model": model}
+    if "reviewer_models" in data:
+        settings["reviewer_models"] = _reviewer_models(data["reviewer_models"])
+    if key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", [])):
         raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
-    return {"cli": data["cli"], "api_base_url": url, "model": model}, key
+    return settings, key
 
 
 def apply_cli_config(block, agents):
     """用户配置只选择内置启动器，不允许指定可执行路径或附加参数。"""
-    if agents.get("auth_mode") == "config" or "cli" in agents:
+    if agents.get("auth_mode") == "config" or "cli" in agents or "reviewer_models" in agents:
         raise ValueError("请在 config/cli.json 中配置 CLI，agents.yaml 保留部署参数")
     settings, _ = _read_cli(block)
     if settings is not None:
@@ -96,6 +111,10 @@ def validate_config(config):
     """仅校验可持久化配置。未配置认证的初始模板仍可被读取。"""
     mode = config.get("auth_mode", "auth_file")
     url, name = config.get("api_base_url"), config.get("api_key_env")
+    if "reviewer_models" in config:
+        if mode != "config":
+            raise ValueError("reviewer_models 只允许在 config/cli.json 中配置")
+        _reviewer_models(config["reviewer_models"])
     if mode == "config":
         if (config.get("cli") != "codex" or config.get("auth_file") is not None
                 or name is not None or config.get("codex_binary") != "codex"):
@@ -168,7 +187,8 @@ def credential(config, *, block=None):
         if block is None:
             raise ValueError("读取 config/cli.json 需要 Block 路径")
         settings, key = _read_cli(block)
-        if not settings or any(config.get(k) != v for k, v in settings.items()):
+        if not settings or any(config.get(k) != settings.get(k)
+                               for k in ("cli", "api_base_url", "model", "reviewer_models")):
             raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.json")
         return key
     if not config.get("allow_secret_mount"):

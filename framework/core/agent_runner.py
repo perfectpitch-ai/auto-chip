@@ -1,13 +1,15 @@
 """Codex CLI 容器适配器；显式会话 ID，禁止 --last 跨角色恢复。"""
 import json
+from datetime import datetime
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import time
-from . import agent_auth
-from .artifacts import prepare, task_workspace, task_basis, collect
+from . import agent_auth, agent_probe
+from .agent_probe import require_probe
+from .artifacts import prepare, task_workspace, task_basis, collect, safe_file
 from .artifacts import HarnessError, NeedsHuman, atomic_write, digest, now, read_json, write_json
 
 
@@ -60,10 +62,109 @@ def cli_command(config, session=None):
     return builder(config, session)
 
 
+def _isolated(state):
+    cfg = state["baseline"]["configs"]
+    policy = cfg["project"].get("assurance", {})
+    if policy.get("multi_model") and not cfg["agents"].get("reviewer_models"):
+        raise NeedsHuman("严格模式需在 config/cli.json 配置三种获准的 reviewer_models")
+    return "reviewer_models" in cfg["agents"] or policy.get("isolation", False)
+
+
+def task_config(config, task):
+    """先在完整基线上核对凭据，再仅为本次评审选择模型，绝不改动基线。"""
+    if "reviewer_models" not in config:
+        return config
+    match = re.fullmatch(r"(2\.4|2\.5|3\.5)\.r([123])", task["id"])
+    if not match and task.get("kind") != "review":
+        return config
+    if not match or task.get("kind") != "review" or task.get("review_group") != match[1]:
+        raise NeedsHuman("未能确定独立评审位，拒绝改用默认模型")
+    return dict(config, model=config["reviewer_models"][int(match[2])-1])
+
+
+def _check_workspace(block, state, task):
+    """角色身份来自阶段定义。不得将其他角色或旧尝试的路径替换为本次挂载。"""
+    from .controller import definitions
+    original = definitions().get(task["id"])
+    if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
+        raise NeedsHuman("任务与授权角色不一致")
+    expected = original["role_base"] + "-e" + str(state["epoch"])
+    if task["kind"] == "review":
+        expected += "-a" + str(task["attempt"])
+    if task["role"] != expected:
+        raise NeedsHuman("任务角色、基线或评审尝试不一致")
+    allowed = set(original["sources"])
+    feedback_kind = None
+    if task.get("mode") == "repair":
+        side = {"3.1": "design", "3.2": "verification"}.get(task["id"])
+        if not side:
+            raise NeedsHuman("非实现角色不得访问修复现场")
+        allowed.update({"engineering/" + side + ":*",
+                        "?docs/设计修复记录.md" if side == "design" else "?docs/验证修复记录.md"})
+        feedback_kind = "repair"
+    elif task["id"] in ("2.1", "2.2", "2.3.request"):
+        feedback_kind = "revision"
+    extra = set(task["sources"]) - allowed
+    if set(original["sources"]) - set(task["sources"]):
+        raise NeedsHuman("缺少角色定义要求的材料范围")
+    if extra and (not feedback_kind or len(extra) != 1 or not re.fullmatch(
+            r"feedback/" + re.escape(task["id"]) + r"-a[1-9][0-9]*-" + feedback_kind + r"\.json", next(iter(extra)))):
+        raise NeedsHuman("任务输入超出本侧授权")
+    base = task_workspace(block, task)
+    safe_file(block, base.relative_to(block), must_exist=False)
+    for name in ("input", "work", "outbox"):
+        if (base / name).is_symlink():
+            raise NeedsHuman("角色目录不能为软链接")
+
+
+def _audit_job(state, task, config, record):
+    """只信任宿主代理记录，不读取模型提交或容器标准输出内自报的身份。"""
+    audit = task["model_audit"]
+    reported = record.get("model_audit") or {}
+    if config["runtime"] == "singularity":
+        for k in ("actual_model", "model_version", "requests", "completed", "error",
+                  "input_tokens", "output_tokens", "cost", "source"):
+            if k in reported:
+                audit[k] = reported[k]
+    if record.get("started_at") and record.get("finished_at"):
+        start, end = (datetime.fromisoformat(record[k]) for k in ("started_at", "finished_at"))
+        audit["seconds"] = (end - start).total_seconds()
+    if record["exit_code"]:
+        audit["error"] = audit.get("error") or "agent_exit_" + str(record["exit_code"])
+        raise NeedsHuman("Agent 执行失败，请核对私有作业日志及模型调用记录")
+    confirmed = (audit.get("source") == "gateway_https_responses" and not audit.get("error")
+                 and reported.get("requested_model") == config["model"] == audit.get("actual_model")
+                 and type(audit.get("requests")) is int and audit["requests"] > 0
+                 and type(audit.get("completed")) is int and audit["requests"] == audit["completed"])
+    if audit["strict"]:
+        if not confirmed:
+            audit["error"] = audit.get("error") or "missing_gateway_identity"
+            raise NeedsHuman("评审模型身份缺失或不一致，暂停评审，不使用替代模型")
+        for other in state["tasks"].values():
+            if (other["id"] != task["id"] and other.get("kind") == "review"
+                    and other.get("review_group") == task["review_group"] and other.get("status") == "DONE"):
+                peer = other.get("record", {}).get("model_audit", {})
+                if (not peer.get("strict") or peer.get("status") != "confirmed"
+                        or peer.get("actual_model") != task_config(config, other)["model"]
+                        or peer["actual_model"].casefold() == audit["actual_model"].casefold()):
+                    audit["error"] = "review_model_conflict"
+                    raise NeedsHuman("同组评审模型重复或缺少身份实证")
+    audit["status"] = "confirmed" if confirmed else "unverified"
+
+
 def run(block, framework, state, task):
-    config = state["baseline"]["configs"]["agents"]
-    errors, key = _preflight(config, agent=True, block=block)
+    baseline = state["baseline"]["configs"]["agents"]
+    config = task_config(baseline, task)
+    reviewer = task.get("kind") == "review"
+    task["model_audit"] = dict(requested_model=config.get("model"), actual_model=None,
+                               strict=reviewer and "reviewer_models" in config, status="unavailable")
+    isolated = _isolated(state)
+    if isolated:
+        task["model_audit"]["probe"] = require_probe(block, framework, baseline)
+        _check_workspace(block, state, task)
+    errors, key = _preflight(baseline, agent=True, block=block)
     if errors:
+        task["model_audit"]["error"] = "preflight_failed"
         raise NeedsHuman("；".join(errors))
     record_path = Path(block)/"state/jobs/agent"/(state["run_id"]+"-"+task["id"]+"-"+str(task["attempt"])+".json")
     if record_path.exists():
@@ -74,13 +175,24 @@ def run(block, framework, state, task):
         if contract['basis_hash']!=task['basis_hash'] or contract['role']!=task['role']:
             raise NeedsHuman('恢复输入包与作业版本不匹配')
     else:
+        if isolated:
+            workspace = task_workspace(block, task)
+            if any(p.exists() and any(p.iterdir()) for p in (workspace/"work", workspace/"outbox")):
+                raise NeedsHuman("未启动的任务已有工作文件或提交，拒绝混用")
         base, outbox = prepare(block, framework, state, task)
-    # 切换认证方式或网关时，不能把旧的 auth.json 和会话历史交给新网关。
-    suffix = "" if key is None else "-" + digest([config["auth_mode"], _endpoint(config)])[:16]
+    # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
+    fresh = reviewer or (isolated and task.get("mode") == "repair")
+    scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
+    if fresh:
+        scope.extend([task["id"], task["attempt"]])
+    suffix = "" if key is None and not (isolated or fresh) else "-" + digest(scope)[:24]
     session_id = task["role"] + suffix
     session_home = Path(block)/"workspaces"/task["role"]/("session" + suffix)
-    session_home.mkdir(parents=True,exist_ok=True)
-    auth_target = session_home/"auth.json"
+    if session_home.is_symlink() or (fresh and not record_path.exists()
+                                     and session_home.exists() and any(session_home.iterdir())):
+        raise NeedsHuman("会话目录不可信或已有独立评审历史")
+    session_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    auth_target = safe_file(session_home, "auth.json", must_exist=False)
     if key is None:
         auth = Path(config["auth_file"]).expanduser()
         if not auth.is_file() or auth.is_symlink():
@@ -89,25 +201,30 @@ def run(block, framework, state, task):
             atomic_write(auth_target, auth.read_bytes())
     elif auth_target.exists() or auth_target.is_symlink():
         raise NeedsHuman("API 会话目录内存在 auth.json，请核对该角色的认证文件")
-    session = state["sessions"].get(session_id)
+    session = None if fresh else state["sessions"].get(session_id)
+    if session and (not isinstance(session, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", session)
+                    or any(k != session_id and v == session for k, v in state["sessions"].items())):
+        raise NeedsHuman("会话标识非法或被其他角色复用")
     command=cli_command(config,session)
-    record = execute(config, record_path,
-                     [(base/"input", "/input", True),(base/"work", "/work", False),
-                      (outbox, "/outbox", False),(session_home, "/codex", False)],
-                     command, config["timeout_seconds"], {"CODEX_HOME":"/codex"}, api_key=key)
-    if record["exit_code"]:
-        raise NeedsHuman("Agent 执行失败，查看私有作业日志；未把退出成功当业务通过")
+    try:
+        record = execute(config, record_path,
+                         [(base/"input", "/input", True),(base/"work", "/work", False),
+                          (outbox, "/outbox", False),(session_home, "/codex", False)],
+                         command, config["timeout_seconds"], {"CODEX_HOME":"/codex"}, api_key=key)
+    except (HarnessError, OSError, ValueError):
+        task["model_audit"]["error"] = "job_not_completed"
+        raise
+    _audit_job(state, task, config, record)
     events = record_path.with_suffix(".stdout").read_text(errors="replace").splitlines()
     for line in events:
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if event.get("type") == "thread.started" and event.get("thread_id"):
+        if (not fresh and isinstance(event, dict) and event.get("type") == "thread.started"
+                and event.get("thread_id")):
             state["sessions"][session_id] = event["thread_id"]
-    submission = outbox/"submission.json"
-    if not submission.is_file():
-        raise NeedsHuman("Agent 没有生成结构化提交")
+    submission = safe_file(outbox, "submission.json")
     if submission.stat().st_size>state['baseline']['configs']['project']['max_submission_bytes']:
         raise NeedsHuman('结构化提交超过配置预算')
     return read_json(submission), outbox
@@ -148,6 +265,8 @@ def _preflight(config, agent, *, block=None):
     if runtime != "singularity" and network != "none" and not config.get("network_reviewed"):
         errors.append("需确认专用网络的出口限制，不能直接开放宿主网络")
     if agent:
+        if "reviewer_models" in config and runtime != "singularity":
+            errors.append("三模型评审需要可核验响应身份的 Fastone 宿主代理，直连模式不可用")
         if network == "none":
             errors.append("Codex 需要已审查的模型服务网络")
         if not config.get("model") and config.get("auth_mode") != "config":
@@ -214,11 +333,12 @@ def _save_logs(runtime, target, record_path, key):
         atomic_write(record_path.with_suffix(suffix), data)
 
 
-def execute(config, record_path, mounts, command, timeout, env=None, *, api_key=None):
+def execute(config, record_path, mounts, command, timeout, env=None, *, api_key=None, isolation_probe=False):
     """容器名与任务记录稳定关联；调度器重启后查询旧作业，绝不盲目重跑。"""
     if config["runtime"] == "singularity":
         from . import fastone
-        return fastone.execute(JOB_KIND, config, record_path, mounts, command, timeout, api_key)
+        return fastone.execute(JOB_KIND, config, record_path, mounts, command, timeout, api_key,
+                               isolation_probe=isolation_probe)
     record_path = Path(record_path)
     runtime = config["runtime"]
     identity = digest({"record": str(record_path.resolve())})[:24]
@@ -307,28 +427,21 @@ def require_quiet_jobs(block, run_id):
             raise NeedsHuman('旧作业仍存在或正在运行：'+record['name']+'；请先接续、等待或人工停止，再创建新尝试')
 
 
-def probe(config, directory):
-    """部署后运行真实边界探针：未挂载宿主诱饵必须不可读，输入必须不可写。"""
-    directory = Path(directory)
-    if config.get('runtime') == 'singularity':
-        import uuid
-        directory = directory / uuid.uuid4().hex
-    inp, work = directory/"input", directory/"work"
-    inp.mkdir(parents=True, exist_ok=True); work.mkdir(parents=True, exist_ok=True)
-    bait = directory/"forbidden-host-secret"
-    bait.write_text("boundary-test-only")
-    (inp/"readonly").write_text("readable")
-    program = "import os,pathlib; assert not pathlib.Path(%r).exists(); assert not pathlib.Path('/var/run/docker.sock').exists(); assert pathlib.Path('/input/readonly').read_text()=='readable';\ntry:\n pathlib.Path('/input/readonly').write_text('bad')\n raise AssertionError('input writable')\nexcept PermissionError: pass\nexcept OSError as e: assert e.errno in (13,30)\nprint('BOUNDARY_PROBE_PASS')" % str(bait.resolve())
-    result = execute(config, directory/"probe.json", [(inp,"/input",True),(work,"/work",False)], ["python3","-c",program],60)
-    if result.get("exit_code") or b"BOUNDARY_PROBE_PASS" not in (directory/"probe.stdout").read_bytes().splitlines():
-        raise NeedsHuman("隔离探针失败，请检查 "+str(directory))
-    return result
+def probe(config, directory, *, framework=None):
+    """运行不带凭据的双角色边界自测，保留每次探针的原始作业与日志。"""
+    root = framework or Path(__file__).resolve().parents[1]
+    return agent_probe.probe(config, directory, root, execute)
 
 
 def execute_task(ctx, task):
     """执行、格式校验与提交收集；不决定阶段去向，不自动重试失败评审。"""
     if task.get('resource_blocker'):
         raise HarnessError(task['resource_blocker'])
+    task.pop("model_audit", None)
+    if _isolated(ctx.state):
+        if ctx.agent_backend is not None:
+            raise NeedsHuman("启用隔离验收时不接受注入后端的模型或隔离声明")
+        require_probe(ctx.block, ctx.framework, ctx.state["baseline"]["configs"]["agents"])
     budget=ctx.state['baseline']['configs']['project']['max_agent_calls']
     charged=task.get('charged_attempt')==task['attempt']
     if not charged:

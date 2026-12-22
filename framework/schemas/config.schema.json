@@ -96,6 +96,40 @@
               "type": "null"
             }
           ]
+        },
+        "assurance": {
+          "type": "object",
+          "properties": {
+            "requirements": {
+              "type": "boolean"
+            },
+            "issue_review": {
+              "type": "boolean"
+            },
+            "isolation": {
+              "type": "boolean"
+            },
+            "implementation": {
+              "type": "boolean"
+            },
+            "multi_model": {
+              "type": "boolean"
+            },
+            "rtl_checks": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "check_lint",
+                  "check_synthesis",
+                  "check_cdc",
+                  "check_rdc",
+                  "check_formal"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
@@ -217,10 +251,17 @@
           ]
         },
         "auth_mode": {
-          "enum": ["auth_file", "api_key", "aicli", "config"]
+          "enum": [
+            "auth_file",
+            "api_key",
+            "aicli",
+            "config"
+          ]
         },
         "cli": {
-          "enum": ["codex"]
+          "enum": [
+            "codex"
+          ]
         },
         "api_key_env": {
           "anyOf": [
@@ -228,13 +269,19 @@
               "type": "string",
               "pattern": "^(OPENAI|CODEX|HARNESS(_[A-Z0-9]+)*)_API_KEY$"
             },
-            { "type": "null" }
+            {
+              "type": "null"
+            }
           ]
         },
         "api_base_url": {
           "anyOf": [
-            { "type": "string" },
-            { "type": "null" }
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "auth_file": {
@@ -270,7 +317,10 @@
           "minimum": 0
         },
         "agent_isolation": {
-          "enum": ["workspace-write", "singularity"]
+          "enum": [
+            "workspace-write",
+            "singularity"
+          ]
         },
         "codex_sha256": {
           "type": "string",
@@ -600,6 +650,38 @@
               "additionalProperties": false
             },
             "check_synthesis": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 0
+                },
+                "timeout_seconds": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "command",
+                "timeout_seconds",
+                "enabled"
+              ],
+              "additionalProperties": false
+            },
+            "check_rdc": {
               "type": "object",
               "properties": {
                 "command": {
