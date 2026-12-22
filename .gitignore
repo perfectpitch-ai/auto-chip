@@ -1,0 +1,10 @@
+# 禁止把认证、运行数据和临时状态误提交到源码仓库。
+__pycache__/
+*.pyc
+blocks/*/.harness/
+blocks/*/workspaces/
+blocks/*/runs/
+blocks/*/objects/
+blocks/*/history/
+**/auth.json
+*.log

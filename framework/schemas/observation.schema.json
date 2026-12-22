@@ -1,0 +1,149 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "request_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "requirement_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\n`]+$"
+          },
+          "clock": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "edge": {
+            "type": "string",
+            "enum": [
+              "rising",
+              "falling"
+            ]
+          },
+          "sample": {
+            "type": "string",
+            "enum": [
+              "pre_edge",
+              "post_edge"
+            ]
+          },
+          "valid_field": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "bool",
+                    "uint"
+                  ]
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "width"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "ordering": {
+            "type": "string",
+            "enum": [
+              "spec_defined",
+              "implementation_choice"
+            ]
+          },
+          "reset": {
+            "type": "string",
+            "enum": [
+              "invalid_during_reset",
+              "explicit_reset_event"
+            ]
+          },
+          "transaction_identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\n`]+$"
+          },
+          "concurrency": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\n`]+$"
+          },
+          "cancellation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\n`]+$"
+          },
+          "retry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\n`]+$"
+          }
+        },
+        "required": [
+          "id",
+          "requirement_id",
+          "meaning",
+          "clock",
+          "edge",
+          "sample",
+          "valid_field",
+          "fields",
+          "ordering",
+          "reset",
+          "transaction_identity",
+          "concurrency",
+          "cancellation",
+          "retry"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "version",
+    "events"
+  ],
+  "additionalProperties": false
+}

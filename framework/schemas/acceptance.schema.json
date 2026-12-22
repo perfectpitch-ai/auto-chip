@@ -1,0 +1,255 @@
+{
+  "title": "验收矩阵或最终验收结论",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "minItems": 1
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "requirements",
+                  "spec",
+                  "design_constraints",
+                  "verification_constraints"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "checks",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "required_checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "minItems": 1
+        },
+        "coverage_targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "functional"
+                ]
+              },
+              "config": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "threshold": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "requirement_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "config",
+              "threshold",
+              "requirement_id"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "required_selftests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "expected_checker": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "positive",
+                  "negative",
+                  "end_to_end"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "expected_checker",
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 3
+        },
+        "required_tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "simulate",
+              "coverage",
+              "check_lint",
+              "check_cdc",
+              "check_formal",
+              "check_synthesis"
+            ]
+          },
+          "minItems": 2
+        }
+      },
+      "required": [
+        "requirements",
+        "required_checks",
+        "coverage_targets",
+        "required_selftests",
+        "required_tools"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "workflow_status": {
+          "const": "COMPLETE"
+        },
+        "acceptance_status": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "UNKNOWN"
+          ]
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "approved_snapshot": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0
+        },
+        "coverage_results": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0
+        },
+        "unresolved_issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0
+        },
+        "input_scope": {
+          "type": "object",
+          "properties": {
+            "requirements": {
+              "enum": [
+                "provided",
+                "not_provided"
+              ]
+            },
+            "spec": {
+              "enum": [
+                "provided",
+                "not_provided"
+              ]
+            },
+            "design_constraints": {
+              "enum": [
+                "provided",
+                "not_provided"
+              ]
+            },
+            "verification_constraints": {
+              "enum": [
+                "provided",
+                "not_provided"
+              ]
+            }
+          },
+          "required": [
+            "requirements",
+            "spec",
+            "design_constraints",
+            "verification_constraints"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "workflow_status",
+        "acceptance_status",
+        "run_id",
+        "approved_snapshot",
+        "failures",
+        "coverage_results",
+        "requirements",
+        "unresolved_issues",
+        "input_scope"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

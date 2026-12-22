@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1920" viewBox="0 0 1800 1920" role="img" aria-labelledby="title desc">
+<title id="title">Harness 脚本调用关系｜v0.3.0</title>
+<desc id="desc">11个脚本。harness调用controller，controller选择阶段；阶段按需调用agent_runner、eda_runner、review和artifacts；两个runner各自内置隔离与作业管理。Agent容器运行Agent程序；EDA容器内tool_driver调用工具适配程序，再调用具体EDA工具。阶段通过状态接口向controller报告进度。分组箭头通过文字列明实际调用者。</desc>
+<defs><marker id="arr" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L9 5.5 L1 10" fill="none" stroke="#40536a" stroke-width="1.9" /></marker><marker id="statearr" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L9 5.5 L1 10" fill="none" stroke="#8c6caf" stroke-width="1.9" /></marker></defs>
+<style>text{font-family:"PingFang SC","Microsoft YaHei",sans-serif}.edge{fill:none;stroke:#40536a;stroke-width:2.2;stroke-linejoin:round;marker-end:url(#arr)}.state{fill:none;stroke:#8c6caf;stroke-width:2;stroke-dasharray:8 7;stroke-linejoin:round;marker-end:url(#statearr)}</style>
+<rect width="1800" height="1920" fill="white" />
+<text x="50" y="63" font-size="40" fill="#172b42" text-anchor="start" font-weight="500">Harness 脚本调用关系</text>
+<text x="50" y="106" font-size="23" fill="#52677d" text-anchor="start" font-weight="400">v0.3.0 · 11 个运行脚本 · 两个 runner 分别内置隔离管理</text>
+<text x="50" y="164" font-size="25" fill="#245d95" text-anchor="start" font-weight="500">宿主机｜入口、阶段编排与共用服务</text>
+<rect x="100" y="500" width="1600" height="250" rx="10" fill="#fbfdff" stroke="#9db4cf" stroke-width="1.5" />
+<text x="124" y="537" font-size="25" fill="#245d95" text-anchor="start" font-weight="500">阶段模块｜管理本阶段内的 step、分支与回环</text>
+<text x="124" y="570" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">controller 按需选择阶段；阶段调用下方服务，实际调用者由箭头标签说明</text>
+<rect x="130" y="1390" width="570" height="275" rx="10" fill="#fffaf2" stroke="#d2a063" stroke-width="1.5" />
+<text x="154" y="1427" font-size="25" fill="#d2a063" text-anchor="start" font-weight="500">Agent 隔离容器</text>
+<text x="154" y="1460" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">设计、验证、各评审分别使用独立角色与会话</text>
+<rect x="820" y="1390" width="850" height="380" rx="10" fill="#fffaf2" stroke="#d2a063" stroke-width="1.5" />
+<text x="844" y="1427" font-size="25" fill="#d2a063" text-anchor="start" font-weight="500">EDA 隔离容器</text>
+<text x="844" y="1460" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">只挂载本次授权工程、任务和输出目录</text>
+<path id="entry-controller" class="edge" d="M 900 270 L 900 335" />
+<path id="controller-stage" class="edge" d="M 900 445 L 900 500" />
+<text x="925" y="479" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">调用／切换阶段</text>
+<path id="stage-state" class="state" d="M 100 620 L 55 620 L 55 390 L 670 390" />
+<text x="100" y="372" font-size="21" fill="#8c6caf" text-anchor="start" font-weight="400">进度、检查点与等待／跨阶段请求</text>
+<path id="controller-artifacts" class="edge" d="M 1130 390 L 1750 390 L 1750 925 L 1670 925" />
+<text x="1430" y="372" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">全局材料与版本管理</text>
+<path id="stage-agent" class="edge" d="M 300 750 L 300 870" />
+<text style="paint-order:stroke;stroke:white;stroke-width:8;stroke-linejoin:round" x="300" y="807" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">stage1／2／3</text>
+<path id="stage-eda" class="edge" d="M 700 750 L 700 870" />
+<text style="paint-order:stroke;stroke:white;stroke-width:8;stroke-linejoin:round" x="700" y="807" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">stage3 执行任务</text>
+<path id="stage-review" class="edge" d="M 1100 750 L 1100 870" />
+<text style="paint-order:stroke;stroke:white;stroke-width:8;stroke-linejoin:round" x="1100" y="807" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">stage2／3</text>
+<path id="stage-artifacts" class="edge" d="M 1500 750 L 1500 870" />
+<text style="paint-order:stroke;stroke:white;stroke-width:8;stroke-linejoin:round" x="1500" y="807" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">stage1～4</text>
+<text style="paint-order:stroke;stroke:white;stroke-width:8;stroke-linejoin:round" x="700" y="837" font-size="18" fill="#52677d" text-anchor="middle" font-weight="400">stage4 仅调用只读验收核对</text>
+<path id="agent-container" class="edge" d="M300 1260 L300 1320 L415 1320 L415 1390" />
+<path id="eda-container" class="edge" d="M700 1260 L700 1330 L1020 1330 L1020 1390" />
+<path d="M470 1230 L490 1230 L490 1295 L1720 1295 L1720 980 L1670 980" fill="none" stroke="white" stroke-width="8" /><path id="agent-artifacts" class="edge" d="M470 1230 L490 1230 L490 1295 L1720 1295 L1720 965 L1670 965" />
+<text x="1310" y="1322" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">agent_runner：调用材料服务准备授权输入</text>
+<text x="330" y="1355" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">按 Agent 任务启动</text>
+<text x="1050" y="1355" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">按 EDA 任务启动</text>
+<g id="harness"><rect x="670" y="180" width="460" height="90" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="900.0" y="219.45" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">harness.py</text>
+<text x="900.0" y="249.45" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">命令入口 · 参数与结果展示</text>
+</g>
+<g id="controller"><rect x="670" y="335" width="460" height="110" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="900.0" y="371.45" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">controller.py</text>
+<text x="900.0" y="399.45" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">阶段切换 · 全局状态 · 预算</text>
+<text x="900.0" y="427.45" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">暂停恢复 · 检查点 · 失效协调</text>
+</g>
+<g id="stage1"><rect x="140" y="600" width="320" height="115" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="300.0" y="639.6" font-size="26" fill="#172b42" text-anchor="middle" font-weight="500">stage1_input.py</text>
+<text x="300.0" y="666.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">阶段 1：统一输入检查</text>
+<text x="300.0" y="693.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">原始输入问题与基线</text>
+</g>
+<g id="stage2"><rect x="540" y="600" width="320" height="115" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="700.0" y="639.6" font-size="26" fill="#172b42" text-anchor="middle" font-weight="500">stage2_plan.py</text>
+<text x="700.0" y="666.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">阶段 2：方案、接口与评审</text>
+<text x="700.0" y="693.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">内部管理 2.1～2.5</text>
+</g>
+<g id="stage3"><rect x="940" y="600" width="320" height="115" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="1100.0" y="639.6" font-size="26" fill="#172b42" text-anchor="middle" font-weight="500">stage3_verify.py</text>
+<text x="1100.0" y="666.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">阶段 3：实现、执行与评审</text>
+<text x="1100.0" y="693.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">内部管理 3.1～3.5</text>
+</g>
+<g id="stage4"><rect x="1340" y="600" width="320" height="115" rx="7" fill="#ffffff" stroke="#9db4cf" stroke-width="1.6" />
+<text x="1500.0" y="639.6" font-size="26" fill="#172b42" text-anchor="middle" font-weight="500">stage4_delivery.py</text>
+<text x="1500.0" y="666.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">阶段 4：冻结成果检查交付</text>
+<text x="1500.0" y="693.6" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">生成报告后正常结束</text>
+</g>
+<g id="agent_runner"><rect x="130" y="870" width="340" height="390" rx="7" fill="#f5fbfb" stroke="#84b6b1" stroke-width="1.6" />
+<text x="300.0" y="907.45" font-size="27" fill="#175b60" text-anchor="middle" font-weight="500">agent_runner.py</text>
+<text x="300.0" y="934.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">角色与会话 · Agent 调用</text>
+<text x="300.0" y="961.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">接收提交及执行状态</text>
+<path d="M155 1000 L445 1000" stroke="#84b6b1" stroke-width="1.2" /><text x="300" y="1042" font-size="21" fill="#175b60" text-anchor="middle" font-weight="500">内置 Agent 隔离管理</text><text x="300" y="1078" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">角色权限与授权挂载</text><text x="300" y="1114" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">独立工作区与会话</text><text x="300" y="1150" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">网络与资源限制</text><text x="300" y="1186" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">容器启动、查询与回收</text><text x="300" y="1222" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">超时终止与恢复</text></g>
+<g id="eda_runner"><rect x="530" y="870" width="340" height="390" rx="7" fill="#f5fbfb" stroke="#84b6b1" stroke-width="1.6" />
+<text x="700.0" y="907.45" font-size="27" fill="#175b60" text-anchor="middle" font-weight="500">eda_runner.py</text>
+<text x="700.0" y="934.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">EDA 作业准备与运行跟踪</text>
+<text x="700.0" y="961.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">返回结果、日志和证据位置</text>
+<path d="M555 1000 L845 1000" stroke="#84b6b1" stroke-width="1.2" /><text x="700" y="1042" font-size="21" fill="#175b60" text-anchor="middle" font-weight="500">内置 EDA 隔离管理</text><text x="700" y="1078" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">工程与输出目录挂载</text><text x="700" y="1114" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">工具环境与许可证配置</text><text x="700" y="1150" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">网络与资源限制</text><text x="700" y="1186" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">容器启动、查询与回收</text><text x="700" y="1222" font-size="21" fill="#175b60" text-anchor="middle" font-weight="400">超时终止与恢复</text></g>
+<g id="review"><rect x="930" y="870" width="340" height="110" rx="7" fill="#faf7fd" stroke="#b4a0cb" stroke-width="1.6" />
+<text x="1100.0" y="907.8" font-size="28" fill="#65517e" text-anchor="middle" font-weight="500">review.py</text>
+<text x="1100.0" y="934.8" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">有效票／多数 · 停止条件</text>
+<text x="1100.0" y="961.8" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">受控反馈 · 评审汇总</text>
+</g>
+<g id="artifacts"><rect x="1330" y="870" width="340" height="110" rx="7" fill="#faf7fd" stroke="#b4a0cb" stroke-width="1.6" />
+<text x="1500.0" y="907.8" font-size="28" fill="#65517e" text-anchor="middle" font-weight="500">artifacts.py</text>
+<text x="1500.0" y="934.8" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">输入封装 · 提交校验</text>
+<text x="1500.0" y="961.8" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">快照／哈希 · 冻结与归档</text>
+</g>
+<g id="rules"><rect x="1040" y="1120" width="630" height="160" rx="7" fill="#f7f8fa" stroke="#b1bac5" stroke-width="1.6" />
+<text x="1355.0" y="1161.1" font-size="26" fill="#526174" text-anchor="middle" font-weight="500">职责边界</text>
+<text x="1355.0" y="1193.1" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">review.py 不调用模型；stage 经 agent_runner 启动评审</text>
+<text x="1355.0" y="1225.1" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">runner 只交回执行结果，不决定业务去向</text>
+<text x="1355.0" y="1257.1" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">stage 判断下一步；controller 统一保存全局状态</text>
+</g>
+<path class="edge" d="M415 1467 L415 1485" />
+<g id="agent_program"><rect x="165" y="1485" width="500" height="110" rx="7" fill="#f7f8fa" stroke="#b1bac5" stroke-width="1.6" />
+<text x="415.0" y="1520.45" font-size="27" fill="#526174" text-anchor="middle" font-weight="500">Agent 运行程序</text>
+<text x="415.0" y="1549.45" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">例如 Codex CLI；不是本项目脚本</text>
+<text x="415.0" y="1578.45" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">读取本角色授权材料，执行指定任务</text>
+</g>
+<text x="415" y="1633" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">实现与修复可复用同侧会话，角色之间不共享</text>
+<path class="edge" d="M1020 1467 L1020 1485" />
+<g id="tool_driver"><rect x="855" y="1485" width="330" height="110" rx="7" fill="#fffdf7" stroke="#d2a063" stroke-width="1.6" />
+<text x="1020.0" y="1522.45" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">tool_driver.py</text>
+<text x="1020.0" y="1549.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">容器内通用工具入口</text>
+<text x="1020.0" y="1576.45" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">启动适配程序并保存日志</text>
+</g>
+<g id="adapter"><rect x="1250" y="1485" width="380" height="110" rx="7" fill="#f7f8fa" stroke="#b1bac5" stroke-width="1.6" />
+<text x="1440.0" y="1522.1" font-size="26" fill="#526174" text-anchor="middle" font-weight="500">工具适配程序</text>
+<text x="1440.0" y="1549.1" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">例如 VCS 编译／仿真适配</text>
+<text x="1440.0" y="1576.1" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">组织命令、解析并规范化结果</text>
+</g>
+<path id="driver-adapter" class="edge" d="M 1185 1540 L 1250 1540" />
+<path id="adapter-tool" class="edge" d="M 1440 1595 L 1440 1640" />
+<g id="eda_tool"><rect x="1250" y="1640" width="380" height="90" rx="7" fill="#f7f8fa" stroke="#b1bac5" stroke-width="1.6" />
+<text x="1440.0" y="1680.25" font-size="25" fill="#526174" text-anchor="middle" font-weight="500">具体 EDA 工具</text>
+<text x="1440.0" y="1707.25" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">VCS / 综合工具 / Formal 工具等</text>
+</g>
+<text x="1030" y="1655" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">tool_driver 运行于容器内部</text>
+<text x="1030" y="1687" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">不承担阶段路由或根因评审</text>
+<text x="50" y="1823" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">实线：调用或启动　紫色虚线：stage 通过统一状态接口报告进度　分组箭头：仅标签列出的阶段调用</text>
+<text x="50" y="1860" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">两个 runner 各自管理隔离；角色之间不共享权限或上下文；图中未绘制普通函数返回线，执行结果按调用链返回。</text>
+<text x="50" y="1897" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">灰色框为外部程序或职责说明；11 个项目脚本均单独列出。测试脚本与具体工具适配程序不计入这 11 个。</text>
+</svg>

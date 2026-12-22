@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "check_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 0
+    },
+    "requirement_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+      },
+      "minItems": 0
+    },
+    "repairs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stagnant": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "resolved": {
+      "type": "boolean"
+    },
+    "last_measures": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "awaiting_evaluation": {
+      "type": "boolean"
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "minItems": 0
+    },
+    "total_limit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stagnant_limit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dispatches": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "id",
+    "check_ids",
+    "requirement_ids",
+    "repairs",
+    "stagnant",
+    "resolved",
+    "last_measures",
+    "awaiting_evaluation",
+    "history"
+  ],
+  "additionalProperties": false
+}

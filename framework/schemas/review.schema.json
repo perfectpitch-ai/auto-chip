@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review",
+  "type": "object",
+  "properties": {
+    "scores": {
+      "type": "object",
+      "properties": {
+        "traceability": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "evidence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "reasoning": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "required": [
+        "traceability",
+        "evidence",
+        "reasoning"
+      ],
+      "additionalProperties": false
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "approve",
+        "revise_design_plan",
+        "revise_verification_plan",
+        "revise_interface",
+        "design",
+        "verification",
+        "input",
+        "inconclusive",
+        "ready",
+        "human"
+      ]
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "check_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 0
+    },
+    "fact_conflict": {
+      "type": "boolean"
+    },
+    "feedback": {
+      "type": "object",
+      "properties": {
+        "requirement_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "minItems": 0
+        },
+        "symptom": {
+          "type": "string",
+          "enum": [
+            "none",
+            "mismatch",
+            "timeout",
+            "illegal_order",
+            "missing_coverage",
+            "reset_error",
+            "interface_error"
+          ]
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "cycle": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0
+              }
+            },
+            "required": [
+              "event_id",
+              "cycle",
+              "fields"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "requirement_ids",
+        "symptom",
+        "observations"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "scores",
+    "verdict",
+    "rationale",
+    "evidence_refs",
+    "check_ids",
+    "fact_conflict",
+    "feedback"
+  ],
+  "additionalProperties": false
+}

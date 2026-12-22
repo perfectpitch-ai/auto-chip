@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="3312" viewBox="0 0 2400 3312" role="img" aria-labelledby="title desc"><title id="title">Harness 目录结构与文件地图</title><desc id="desc">共享框架与各 Block 分列；蓝色为输入与配置，橙色为隔离工作区，红色为运行输出。11 个核心脚本；隔离分别内置于两个 runner。本图为目标目录结构。</desc><style>text{font-family:"PingFang SC","Microsoft YaHei",sans-serif;white-space:pre}.branch{fill:none;stroke:#b7c4d4;stroke-width:2}</style><rect width="2400" height="3312" fill="white" />
+<text x="60" y="68" font-size="44" fill="#263e5a" font-weight="600">Harness 目录结构与文件地图</text>
+<text x="60" y="115" font-size="25" fill="#263e5a" font-weight="400">v0.3.0 · 两份正式说明书 · 共享框架复用，各 Block 独立配置、工作和归档</text>
+<rect x="60" y="151" width="32" height="26" rx="5" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="105" y="174" font-size="24" fill="#263e5a" font-weight="400">共享框架／预置文件</text>
+<rect x="650" y="151" width="32" height="26" rx="5" fill="#eef6ff" stroke="#8db7e6" stroke-width="1.8" />
+<text x="695" y="174" font-size="24" fill="#185d9f" font-weight="400">输入与填写后的配置</text>
+<rect x="1240" y="151" width="32" height="26" rx="5" fill="#fff6e9" stroke="#deb174" stroke-width="1.8" />
+<text x="1285" y="174" font-size="24" fill="#975e19" font-weight="400">隔离工作区</text>
+<rect x="1830" y="151" width="32" height="26" rx="5" fill="#fff1f0" stroke="#dfa5a0" stroke-width="1.8" />
+<text x="1875" y="174" font-size="24" fill="#aa4038" font-weight="400">运行输出／交付／归档</text>
+<text x="60" y="233" font-size="30" fill="#263e5a" font-weight="600">harness-project/</text>
+<text x="420" y="233" font-size="22" fill="#263e5a" font-weight="400">README.md：工程入口与使用说明　　IMPLEMENTATION.md：工程实现说明书</text>
+<path d="M60 253 H2340" stroke="#c5d0dc" stroke-width="2" />
+<text x="85" y="303" font-size="32" fill="#263e5a" font-weight="600">共享框架｜framework/</text>
+<text x="1295" y="303" font-size="32" fill="#263e5a" font-weight="600">各 Block｜blocks/&lt;block_name&gt;/</text>
+<text x="1295" y="340" font-size="23" fill="#263e5a" font-weight="400">如 dma/、scheduler/；每个 Block 均使用下列独立目录</text>
+<rect x="100" y="350" width="1040" height="492" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="390" font-size="27" fill="#263e5a" font-weight="600">运行脚本｜11 个</text>
+<path d="M124 406 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="436" font-size="23" fill="#263e5a" font-weight="400">harness.py                          命令入口</text>
+<text x="126" y="465" font-size="23" fill="#263e5a" font-weight="400">core/</text>
+<text x="126" y="494" font-size="23" fill="#263e5a" font-weight="400">  controller.py                     全局流程、状态与恢复</text>
+<text x="126" y="523" font-size="23" fill="#263e5a" font-weight="400">  agent_runner.py                   Agent 执行＋内置隔离</text>
+<text x="126" y="552" font-size="23" fill="#263e5a" font-weight="400">  eda_runner.py                     EDA 执行＋内置隔离</text>
+<text x="126" y="581" font-size="23" fill="#263e5a" font-weight="400">  review.py                         评审规则、投票与决策</text>
+<text x="126" y="610" font-size="23" fill="#263e5a" font-weight="400">  artifacts.py                      文件、版本与证据管理</text>
+<text x="126" y="639" font-size="23" fill="#263e5a" font-weight="400">stages/</text>
+<text x="126" y="668" font-size="23" fill="#263e5a" font-weight="400">  stage1_input.py                   统一输入检查</text>
+<text x="126" y="697" font-size="23" fill="#263e5a" font-weight="400">  stage2_plan.py                    方案、接口与评审</text>
+<text x="126" y="726" font-size="23" fill="#263e5a" font-weight="400">  stage3_verify.py                  实现、执行与评审</text>
+<text x="126" y="755" font-size="23" fill="#263e5a" font-weight="400">  stage4_delivery.py                验收交付</text>
+<text x="126" y="784" font-size="23" fill="#263e5a" font-weight="400">tools/tool_driver.py                EDA 容器内工具入口</text>
+<text x="126" y="823" font-size="20" fill="#263e5a" font-weight="400">不再设置独立 isolation.py；具体工具适配程序另列。</text>
+<rect x="100" y="864" width="1040" height="220" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="904" font-size="27" fill="#263e5a" font-weight="600">config-templates/｜配置模板</text>
+<path d="M124 920 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="950" font-size="23" fill="#263e5a" font-weight="400">project.yaml      工程标识、原始输入与目录</text>
+<text x="126" y="979" font-size="23" fill="#263e5a" font-weight="400">agents.yaml       角色、会话及 Agent 隔离配置</text>
+<text x="126" y="1008" font-size="23" fill="#263e5a" font-weight="400">tools.yaml        工具、适配入口及 EDA 隔离配置</text>
+<text x="126" y="1037" font-size="23" fill="#263e5a" font-weight="400">workflow.yaml     阶段、评审、停止条件与预算</text>
+<text x="126" y="1066" font-size="23" fill="#263e5a" font-weight="400">retention.yaml    证据与历史保留策略</text>
+<rect x="100" y="1106" width="1040" height="347" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="1146" font-size="27" fill="#263e5a" font-weight="600">AGENTS.md ＋ roles/｜工程规则与角色说明</text>
+<path d="M124 1162 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="1192" font-size="23" fill="#263e5a" font-weight="400">AGENTS.md                          位于 framework/ 根目录</text>
+<text x="126" y="1221" font-size="23" fill="#263e5a" font-weight="400">roles/input_check.md</text>
+<text x="126" y="1250" font-size="23" fill="#263e5a" font-weight="400">roles/design_plan.md</text>
+<text x="126" y="1279" font-size="23" fill="#263e5a" font-weight="400">roles/verification_plan.md</text>
+<text x="126" y="1308" font-size="23" fill="#263e5a" font-weight="400">roles/design_impl.md</text>
+<text x="126" y="1337" font-size="23" fill="#263e5a" font-weight="400">roles/verification_impl.md</text>
+<text x="126" y="1366" font-size="23" fill="#263e5a" font-weight="400">roles/plan_reviewer.md</text>
+<text x="126" y="1395" font-size="23" fill="#263e5a" font-weight="400">roles/result_reviewer.md</text>
+<text x="126" y="1434" font-size="20" fill="#263e5a" font-weight="400">角色文件可复用；角色权限、会话与评审提交分别隔离。</text>
+<rect x="100" y="1475" width="1040" height="434" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="1515" font-size="27" fill="#263e5a" font-weight="600">schemas/｜JSON 数据格式定义</text>
+<path d="M124 1531 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="1561" font-size="23" fill="#263e5a" font-weight="400">config.schema.json</text>
+<text x="126" y="1590" font-size="23" fill="#263e5a" font-weight="400">state.schema.json</text>
+<text x="126" y="1619" font-size="23" fill="#263e5a" font-weight="400">task.schema.json</text>
+<text x="126" y="1648" font-size="23" fill="#263e5a" font-weight="400">submission.schema.json</text>
+<text x="126" y="1677" font-size="23" fill="#263e5a" font-weight="400">tool-result.schema.json</text>
+<text x="126" y="1706" font-size="23" fill="#263e5a" font-weight="400">artifact.schema.json</text>
+<text x="126" y="1735" font-size="23" fill="#263e5a" font-weight="400">issue.schema.json</text>
+<text x="126" y="1764" font-size="23" fill="#263e5a" font-weight="400">observation.schema.json</text>
+<text x="126" y="1793" font-size="23" fill="#263e5a" font-weight="400">review.schema.json</text>
+<text x="126" y="1822" font-size="23" fill="#263e5a" font-weight="400">decision.schema.json</text>
+<text x="126" y="1851" font-size="23" fill="#263e5a" font-weight="400">acceptance.schema.json</text>
+<text x="126" y="1890" font-size="20" fill="#263e5a" font-weight="400">Schema 用于校验；实际运行 JSON 存在右侧各 Block 内。</text>
+<rect x="100" y="1931" width="1040" height="713" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="1971" font-size="27" fill="#263e5a" font-weight="600">templates/｜业务文档模板与章节定义</text>
+<path d="M124 1987 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="2017" font-size="23" fill="#263e5a" font-weight="400">sections.json                       各模板的必需章节定义</text>
+<text x="126" y="2046" font-size="23" fill="#263e5a" font-weight="400">共同输入基线.md</text>
+<text x="126" y="2075" font-size="23" fill="#263e5a" font-weight="400">输入问题清单.md</text>
+<text x="126" y="2104" font-size="23" fill="#263e5a" font-weight="400">详细设计方案.md</text>
+<text x="126" y="2133" font-size="23" fill="#263e5a" font-weight="400">验证方案.md</text>
+<text x="126" y="2162" font-size="23" fill="#263e5a" font-weight="400">设计方案问题清单.md</text>
+<text x="126" y="2191" font-size="23" fill="#263e5a" font-weight="400">验证方案问题清单.md</text>
+<text x="126" y="2220" font-size="23" fill="#263e5a" font-weight="400">接口对接问题清单.md</text>
+<text x="126" y="2249" font-size="23" fill="#263e5a" font-weight="400">验证观测接口约定.md</text>
+<text x="126" y="2278" font-size="23" fill="#263e5a" font-weight="400">设计方案评审报告.md</text>
+<text x="126" y="2307" font-size="23" fill="#263e5a" font-weight="400">验证方案评审报告.md</text>
+<text x="126" y="2336" font-size="23" fill="#263e5a" font-weight="400">设计实现问题清单.md</text>
+<text x="126" y="2365" font-size="23" fill="#263e5a" font-weight="400">验证实现问题清单.md</text>
+<text x="126" y="2394" font-size="23" fill="#263e5a" font-weight="400">设计修复记录.md</text>
+<text x="126" y="2423" font-size="23" fill="#263e5a" font-weight="400">验证修复记录.md</text>
+<text x="126" y="2452" font-size="23" fill="#263e5a" font-weight="400">构建与接口检查记录.md</text>
+<text x="126" y="2481" font-size="23" fill="#263e5a" font-weight="400">验证环境自检记录.md</text>
+<text x="126" y="2510" font-size="23" fill="#263e5a" font-weight="400">执行结果报告.md</text>
+<text x="126" y="2539" font-size="23" fill="#263e5a" font-weight="400">覆盖率报告.md</text>
+<text x="126" y="2568" font-size="23" fill="#263e5a" font-weight="400">验证结果评分与归因报告.md</text>
+<text x="126" y="2597" font-size="23" fill="#263e5a" font-weight="400">人工介入说明.md</text>
+<text x="126" y="2626" font-size="23" fill="#263e5a" font-weight="400">Block验收报告.md</text>
+<rect x="100" y="2666" width="1040" height="492" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="124" y="2706" font-size="27" fill="#263e5a" font-weight="600">部署、工具适配、说明与测试</text>
+<path d="M124 2722 H1116" stroke="#a9b9ce" stroke-width="1" />
+<text x="126" y="2752" font-size="23" fill="#263e5a" font-weight="400">containers/agent.Dockerfile</text>
+<text x="126" y="2781" font-size="23" fill="#263e5a" font-weight="400">containers/eda.Dockerfile</text>
+<text x="126" y="2810" font-size="23" fill="#263e5a" font-weight="400">adapters/&lt;adapter_name&gt;             例如 VCS 工具适配程序</text>
+<text x="126" y="2839" font-size="23" fill="#263e5a" font-weight="400">requirements.txt</text>
+<text x="126" y="2868" font-size="23" fill="#263e5a" font-weight="400">VERSION</text>
+<text x="126" y="2897" font-size="23" fill="#263e5a" font-weight="400">file-manifest.json</text>
+<text x="126" y="2926" font-size="23" fill="#263e5a" font-weight="400">../README.md                    使用、配置、目录地图与人工处理</text>
+<text x="126" y="2955" font-size="23" fill="#263e5a" font-weight="400">../IMPLEMENTATION.md            流程、调用关系与实现机制</text>
+<text x="126" y="2984" font-size="23" fill="#263e5a" font-weight="400">../docs/assets/directory-map.*      目录地图（PNG / SVG）</text>
+<text x="126" y="3013" font-size="23" fill="#263e5a" font-weight="400">../docs/assets/execution-flow.*     执行流程图（PNG / SVG）</text>
+<text x="126" y="3042" font-size="23" fill="#263e5a" font-weight="400">../docs/assets/script-calls.*        脚本调用图（PNG / SVG）</text>
+<text x="126" y="3071" font-size="23" fill="#263e5a" font-weight="400">tests/test_harness.py</text>
+<text x="126" y="3100" font-size="23" fill="#263e5a" font-weight="400">tests/test_isolation.py、test_optional_inputs.py</text>
+<text x="126" y="3139" font-size="20" fill="#263e5a" font-weight="400">测试与工具适配程序不计入 11 个核心运行脚本。</text>
+<rect x="1310" y="370" width="1030" height="231" rx="12" fill="#eef6ff" stroke="#8db7e6" stroke-width="1.8" />
+<text x="1334" y="410" font-size="27" fill="#185d9f" font-weight="600">inputs/｜人工提供的原始输入</text>
+<path d="M1334 426 H2316" stroke="#8db7e6" stroke-width="1" />
+<text x="1336" y="456" font-size="23" fill="#185d9f" font-weight="400">Block需求.md（可选）</text>
+<text x="1336" y="485" font-size="23" fill="#185d9f" font-weight="400">BlockSPEC.md（必需）</text>
+<text x="1336" y="514" font-size="23" fill="#185d9f" font-weight="400">设计约束.md（可选）</text>
+<text x="1336" y="543" font-size="23" fill="#185d9f" font-weight="400">验证约束.md（可选）</text>
+<text x="1336" y="582" font-size="20" fill="#185d9f" font-weight="400">沿用已有输入模板；人工修改原文，Harness 固定版本并追溯。</text>
+<rect x="1310" y="623" width="1030" height="260" rx="12" fill="#eef6ff" stroke="#8db7e6" stroke-width="1.8" />
+<text x="1334" y="663" font-size="27" fill="#185d9f" font-weight="600">config/｜本 Block 填写后的实际配置</text>
+<path d="M1334 679 H2316" stroke="#8db7e6" stroke-width="1" />
+<text x="1336" y="709" font-size="23" fill="#185d9f" font-weight="400">project.yaml</text>
+<text x="1336" y="738" font-size="23" fill="#185d9f" font-weight="400">agents.yaml</text>
+<text x="1336" y="767" font-size="23" fill="#185d9f" font-weight="400">tools.yaml</text>
+<text x="1336" y="796" font-size="23" fill="#185d9f" font-weight="400">workflow.yaml</text>
+<text x="1336" y="825" font-size="23" fill="#185d9f" font-weight="400">retention.yaml</text>
+<text x="1336" y="864" font-size="20" fill="#185d9f" font-weight="400">从 framework/config-templates/ 初始化，按 Block 填写。</text>
+<rect x="1310" y="905" width="1030" height="289" rx="12" fill="#fff6e9" stroke="#deb174" stroke-width="1.8" />
+<text x="1334" y="945" font-size="27" fill="#975e19" font-weight="600">workspaces/&lt;role&gt;/&lt;task_id&gt;/｜隔离工作区</text>
+<path d="M1334 961 H2316" stroke="#deb174" stroke-width="1" />
+<text x="1336" y="991" font-size="23" fill="#975e19" font-weight="400">&lt;role&gt;：输入检查、双方方案、双方实现、独立评审；EDA 单独建目录</text>
+<text x="1336" y="1020" font-size="23" fill="#975e19" font-weight="400">&lt;task_id&gt;-a&lt;attempt&gt;：每次尝试独立；同角色 session/ 单独保留</text>
+<text x="1336" y="1049" font-size="23" fill="#975e19" font-weight="400">授权输入副本／只读挂载</text>
+<text x="1336" y="1078" font-size="23" fill="#975e19" font-weight="400">Agent 本侧方案、RTL 或验证工程工作副本</text>
+<text x="1336" y="1107" font-size="23" fill="#975e19" font-weight="400">任务执行期间的临时文件与待提交产物</text>
+<text x="1336" y="1136" font-size="23" fill="#975e19" font-weight="400">EDA 任务由 eda_runner 单独准备受限运行目录与挂载</text>
+<text x="1336" y="1175" font-size="20" fill="#975e19" font-weight="400">此处不是最终归档；其他角色的源码、计划与会话不会整体挂载。</text>
+<rect x="1310" y="1216" width="1030" height="173" rx="12" fill="#fff1f0" stroke="#dfa5a0" stroke-width="1.8" />
+<text x="1334" y="1256" font-size="27" fill="#aa4038" font-weight="600">state/｜全局状态与恢复检查点</text>
+<path d="M1334 1272 H2316" stroke="#dfa5a0" stroke-width="1" />
+<text x="1336" y="1302" font-size="23" fill="#aa4038" font-weight="400">state.json</text>
+<text x="1336" y="1331" font-size="23" fill="#aa4038" font-weight="400">checkpoints/&lt;checkpoint_id&gt;.json；jobs/、probes/ 保存作业与探针</text>
+<text x="1336" y="1370" font-size="20" fill="#aa4038" font-weight="400">由控制器统一保存；关联版本、任务、会话、轮次和恢复信息。</text>
+<rect x="1310" y="1411" width="1030" height="695" rx="12" fill="#fff1f0" stroke="#dfa5a0" stroke-width="1.8" />
+<text x="1334" y="1451" font-size="27" fill="#aa4038" font-weight="600">runs/&lt;run_id&gt;/｜每轮正式运行输出</text>
+<path d="M1334 1467 H2316" stroke="#dfa5a0" stroke-width="1" />
+<text x="1336" y="1497" font-size="23" fill="#aa4038" font-weight="400">config.snapshot.json                本轮生效配置与来源版本</text>
+<text x="1336" y="1526" font-size="23" fill="#aa4038" font-weight="400">manifest.json                       产物版本、哈希与来源清单</text>
+<text x="1336" y="1555" font-size="23" fill="#aa4038" font-weight="400">tasks/&lt;task_id&gt;/</text>
+<text x="1336" y="1584" font-size="23" fill="#aa4038" font-weight="400">  task.json                         任务定义与授权输入</text>
+<text x="1336" y="1613" font-size="23" fill="#aa4038" font-weight="400">  submission.json                   Agent 任务的独立提交</text>
+<text x="1336" y="1642" font-size="23" fill="#aa4038" font-weight="400">  tool-result.json                  EDA 任务的执行结果</text>
+<text x="1336" y="1671" font-size="23" fill="#aa4038" font-weight="400">issues/&lt;scope&gt;.json                 分范围的问题记录</text>
+<text x="1336" y="1700" font-size="23" fill="#aa4038" font-weight="400">interface/&lt;submission_id&gt;.json      接口需求、建议与确认记录</text>
+<text x="1336" y="1729" font-size="23" fill="#aa4038" font-weight="400">reviews/&lt;round_id&gt;/</text>
+<text x="1336" y="1758" font-size="23" fill="#aa4038" font-weight="400">  &lt;reviewer_id&gt;.json                 各评审独立提交并锁定</text>
+<text x="1336" y="1787" font-size="23" fill="#aa4038" font-weight="400">  decision.json                     汇总投票与处理决策</text>
+<text x="1336" y="1816" font-size="23" fill="#aa4038" font-weight="400">feedback/&lt;task_id&gt;.json             向指定角色下发的受控反馈</text>
+<text x="1336" y="1845" font-size="23" fill="#aa4038" font-weight="400">documents/                         由左侧模板形成的正式文档</text>
+<text x="1336" y="1874" font-size="23" fill="#aa4038" font-weight="400">  阶段 1：基线、输入问题清单</text>
+<text x="1336" y="1903" font-size="23" fill="#aa4038" font-weight="400">  阶段 2：双方方案、问题清单、接口约定、方案评审报告</text>
+<text x="1336" y="1932" font-size="23" fill="#aa4038" font-weight="400">  阶段 3：实现问题、修复记录、检查记录、执行及覆盖率报告</text>
+<text x="1336" y="1961" font-size="23" fill="#aa4038" font-weight="400">          结果评分与归因报告、必要时的人工介入说明</text>
+<text x="1336" y="1990" font-size="23" fill="#aa4038" font-weight="400">evidence/                          原始执行证据</text>
+<text x="1336" y="2019" font-size="23" fill="#aa4038" font-weight="400">  日志、波形、失败复现序列或形式验证反例</text>
+<text x="1336" y="2048" font-size="23" fill="#aa4038" font-weight="400">  覆盖率数据库、自检与其他执行证据</text>
+<text x="1336" y="2087" font-size="20" fill="#aa4038" font-weight="400">task 下按任务类型生成 submission 或 tool-result；不要求两者同时存在。</text>
+<rect x="1310" y="2128" width="1030" height="289" rx="12" fill="#fff1f0" stroke="#dfa5a0" stroke-width="1.8" />
+<text x="1334" y="2168" font-size="27" fill="#aa4038" font-weight="600">delivery/&lt;delivery_id&gt;/｜最终交付</text>
+<path d="M1334 2184 H2316" stroke="#dfa5a0" stroke-width="1" />
+<text x="1336" y="2214" font-size="23" fill="#aa4038" font-weight="400">acceptance.json                     验收结论与流程结束状态</text>
+<text x="1336" y="2243" font-size="23" fill="#aa4038" font-weight="400">manifest.json                       最终交付文件与哈希</text>
+<text x="1336" y="2272" font-size="23" fill="#aa4038" font-weight="400">Block验收报告.md</text>
+<text x="1336" y="2301" font-size="23" fill="#aa4038" font-weight="400">冻结工程、replay/ 固定工具入口与生效配置</text>
+<text x="1336" y="2330" font-size="23" fill="#aa4038" font-weight="400">最终方案、接口约定、评审报告与修复记录</text>
+<text x="1336" y="2359" font-size="23" fill="#aa4038" font-weight="400">交付必须保留的运行、覆盖率和其他证据</text>
+<text x="1336" y="2398" font-size="20" fill="#aa4038" font-weight="400">阶段 4 从批准的冻结成果汇总；验收结论与“流程结束”分别记录。</text>
+<rect x="1310" y="2439" width="1030" height="202" rx="12" fill="#fff1f0" stroke="#dfa5a0" stroke-width="1.8" />
+<text x="1334" y="2479" font-size="27" fill="#aa4038" font-weight="600">history/｜历史归档</text>
+<path d="M1334 2495 H2316" stroke="#dfa5a0" stroke-width="1" />
+<text x="1336" y="2525" font-size="23" fill="#aa4038" font-weight="400">旧版本文档与代码、历史运行快照</text>
+<text x="1336" y="2554" font-size="23" fill="#aa4038" font-weight="400">历史评审、决策与问题处理记录</text>
+<text x="1336" y="2583" font-size="23" fill="#aa4038" font-weight="400">objects/sha256/ 保存不可变对象；按 retention.yaml 保留证据</text>
+<text x="1336" y="2622" font-size="20" fill="#aa4038" font-weight="400">文档正文保留当前有效内容；旧版本通过快照与历史归档追溯。</text>
+<rect x="1310" y="2663" width="1030" height="231" rx="12" fill="#f7f9fc" stroke="#a9b9ce" stroke-width="1.8" />
+<text x="1334" y="2703" font-size="27" fill="#263e5a" font-weight="600">多 Block 共用框架，数据独立</text>
+<path d="M1334 2719 H2316" stroke="#a9b9ce" stroke-width="1" />
+<text x="1336" y="2749" font-size="23" fill="#263e5a" font-weight="400">blocks/dma/          → 自己的 inputs、config、workspaces、runs…</text>
+<text x="1336" y="2778" font-size="23" fill="#263e5a" font-weight="400">blocks/scheduler/    → 自己的 inputs、config、workspaces、runs…</text>
+<text x="1336" y="2807" font-size="23" fill="#263e5a" font-weight="400">blocks/&lt;其他Block&gt;/  → 使用相同目录约定</text>
+<text x="1336" y="2836" font-size="23" fill="#263e5a" font-weight="400">每个 Block 单独管理 state、delivery 与 history</text>
+<text x="1336" y="2875" font-size="20" fill="#263e5a" font-weight="400">以上 Block 名称仅为目录示例。隔离由 runner 执行，目录命名本身不构成权限。</text>
+<path class="branch" d="M77 335 V2701" />
+<path class="branch" d="M77 385 H100" />
+<path class="branch" d="M77 899 H100" />
+<path class="branch" d="M77 1141 H100" />
+<path class="branch" d="M77 1510 H100" />
+<path class="branch" d="M77 1966 H100" />
+<path class="branch" d="M77 2701 H100" />
+<path class="branch" d="M1287 355 V2698" />
+<path class="branch" d="M1287 405 H1310" />
+<path class="branch" d="M1287 658 H1310" />
+<path class="branch" d="M1287 940 H1310" />
+<path class="branch" d="M1287 1251 H1310" />
+<path class="branch" d="M1287 1446 H1310" />
+<path class="branch" d="M1287 2163 H1310" />
+<path class="branch" d="M1287 2474 H1310" />
+<path class="branch" d="M1287 2698 H1310" />
+<text x="60" y="3192" font-size="24" fill="#263e5a" font-weight="400">文件流向：配置模板 → Block/config/　　业务文档模板 → runs/&lt;run_id&gt;/documents/　　冻结成果 → delivery/</text>
+<text x="60" y="3232" font-size="23" fill="#263e5a" font-weight="400">预置 JSON Schema 定义格式；运行 JSON 保存事实。原始证据与正式产物按任务授权提供，角色不获得整个 Block 目录。</text>
+<text x="60" y="3272" font-size="23" fill="#52677d" font-weight="400">本图对应 v0.3.0 目录；真实部署验收单独进行。图中的 &lt;…&gt; 表示实际名称或编号。</text>
+</svg>

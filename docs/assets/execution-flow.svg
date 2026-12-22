@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="3310" viewBox="0 0 1800 3310" role="img" aria-labelledby="title desc">
+<title id="title">Block Harness 执行流程｜最新讨论版</title>
+<desc id="desc">四阶段自上而下，设计与验证左右分列。第二阶段由2.4和2.5统一评审，第三阶段将实现与修复合并为3.1和3.2，并由3.5统一决策。执行结果均提交评审；第四阶段检查冻结成果、生成报告后正常结束。</desc>
+<defs><marker id="arrow" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L9 5.5 L1 10" fill="none" stroke="#7890ab" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></marker></defs>
+<style>text{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif} .box{fill:white;stroke:#9db4cf;stroke-width:1.6} .note{fill:#fffaf2;stroke:#d2a063;stroke-width:1.6} .line{fill:none;stroke:#7890ab;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#arrow)} .early{stroke-dasharray:8 7} </style>
+<rect width="1800" height="3310" fill="white" />
+<text x="44" y="62" font-size="39" fill="#172b42" text-anchor="start" font-weight="500">Block Harness 执行流程</text>
+<text x="44" y="103" font-size="23" fill="#52677d" text-anchor="start" font-weight="400">v0.3.0 · 设计与验证上下文独立，当前串行调度 · 回退以目标编号表示</text>
+<text x="1475" y="148" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">问题处理、回退与人工介入</text>
+<path id="input-to-1" d="M 575 265 L 575 320" class="line" />
+<path id="1-to-human" d="M 810 367 L 1210 367" class="line" />
+<text x="940" y="350" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">输入阻塞</text>
+<path id="1-to-design-plan" d="M 530 415 L 300 540" class="line" />
+<path id="1-to-verification-plan" d="M 620 415 L 850 540" class="line" />
+<path id="design-plan-to-interface" d="M 300 685 L 535 779" class="line" />
+<path id="verification-plan-to-interface" d="M 850 685 L 615 779" class="line" />
+<path id="design-plan-early-review" d="M 100 612 L 70 612 L 70 1090 L 100 1090" class="line early" />
+<path id="verification-plan-early-review" d="M 1050 612 L 1110 612 L 1110 1090 L 1050 1090" class="line early" />
+<path id="interface-to-design-review" d="M 535 921 L 300 1015" class="line" />
+<path id="interface-to-verification-review" d="M 615 921 L 850 1015" class="line" />
+<path id="design-review-to-gate" d="M 300 1165 L 535 1250" class="line" />
+<path id="verification-review-to-gate" d="M 850 1165 L 615 1250" class="line" />
+<path id="plan-gate-to-routing" d="M 810 1302 L 1210 1302" class="line" />
+<text x="850" y="1285" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">未通过／评审执行失败</text>
+<path id="plan-gate-to-design-impl" d="M 530 1355 L 300 1515" class="line" />
+<path id="plan-gate-to-verification-impl" d="M 620 1355 L 850 1515" class="line" />
+<path id="design-impl-to-integration" d="M 300 1680 L 535 1795" class="line" />
+<path id="verification-impl-to-integration" d="M 850 1680 L 615 1795" class="line" />
+<path id="design-impl-early-review" d="M 100 1597 L 70 1597 L 70 2380 L 340 2380" class="line early" />
+<path id="verification-impl-early-review" d="M 1050 1597 L 1110 1597 L 1110 2360 L 810 2360" class="line early" />
+<path id="integration-failure-review" d="M 340 1870 L 210 1870 L 210 2380" class="line early" />
+<circle cx="210" cy="2380" r="4" fill="#7890ab" />
+<path id="integration-to-regression" d="M 575 1945 L 575 2025" class="line" />
+<text x="595" y="1990" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">必要检查通过</text>
+<path id="regression-to-result-review" d="M 575 2175 L 575 2320" class="line" />
+<path id="result-review-to-routing" d="M 810 2440 L 1210 2440" class="line" />
+<text x="875" y="2420" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">整改／补证／人工</text>
+<path id="result-review-to-freeze" d="M 575 2505 L 575 2565" class="line" />
+<path id="freeze-to-delivery" d="M 575 2645 L 575 2750" class="line" />
+<path id="delivery-to-finish" d="M 575 2935 L 575 3020" class="line" />
+<text x="595" y="2980" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">检查、报告与交付整理完成</text>
+<rect x="44" y="124" width="5" height="31" rx="2" fill="#245d95" />
+<text x="65" y="148" font-size="29" fill="#245d95" text-anchor="start" font-weight="500">阶段 1｜统一输入检查</text>
+<g id="original-inputs"><rect x="270" y="180" width="610" height="85" rx="7" class="box" />
+<text x="575.0" y="215.96" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">导入 SPEC 与可选输入</text>
+<text x="575.0" y="246.96" font-size="23" fill="#52677d" text-anchor="middle" font-weight="400">SPEC 必需；需求 / 设计约束 / 验证约束可选</text>
+</g>
+<g id="stage-1"><rect x="340" y="320" width="470" height="95" rx="7" class="box" />
+<text x="575.0" y="361.28" font-size="29" fill="#172b42" text-anchor="middle" font-weight="500">1 统一输入检查</text>
+<text x="575.0" y="392.28" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">输入检查 Agent · 沿用已有需求承接结论</text>
+</g>
+<g id="input-human"><rect x="1210" y="300" width="530" height="135" rx="7" class="note" />
+<text x="1475.0" y="345.46" font-size="28" fill="#95601f" text-anchor="middle" font-weight="500">等待人工处理原始输入</text>
+<text x="1475.0" y="376.46" font-size="23" fill="#52677d" text-anchor="middle" font-weight="400">《输入问题清单》记录依据与影响</text>
+<text x="1475.0" y="407.46" font-size="23" fill="#52677d" text-anchor="middle" font-weight="400">修改原文后复查，再继续流程</text>
+</g>
+<rect x="44" y="466" width="5" height="31" rx="2" fill="#245d95" />
+<text x="65" y="490" font-size="29" fill="#245d95" text-anchor="start" font-weight="500">阶段 2｜方案制定、接口对接与评审</text>
+<g id="stage-2-1"><rect x="100" y="540" width="400" height="145" rx="7" class="box" />
+<text x="300.0" y="577.64" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">2.1 制定详细设计方案</text>
+<text x="300.0" y="606.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">设计方案 Agent</text>
+<text x="300.0" y="635.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">方案草案 + 设计方案问题清单</text>
+<text x="300.0" y="664.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">编制受阻也保存现有材料</text>
+</g>
+<g id="stage-2-2"><rect x="650" y="540" width="400" height="145" rx="7" class="box" />
+<text x="850.0" y="577.64" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">2.2 制定验证方案</text>
+<text x="850.0" y="606.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">验证方案 Agent</text>
+<text x="850.0" y="635.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">方案草案 + 验证方案问题清单</text>
+<text x="850.0" y="664.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">编制受阻也保存现有材料</text>
+</g>
+<text x="95" y="738" font-size="20" fill="#52677d" text-anchor="start" font-weight="400">无法继续 → 问题直送 2.4</text>
+<text x="820" y="738" font-size="20" fill="#52677d" text-anchor="start" font-weight="400">无法继续 → 问题直送 2.5</text>
+<g id="stage-2-3"><rect x="340" y="779" width="470" height="142" rx="7" class="box" />
+<text x="575.0" y="816.96" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">2.3 验证观测接口对接</text>
+<text x="575.0" y="844.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">受控交换接口信息，分别回补方案</text>
+<text x="575.0" y="872.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">记录《接口对接问题清单》</text>
+<text x="575.0" y="900.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">完成或存在未决项，均提交评审</text>
+</g>
+<g id="stage-2-4"><rect x="100" y="1015" width="400" height="150" rx="7" class="box" />
+<text x="300.0" y="1053.96" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">2.4 设计方案评审</text>
+<text x="300.0" y="1083.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">方案评审组：3 个独立 Agent</text>
+<text x="300.0" y="1113.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">读取设计侧及相关接口问题</text>
+<text x="300.0" y="1143.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">独立提交、锁定后汇总</text>
+</g>
+<g id="stage-2-5"><rect x="650" y="1015" width="400" height="150" rx="7" class="box" />
+<text x="850.0" y="1053.96" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">2.5 验证方案评审</text>
+<text x="850.0" y="1083.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">方案评审组：3 个独立 Agent</text>
+<text x="850.0" y="1113.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">读取验证侧及相关接口问题</text>
+<text x="850.0" y="1143.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">与设计评审分开上下文</text>
+</g>
+<g id="plan-gate"><rect x="340" y="1250" width="470" height="105" rx="7" class="box" />
+<text x="575.0" y="1284.46" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">两侧方案评审均通过</text>
+<text x="575.0" y="1311.46" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">每侧至少 2 张有效一致票</text>
+<text x="575.0" y="1338.46" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">接口版本一致，阻塞问题已关闭</text>
+</g>
+<g id="plan-notes"><rect x="1210" y="540" width="530" height="200" rx="7" class="note" />
+<text x="1475.0" y="586.32" font-size="26" fill="#95601f" text-anchor="middle" font-weight="500">2.1／2.2／2.3 只产出与上报</text>
+<text x="1475.0" y="617.32" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">方案缺口、输入问题、接口分歧均记录</text>
+<text x="1475.0" y="648.32" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">不自行等待人工；由 2.4／2.5 决定</text>
+<text x="1475.0" y="679.32" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">三份问题清单分开，按权限提供</text>
+<text x="1475.0" y="710.32" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">接口清单由调度器统一写入</text>
+</g>
+<g id="parallel-note"><rect x="1210" y="835" width="530" height="150" rx="7" class="note" />
+<text x="1475.0" y="874.5" font-size="25" fill="#95601f" text-anchor="middle" font-weight="500">设计与验证分别维护上下文</text>
+<text x="1475.0" y="903.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">当前版本串行执行，按固定依赖推进</text>
+<text x="1475.0" y="932.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">评审决定变更后，处理下游产物失效</text>
+<text x="1475.0" y="961.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">旧版本提交不能替代新版本结果</text>
+</g>
+<g id="plan-routing"><rect x="1210" y="1190" width="530" height="245" rx="7" class="note" />
+<text x="1475.0" y="1238.64" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">方案评审决定后续处理</text>
+<text x="1475.0" y="1271.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">设计方案 → 2.1；验证方案 → 2.2</text>
+<text x="1475.0" y="1304.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">接口需调整 → 2.3；证据不足 → 补证</text>
+<text x="1475.0" y="1337.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">两侧接口分歧按性质处理，不混合计票</text>
+<text x="1475.0" y="1370.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">需改原始输入／一轮补证仍未解决 → 人工</text>
+<text x="1475.0" y="1403.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">评审执行首次失败 → 人工，不自动重试</text>
+</g>
+<rect x="44" y="1436" width="5" height="31" rx="2" fill="#245d95" />
+<text x="65" y="1460" font-size="29" fill="#245d95" text-anchor="start" font-weight="500">阶段 3｜实现与修复、执行验证、结果评审</text>
+<g id="stage-3-1"><rect x="100" y="1515" width="400" height="165" rx="7" class="box" />
+<text x="300.0" y="1550.14" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">3.1 设计实现与修复</text>
+<text x="300.0" y="1578.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">设计实现 Agent</text>
+<text x="300.0" y="1606.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">首次实现与后续修复复用上下文</text>
+<text x="300.0" y="1634.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">当前工程 + 设计实现问题清单</text>
+<text x="300.0" y="1662.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">整改时生成《设计修复记录》</text>
+</g>
+<g id="stage-3-2"><rect x="650" y="1515" width="400" height="165" rx="7" class="box" />
+<text x="850.0" y="1550.14" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">3.2 验证实现与修复</text>
+<text x="850.0" y="1578.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">验证实现 Agent</text>
+<text x="850.0" y="1606.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">首次实现与后续修复复用上下文</text>
+<text x="850.0" y="1634.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">当前工程 + 验证实现问题清单</text>
+<text x="850.0" y="1662.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">整改时生成《验证修复记录》</text>
+</g>
+<text x="95" y="1735" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">实现／整改受阻 → 3.5</text>
+<text x="820" y="1735" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">实现／整改受阻 → 3.5</text>
+<g id="stage-3-3"><rect x="340" y="1795" width="470" height="150" rx="7" class="box" />
+<text x="575.0" y="1833.32" font-size="26" fill="#172b42" text-anchor="middle" font-weight="500">3.3 工程组合、连接检查与自检</text>
+<text x="575.0" y="1863.32" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">执行器</text>
+<text x="575.0" y="1893.32" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">构建与接口检查记录 / 验证环境自检记录</text>
+<text x="575.0" y="1923.32" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">两份记录直接供 3.5 判断，不另列问题清单</text>
+</g>
+<text x="190" y="2085" font-size="18" fill="#52677d" text-anchor="end" font-weight="400">检查失败</text>
+<text x="190" y="2113" font-size="18" fill="#52677d" text-anchor="end" font-weight="400">异常终止</text>
+<text x="190" y="2141" font-size="18" fill="#52677d" text-anchor="end" font-weight="400">无法执行</text>
+<text x="190" y="2169" font-size="18" fill="#52677d" text-anchor="end" font-weight="400">记录 → 3.5</text>
+<g id="stage-3-4"><rect x="340" y="2025" width="470" height="150" rx="7" class="box" />
+<text x="575.0" y="2063.96" font-size="28" fill="#172b42" text-anchor="middle" font-weight="500">3.4 执行验证与回归</text>
+<text x="575.0" y="2093.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">执行器 · 采集代码与功能覆盖率</text>
+<text x="575.0" y="2123.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">《执行结果报告》＋《覆盖率报告》</text>
+<text x="575.0" y="2153.96" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">保存已有证据，固定本轮材料</text>
+</g>
+<text x="595" y="2220" font-size="20" fill="#52677d" text-anchor="start" font-weight="400">通过 / 失败 / 覆盖不足 / 异常 / 未启动</text>
+<text x="595" y="2250" font-size="22" fill="#245d95" text-anchor="start" font-weight="500">均保存信息，统一进入 3.5</text>
+<g id="stage-3-5"><rect x="340" y="2320" width="470" height="185" rx="7" class="box" />
+<text x="575.0" y="2359.14" font-size="27" fill="#172b42" text-anchor="middle" font-weight="500">3.5 结果评分、归因与投票</text>
+<text x="575.0" y="2390.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">结果评审组：独立的 3 个 Agent</text>
+<text x="575.0" y="2421.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">读取构建／自检记录及执行／覆盖率报告</text>
+<text x="575.0" y="2452.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">结合实现问题、修复记录与已有证据</text>
+<text x="575.0" y="2483.14" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">固定材料，核对门槛、进展与停止条件</text>
+</g>
+<g id="implementation-note"><rect x="1210" y="1530" width="530" height="170" rx="7" class="note" />
+<text x="1475.0" y="1565.64" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">实现与修复合并为同一环节</text>
+<text x="1475.0" y="1594.64" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">不再设置独立的 3.6／3.7</text>
+<text x="1475.0" y="1623.64" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">设计整改返回 3.1；验证整改返回 3.2</text>
+<text x="1475.0" y="1652.64" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">3.1～3.4 均无独立人工等待出口</text>
+<text x="1475.0" y="1681.64" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">问题统一交 3.5 判断</text>
+</g>
+<g id="execution-note"><rect x="1210" y="1990" width="530" height="190" rx="7" class="note" />
+<text x="1475.0" y="2031.64" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">执行负责记录，评审负责判断</text>
+<text x="1475.0" y="2062.6400000000003" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">执行结果报告：版本、配置、结果与异常</text>
+<text x="1475.0" y="2093.6400000000003" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">同时记录执行范围、未执行项和缺失原因</text>
+<text x="1475.0" y="2124.6400000000003" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">覆盖率报告：代码／功能分章、分别验收</text>
+<text x="1475.0" y="2155.6400000000003" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">环境、授权或预算阻塞也记录并交 3.5</text>
+</g>
+<g id="result-routing"><rect x="1210" y="2315" width="530" height="245" rx="7" class="note" />
+<text x="1475.0" y="2363.64" font-size="27" fill="#95601f" text-anchor="middle" font-weight="500">3.5 统一决策与整改路由</text>
+<text x="1475.0" y="2396.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">设计整改 → 3.1；验证整改 → 3.2</text>
+<text x="1475.0" y="2429.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">方案 → 2.1／2.2；接口 → 2.3</text>
+<text x="1475.0" y="2462.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">补证或重跑 → 3.3，再进入 3.4</text>
+<text x="1475.0" y="2495.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">需改输入／新增授权／无法恢复阻塞 → 人工</text>
+<text x="1475.0" y="2528.64" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">评审执行首次失败 → 人工，不自动重试</text>
+</g>
+<g id="approved-freeze"><rect x="340" y="2565" width="470" height="80" rx="7" class="box" style="fill:#f3f7fb" />
+<text x="575.0" y="2597.86" font-size="23" fill="#172b42" text-anchor="middle" font-weight="500">必要检查与覆盖率满足，获有效多数批准</text>
+<text x="575.0" y="2626.86" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">批准本轮固定材料，冻结为交付版本</text>
+</g>
+<rect x="44" y="2676" width="5" height="31" rx="2" fill="#245d95" />
+<text x="65" y="2700" font-size="29" fill="#245d95" text-anchor="start" font-weight="500">阶段 4｜冻结成果检查与交付</text>
+<g id="stage-4"><rect x="340" y="2750" width="470" height="185" rx="7" class="box" />
+<text x="575.0" y="2787.78" font-size="29" fill="#172b42" text-anchor="middle" font-weight="500">4 验收交付</text>
+<text x="575.0" y="2819.78" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">核对冻结版本、材料完整性及证据关联</text>
+<text x="575.0" y="2851.78" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">汇总要求满足情况、覆盖率与问题状态</text>
+<text x="575.0" y="2883.78" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">整理工程、执行入口和复现信息</text>
+<text x="575.0" y="2915.78" font-size="21" fill="#52677d" text-anchor="middle" font-weight="400">生成《Block 验收报告》与《交付清单》</text>
+</g>
+<g id="delivery-note"><rect x="1210" y="2750" width="530" height="185" rx="7" class="note" />
+<text x="1475.0" y="2788.5" font-size="25" fill="#95601f" text-anchor="middle" font-weight="500">阶段 4 不修改、不回退、不等待人工</text>
+<text x="1475.0" y="2819.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">只检查和整理 3.5 已批准的冻结成果</text>
+<text x="1475.0" y="2850.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">归档《执行结果报告》《覆盖率报告》</text>
+<text x="1475.0" y="2881.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">不重跑；发现缺失、版本不符或证据不足</text>
+<text x="1475.0" y="2912.5" font-size="22" fill="#52677d" text-anchor="middle" font-weight="400">如实记入报告，仍正常结束本轮流程</text>
+</g>
+<g id="finish"><rect x="285" y="3020" width="580" height="120" rx="7" class="box" style="fill:#f3f7fb" />
+<text x="575.0" y="3058.6" font-size="30" fill="#172b42" text-anchor="middle" font-weight="500">本轮流程正常结束</text>
+<text x="575.0" y="3089.6" font-size="23" fill="#52677d" text-anchor="middle" font-weight="400">报告、实际交付物与缺失项均已保存</text>
+<text x="575.0" y="3120.6" font-size="23" fill="#52677d" text-anchor="middle" font-weight="400">流程完成 ≠ 验收通过；验收状态单独记录</text>
+</g>
+<g id="iteration-note"><rect x="1210" y="2990" width="530" height="180" rx="7" class="note" />
+<text x="1475.0" y="3030.32" font-size="26" fill="#95601f" text-anchor="middle" font-weight="500">整改次数与进展分开判断</text>
+<text x="1475.0" y="3059.32" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">首次实现不计；每次整改派发计 1 轮</text>
+<text x="1475.0" y="3088.32" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">连续 2 轮无进展／累计 3 轮未解决 → 人工</text>
+<text x="1475.0" y="3117.32" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">达到上限先查结果；本轮已解决则关闭</text>
+<text x="1475.0" y="3146.32" font-size="20" fill="#52677d" text-anchor="middle" font-weight="400">恢复或重复提交不重复计数，跨阶段不清零</text>
+</g>
+<text x="44" y="3215" font-size="22" fill="#52677d" text-anchor="start" font-weight="400">实线：正常主流程　虚线：问题提前送评审　右侧框：处理规则与回退目标，由调度器执行</text>
+<text x="44" y="3252" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">有效票：三维各 0～2 分，总分 ≥5 且无 0；至少 2 张有效一致票。正常提交但无多数，按最多一轮补证处理。</text>
+<text x="44" y="3288" font-size="21" fill="#52677d" text-anchor="start" font-weight="400">设计／验证隔离，反馈受控；通用故障恢复不计为业务退出。后续综合、Formal 可在交付前增加独立迭代阶段。</text>
+</svg>

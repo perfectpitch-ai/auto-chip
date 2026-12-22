@@ -1,0 +1,108 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "at": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "valid_votes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "scores": {
+            "type": "object",
+            "properties": {
+              "traceability": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "evidence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "reasoning": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              }
+            },
+            "required": [
+              "traceability",
+              "evidence",
+              "reasoning"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "role",
+          "verdict",
+          "scores"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "invalid_votes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 0
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "minority": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "id",
+    "at",
+    "stage",
+    "action",
+    "reason",
+    "verdict"
+  ],
+  "additionalProperties": false
+}

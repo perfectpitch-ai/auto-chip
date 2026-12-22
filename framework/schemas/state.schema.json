@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "state",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "status": {
+      "type": "string"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "baseline": {
+      "type": "object"
+    },
+    "tasks": {
+      "type": "object"
+    },
+    "artifacts": {
+      "type": "object"
+    },
+    "issues": {
+      "type": "object"
+    },
+    "sessions": {
+      "type": "object"
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "minItems": 0
+    },
+    "review_cycles": {
+      "type": "object"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "minItems": 0
+    },
+    "wait": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "counters": {
+      "type": "object"
+    },
+    "review_snapshots": {
+      "type": "object"
+    },
+    "approved_snapshot": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "acceptance": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "version",
+    "run_id",
+    "status",
+    "epoch",
+    "baseline",
+    "tasks",
+    "artifacts",
+    "issues",
+    "sessions",
+    "decisions",
+    "review_cycles",
+    "events",
+    "wait",
+    "counters",
+    "review_snapshots",
+    "approved_snapshot"
+  ],
+  "additionalProperties": false
+}

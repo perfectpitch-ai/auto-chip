@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Block Harness 命令行入口。
+
+所有写状态命令持有 Block 锁；status 只读，pause 通过请求文件在任务边界生效。
+此入口没有 mock 后门；测试注入仅由 unittest 直接调用内部类。
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+from core import VERSION
+from core.artifacts import clean, inventory, input_scope, read_inputs
+from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
+from core import agent_runner, eda_runner
+from core.controller import Controller, framework_hash
+
+FRAMEWORK=Path(__file__).resolve().parent
+
+
+def doctor(block):
+    cfg=configs(block)
+    problems=[]
+    problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True)]
+    problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
+    for key in ('max_agent_calls','max_storage_bytes'):
+        if not isinstance(cfg['project'].get(key),int) or cfg['project'][key]<=0:
+            problems.append('未配置正整数资源预算: '+key)
+    for name,item in cfg['tools']['tools'].items():
+        if item['enabled'] and (not item['command'] or not item['timeout_seconds']):
+            problems.append('未配置工具适配入口或时限: '+name)
+    try:
+        read_inputs(block,cfg)
+    except (HarnessError,OSError,ValueError) as exc:
+        problems.append('原始输入待准备: '+str(exc))
+    scope=input_scope(cfg['project'])
+    # 未启用文件不进入基线；明确提示，避免用户只拷贝文件却忘记配置路径。
+    from core.artifacts import INPUTS
+    ignored=[name for key,name in INPUTS.items()
+             if scope[key]=='not_provided' and (Path(block)/'inputs'/name).exists()]
+    return {'ready':not problems,'version':VERSION,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
+            'note':'doctor 仅检查配置与依赖；部署后还需 isolation-probe 和真实 Block 端到端验收。'}
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version',action='version',version=VERSION)
+    sub=parser.add_subparsers(dest='command',required=True)
+    for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe'):
+        command=sub.add_parser(name)
+        command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
+        if name=='init':command.add_argument('--name',required=True)
+        if name=='run':command.add_argument('--max-steps',type=int,default=1,help='最多推进多少个任务；默认 1，仍受已批准预算约束')
+        if name=='resume':
+            command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
+            command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
+            command.add_argument('--retry',action='store_true',help='创建新尝试；不使用同一个已结束外部作业')
+            command.add_argument('--route',choices=['replan-design','replan-verification','replan-interface','retest','repair-design','repair-verification'])
+            command.add_argument('--issue',help='人工追加轮次所针对的问题 ID')
+            command.add_argument('--extra-repairs',type=int,default=0,help='人类明确批准的额外修复次数；保留历史计数')
+            command.add_argument('--feedback',type=Path,help='人工指定修复方时可提供严格格式的受控反馈 JSON')
+        if name=='isolation-probe':command.add_argument('--target',choices=['agent','eda','both'],default='both')
+        if name=='archive':command.add_argument('--apply',action='store_true',help='真正清理已完成运行的 EDA 临时区；默认仅预览')
+    args=parser.parse_args(argv)
+    try:
+        block=args.block.resolve()
+        if args.command=='status':
+            result=Controller(block,FRAMEWORK).summary()
+        elif args.command=='doctor':
+            result=doctor(block)
+        elif args.command=='pause':
+            if not (block/'state/state.json').exists():raise HarnessError('没有可暂停的运行')
+            write_json(block/'state/pause-request.json',{'requested_at':now()})
+            result={'status':'PAUSE_REQUESTED','note':'当前外部任务在预算内完成后于任务边界暂停；不会强杀 EDA 作业。'}
+        else:
+            with lock(block):
+                scheduler=Controller(block,FRAMEWORK)
+                if args.command=='init':result=scheduler.initialize(args.name)
+                elif args.command=='run':
+                    if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
+                    result=scheduler.run(args.max_steps)
+                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None)
+                elif args.command=='archive':
+                    if not scheduler.state:raise HarnessError('尚未启动')
+                    result=clean(block,scheduler.state,args.apply)
+                elif args.command=='isolation-probe':
+                    cfg=configs(block)
+                    result={}
+                    for key,module,config in (('agent',agent_runner,cfg['agents']),('eda',eda_runner,cfg['tools'])):
+                        if args.target in (key,'both'):
+                            result[key]=module.probe(config,block/'state/probes'/key)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        if result.get('status')=='NEEDS_HUMAN' or result.get('ready') is False:return 2
+        return 0
+    except (HarnessError,OSError,ValueError) as exc:
+        print(json.dumps({'error':str(exc),'status':'NEEDS_HUMAN' if isinstance(exc,NeedsHuman) else 'ERROR'},ensure_ascii=False),file=sys.stderr)
+        return 2 if isinstance(exc,NeedsHuman) else 1
+
+
+if __name__=='__main__':
+    sys.exit(main())

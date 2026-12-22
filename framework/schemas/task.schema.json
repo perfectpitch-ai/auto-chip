@@ -1,0 +1,105 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "kind": {
+      "enum": [
+        "agent",
+        "review",
+        "eda"
+      ]
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 0
+    },
+    "basis_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "input_files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "review_options": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 0
+    },
+    "submission_correction": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input_scope": {
+      "type": "object",
+      "properties": {
+        "requirements": {
+          "enum": [
+            "provided",
+            "not_provided"
+          ]
+        },
+        "spec": {
+          "enum": [
+            "provided",
+            "not_provided"
+          ]
+        },
+        "design_constraints": {
+          "enum": [
+            "provided",
+            "not_provided"
+          ]
+        },
+        "verification_constraints": {
+          "enum": [
+            "provided",
+            "not_provided"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "kind",
+    "attempt",
+    "outputs",
+    "basis_hash",
+    "purpose",
+    "input_files",
+    "review_options",
+    "submission_correction"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,458 @@
+{
+  "framework_version": "0.3.0",
+  "core_script_count": 11,
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "type": "support",
+      "sha256": "4a12b6fa9f6dc9e8bcf63f39fd9df5db918989c97ac28ed31e0a33a5c0b5cf4d",
+      "bytes": 2174
+    },
+    {
+      "path": "VERSION",
+      "type": "support",
+      "sha256": "d915cc95d6ca8f47ae297713ed46d4e5c5d99ddd29fc3c61e263bdf305f2b5b0",
+      "bytes": 6
+    },
+    {
+      "path": "adapters/.gitkeep",
+      "type": "support",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "config-templates/agents.yaml",
+      "type": "config-template",
+      "sha256": "00b26beb229b280a3011f9d13492208d41c658b1acd2457b1ad3bc2678bee793",
+      "bytes": 629
+    },
+    {
+      "path": "config-templates/project.yaml",
+      "type": "config-template",
+      "sha256": "e2f255b1aa903f1e1bc009778dbfb26e260c0e58779107ec93676d25a7ea75a9",
+      "bytes": 338
+    },
+    {
+      "path": "config-templates/retention.yaml",
+      "type": "config-template",
+      "sha256": "05ef8f2dcdd615ea6037ae3be67b39a20e598cab15d0a5578b42855bfe2d7bfc",
+      "bytes": 167
+    },
+    {
+      "path": "config-templates/tools.yaml",
+      "type": "config-template",
+      "sha256": "f8dab7c8ccb4477d46efc5cd53b4ed770b7884c3d901f61be46ff636fecbede0",
+      "bytes": 1005
+    },
+    {
+      "path": "config-templates/workflow.yaml",
+      "type": "config-template",
+      "sha256": "033e07f4c81ca418978b30b80189d1f0957b6a1194d92fd0e73f111c9482c00a",
+      "bytes": 172
+    },
+    {
+      "path": "containers/agent.Dockerfile",
+      "type": "support",
+      "sha256": "35f198defc0690de977fd0f6f74bb8a3ab4869424eed374df2664b25bd0aea0c",
+      "bytes": 400
+    },
+    {
+      "path": "containers/eda.Dockerfile",
+      "type": "support",
+      "sha256": "b67bb2684d10a29b386570126fabab76ae8f6a7ef71c13a33b244ae7b32926b4",
+      "bytes": 320
+    },
+    {
+      "path": "core/__init__.py",
+      "type": "support",
+      "sha256": "fe019e19352d14c160f59846b75ebfe9740314e057230397ce0f798a55200aab",
+      "bytes": 84
+    },
+    {
+      "path": "core/agent_runner.py",
+      "type": "script",
+      "sha256": "1b157500c5b5abfcfa8ecf398ba59244c5ebfe0edb366e5cc02b5c7e8e300790",
+      "bytes": 14770
+    },
+    {
+      "path": "core/artifacts.py",
+      "type": "script",
+      "sha256": "982a857be2b67ca32ad709e3f66ed2dba93fe2938ec63edd09d192580c96bcd1",
+      "bytes": 31893
+    },
+    {
+      "path": "core/controller.py",
+      "type": "script",
+      "sha256": "7dc8e4ec54351e616f3c85a7f4ffbf336ef488d77bda740a5bdb12d9b2c2200a",
+      "bytes": 18586
+    },
+    {
+      "path": "core/eda_runner.py",
+      "type": "script",
+      "sha256": "b2725e98f447f07b140791230a51f133f5c24ed28c8cadb933c904a0bb7a4d2a",
+      "bytes": 20975
+    },
+    {
+      "path": "core/review.py",
+      "type": "script",
+      "sha256": "30097772306a231e20117d2cfc3735e513ec4530c07681e5cbd967409e7dda21",
+      "bytes": 6690
+    },
+    {
+      "path": "harness.py",
+      "type": "script",
+      "sha256": "0edd79cdd0dca9be525fde952cb88e0d9dc9c335ad22593456b38b0f25b43fbf",
+      "bytes": 6110
+    },
+    {
+      "path": "requirements.txt",
+      "type": "support",
+      "sha256": "289f085fc8498650163da7d99f661913b456c1f05f9b35c4844592983458d629",
+      "bytes": 80
+    },
+    {
+      "path": "roles/design_impl.md",
+      "type": "role",
+      "sha256": "8f3253c7883c1e747db7d2ef36e2a18f05114139dcd20b0fbb0c6c5e86b7f38c",
+      "bytes": 889
+    },
+    {
+      "path": "roles/design_plan.md",
+      "type": "role",
+      "sha256": "3ce634115749834860ef0d604ce295c9e6a59e25b5de00a64b475dc308f1a9ca",
+      "bytes": 794
+    },
+    {
+      "path": "roles/input_check.md",
+      "type": "role",
+      "sha256": "8ff79617e13cf56661d23faf927414160a86acb833e8ad26e620203719242012",
+      "bytes": 1183
+    },
+    {
+      "path": "roles/plan_reviewer.md",
+      "type": "role",
+      "sha256": "c8be0464c6fe8998c2d2edfdbe263810448d2317210cc2323cf2fad4bd0a62d1",
+      "bytes": 1439
+    },
+    {
+      "path": "roles/result_reviewer.md",
+      "type": "role",
+      "sha256": "de85cb0df9b565d1a90453ba8216da1f8485b6ab3fe1c95a05af0d4b4215ef57",
+      "bytes": 1607
+    },
+    {
+      "path": "roles/verification_impl.md",
+      "type": "role",
+      "sha256": "d9ab2373fdbc4360471e6fe4bb7d53f0b8a1422c2d9345b97725c6211fc663bc",
+      "bytes": 907
+    },
+    {
+      "path": "roles/verification_plan.md",
+      "type": "role",
+      "sha256": "c5bee49c89e25c58a23b73e0d74d33e59443336818b6343cc964acfe75d46b4e",
+      "bytes": 1161
+    },
+    {
+      "path": "schemas/acceptance.schema.json",
+      "type": "schema",
+      "sha256": "05ff6d63089e0889ac4a28984594f7239a5f29b3dbfaee36feb1076788e47cfd",
+      "bytes": 6316
+    },
+    {
+      "path": "schemas/artifact.schema.json",
+      "type": "schema",
+      "sha256": "206e114b4c3ebaaee44589272fbbcd3f53d5a260f74bdc4de4ac9b1313d40ca8",
+      "bytes": 532
+    },
+    {
+      "path": "schemas/config.schema.json",
+      "type": "schema",
+      "sha256": "594797447b6ab4ba62b86f3056031495af1c9d7697ba4857495deadd8843a89a",
+      "bytes": 15344
+    },
+    {
+      "path": "schemas/decision.schema.json",
+      "type": "schema",
+      "sha256": "882b9e818be3acf505b3da8ddace71b354220b4eddb55d6ae41ceaabdd471f11",
+      "bytes": 2076
+    },
+    {
+      "path": "schemas/issue.schema.json",
+      "type": "schema",
+      "sha256": "9b2e8e70dfee7f2a355e29438fb49facbc5fc7c225a14210063ec1ca41b27f05",
+      "bytes": 1431
+    },
+    {
+      "path": "schemas/observation.schema.json",
+      "type": "schema",
+      "sha256": "0c0c5a3542b75ea1c4098d02b68e684e63a300df6f3f6ab8580b6e34a80149ea",
+      "bytes": 3665
+    },
+    {
+      "path": "schemas/review.schema.json",
+      "type": "schema",
+      "sha256": "fcb5cb7e0908fa39ecdbb0c00ebe4ff84be1b5ac1f2a84d79eb318d006a7e48c",
+      "bytes": 3699
+    },
+    {
+      "path": "schemas/state.schema.json",
+      "type": "schema",
+      "sha256": "a4d1704cd02044b33948e41eaece852e62f78419f838c36fa7e92c5920c41212",
+      "bytes": 1670
+    },
+    {
+      "path": "schemas/submission.schema.json",
+      "type": "schema",
+      "sha256": "92124e87b5a0a0e8a53aae07ad83ab533936260ed9554c51fd8dc9526b0b5dd7",
+      "bytes": 6485
+    },
+    {
+      "path": "schemas/task.schema.json",
+      "type": "schema",
+      "sha256": "bd3a779772dfb98e39604d40421c698c65444704c65f565e37cd70ba4bb2f99e",
+      "bytes": 1914
+    },
+    {
+      "path": "schemas/tool-result.schema.json",
+      "type": "schema",
+      "sha256": "bf97f4c14b8c32d897a7fcf73802fa00f22f1022c10bf42bb9d91673bfa9901b",
+      "bytes": 4902
+    },
+    {
+      "path": "stages/__init__.py",
+      "type": "support",
+      "sha256": "628663c32def8ee95c64a724947b1bf31251b5246a57f774142c0bbd7659bf08",
+      "bytes": 68
+    },
+    {
+      "path": "stages/stage1_input.py",
+      "type": "script",
+      "sha256": "d725ac9c44c45eb36c06a88f35e779745c4ed033578626316fd88a9bd4e36272",
+      "bytes": 1559
+    },
+    {
+      "path": "stages/stage2_plan.py",
+      "type": "script",
+      "sha256": "4347e34ad90bb58d94cdd9781270db8bad303a86db0de6fbfd0f7ddf6c316833",
+      "bytes": 10117
+    },
+    {
+      "path": "stages/stage3_verify.py",
+      "type": "script",
+      "sha256": "147610d67c9b284c7724c6360d36c2dd9494aa345f3186c268deec80fc0bf547",
+      "bytes": 16100
+    },
+    {
+      "path": "stages/stage4_delivery.py",
+      "type": "script",
+      "sha256": "dfe922141fa8531530f60d44beda8e8e06939bedc0a82756903c615a92ef490d",
+      "bytes": 6403
+    },
+    {
+      "path": "templates/Block验收报告.md",
+      "type": "document-template",
+      "sha256": "d3b68041ad56b69817565bb0380eed337bd2701bf307d820e71d2e8af6249d90",
+      "bytes": 1056
+    },
+    {
+      "path": "templates/sections.json",
+      "type": "support",
+      "sha256": "33d6495a734334aa231c714327166cd93766016f036b79b712726fd905a253c9",
+      "bytes": 4180
+    },
+    {
+      "path": "templates/人工介入说明.md",
+      "type": "document-template",
+      "sha256": "e9c869858ce1f1fbc502696ff8225d5edc4aa928a771b98f1b3055643f35607a",
+      "bytes": 635
+    },
+    {
+      "path": "templates/共同输入基线.md",
+      "type": "document-template",
+      "sha256": "a667c0674a06d4227ddf25a4fdf67b5114778c93fa4aefbd53a85dda014e56fa",
+      "bytes": 604
+    },
+    {
+      "path": "templates/执行结果报告.md",
+      "type": "document-template",
+      "sha256": "c75eefa91266b32afbe3e2cb0f818662bbde945d606e604a96794562a111be91",
+      "bytes": 641
+    },
+    {
+      "path": "templates/接口对接问题清单.md",
+      "type": "document-template",
+      "sha256": "8b9a4fa775730b6323fc593468795cce940c7c9bca963dd311f4f437933bf06a",
+      "bytes": 644
+    },
+    {
+      "path": "templates/构建与接口检查记录.md",
+      "type": "document-template",
+      "sha256": "e53f53498882dc78ec089be316bd8061ff3095e91b5ee7c9d0d2593552308f5a",
+      "bytes": 568
+    },
+    {
+      "path": "templates/覆盖率报告.md",
+      "type": "document-template",
+      "sha256": "33c090584c08452a4fa9c7ac03ecd05b6429f19bd87afbc28b80643093fcdbb6",
+      "bytes": 626
+    },
+    {
+      "path": "templates/设计修复记录.md",
+      "type": "document-template",
+      "sha256": "d6d025b4e9e65322584e781b9262a467b1515614845b88689c90d000454bfef6",
+      "bytes": 608
+    },
+    {
+      "path": "templates/设计实现问题清单.md",
+      "type": "document-template",
+      "sha256": "ae8df8bbbb2eeee093048bb12dea0cc5ba22086eef71460acd8c87b54d1ee81f",
+      "bytes": 577
+    },
+    {
+      "path": "templates/设计方案评审报告.md",
+      "type": "document-template",
+      "sha256": "8a2d70c205a410a30ec50261a8b69ae00fc93b2fb44ce36d2a69822fdb71cad3",
+      "bytes": 869
+    },
+    {
+      "path": "templates/设计方案问题清单.md",
+      "type": "document-template",
+      "sha256": "9fc442cc09d93fb2929910f25d06b86f5438e24964613f7e152339a31244424b",
+      "bytes": 577
+    },
+    {
+      "path": "templates/详细设计方案.md",
+      "type": "document-template",
+      "sha256": "da37e7fb806c542289dbe9240ce168629c88c4fe750de9efdd369484fa9afda1",
+      "bytes": 1227
+    },
+    {
+      "path": "templates/输入问题清单.md",
+      "type": "document-template",
+      "sha256": "8fdf1454b76206b7b3c886a5066a1ab4a14c006d55d24ebeaed1fda5bcde1614",
+      "bytes": 629
+    },
+    {
+      "path": "templates/验证修复记录.md",
+      "type": "document-template",
+      "sha256": "306172fd2ce1703e1908b9f5b84b70677fc768f8c08d3785b8eeb1b5ce82c778",
+      "bytes": 608
+    },
+    {
+      "path": "templates/验证实现问题清单.md",
+      "type": "document-template",
+      "sha256": "549a33b4cf0e239927a65c5b211179c5cef14325c2344a2eb362bf6487d2a3fc",
+      "bytes": 577
+    },
+    {
+      "path": "templates/验证方案.md",
+      "type": "document-template",
+      "sha256": "0b55d89b09a61940df77d24e4d4c1eda0b8f42aeb9e9f04f1e2b0e0776127c99",
+      "bytes": 1322
+    },
+    {
+      "path": "templates/验证方案评审报告.md",
+      "type": "document-template",
+      "sha256": "838ed0d9e56d4c43dcae76c313974b808034c86b1f830591547cff41918c6240",
+      "bytes": 869
+    },
+    {
+      "path": "templates/验证方案问题清单.md",
+      "type": "document-template",
+      "sha256": "0106a9f2dc0bfd9e955964c70b336aac22e81c72a4baa05f1b6d5cab17a0b672",
+      "bytes": 577
+    },
+    {
+      "path": "templates/验证环境自检记录.md",
+      "type": "document-template",
+      "sha256": "182b36c2a68cef54354b83f7dd45eecf473c3195ac75219b89adb53f28e32e1a",
+      "bytes": 574
+    },
+    {
+      "path": "templates/验证结果评分与归因报告.md",
+      "type": "document-template",
+      "sha256": "107faa8897ad5d3ac4b4a27d1709aa5ef72dd56609dacf582dc74a44bd9d4f80",
+      "bytes": 1054
+    },
+    {
+      "path": "templates/验证观测接口约定.md",
+      "type": "document-template",
+      "sha256": "c543f185e622ab13c65b80cfefe8945dbea174799e10dac59e547f114f8eedb8",
+      "bytes": 538
+    },
+    {
+      "path": "tests/test_harness.py",
+      "type": "test",
+      "sha256": "0982735cd8c3b28cbc11264481e5ad0e67f18975cfba791e675513b1442776ec",
+      "bytes": 35009
+    },
+    {
+      "path": "tests/test_isolation.py",
+      "type": "test",
+      "sha256": "b248ef110c0628ae3c8bc38f754308581bae281c4d04816e9aca4f6dfc671b59",
+      "bytes": 5885
+    },
+    {
+      "path": "tests/test_optional_inputs.py",
+      "type": "test",
+      "sha256": "a53920a949681131f57696ec607295a0123bf8b77fc040f4e1199f259dc83608",
+      "bytes": 10113
+    },
+    {
+      "path": "tools/tool_driver.py",
+      "type": "script",
+      "sha256": "c19c1bfcdbc2b1d09a8f6e2aa9f7b1397932fb1e7d0992454206529828fa7261",
+      "bytes": 2183
+    }
+  ],
+  "documentation": {
+    "root": "..",
+    "manuals": [
+      "README.md",
+      "IMPLEMENTATION.md"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "20d888c63df15840bc78cd6fd7542f74cfd68be29e8d359fe24ac1844f5fb7e1",
+        "bytes": 60417
+      },
+      {
+        "path": "IMPLEMENTATION.md",
+        "sha256": "7492c8b12c3506c242e0577b54554065cf46613650c066395bc4dfcc6dde64a8",
+        "bytes": 41653
+      },
+      {
+        "path": "docs/assets/directory-map.png",
+        "sha256": "a44c716b4de88bad1e6f93b3c78d88a027a210b063d96a316823bd93a944bb11",
+        "bytes": 1356913
+      },
+      {
+        "path": "docs/assets/directory-map.svg",
+        "sha256": "98a8be8241c1a2f94acd3a968907d841222dd48217983cdb08b0587209c58241",
+        "bytes": 24530
+      },
+      {
+        "path": "docs/assets/execution-flow.png",
+        "sha256": "729d9c52f15f4be3b6246e3621d15437ca12e96016bde4e9b775c9e4bbf7a45c",
+        "bytes": 962527
+      },
+      {
+        "path": "docs/assets/execution-flow.svg",
+        "sha256": "413a2e586ce436caa46460cc4c87d2f861f3e3275f26f5b4cef9f2d8a010d0ef",
+        "bytes": 24710
+      },
+      {
+        "path": "docs/assets/script-calls.png",
+        "sha256": "581871b4e5f01054fdf47cce3928c09c5a9f2af9c4362c4aa51630db68200be2",
+        "bytes": 487688
+      },
+      {
+        "path": "docs/assets/script-calls.svg",
+        "sha256": "320a553866348ca631678a4d38c1595c26c098acadd89f2df12f5f52df74f4d2",
+        "bytes": 16539
+      }
+    ]
+  },
+  "note": "files 路径相对 framework；documentation 路径相对工程根目录。本文件不计算自身哈希。"
+}

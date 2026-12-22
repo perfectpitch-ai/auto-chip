@@ -1,0 +1,14 @@
+{
+  "block_id": "CHANGE_ME",
+  "framework_version": "0.3.0",
+  "inputs": {
+    "requirements": null,
+    "spec": "inputs/BlockSPEC.md",
+    "design_constraints": null,
+    "verification_constraints": null
+  },
+  "max_submission_bytes": 16777216,
+  "max_evidence_bytes": 268435456,
+  "max_storage_bytes": null,
+  "max_agent_calls": null
+}
