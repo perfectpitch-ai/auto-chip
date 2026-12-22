@@ -41,6 +41,15 @@ class OptionalInputTests(unittest.TestCase):
                 file.unlink()
         write_json(self.block/'config/project.yaml', cfg)
 
+    def test_full_mixed_case_ids_in_markdown_and_chinese_text(self):
+        from core.artifacts import original_requirement_ids_by_source
+        (self.block/'inputs/BlockSPEC.md').write_text(
+            '依据样例ExampleBlock-SPEC-REQ-001对应正文。<td>ExampleBlock-SPEC-REQ-002</td>\n'
+            'SPEC-003 / REQ-X / IO-7。重复引用 ExampleBlock-SPEC-REQ-001')
+        st = {'baseline':snapshot(self.block, configs(self.block))}
+        self.assertEqual(original_requirement_ids_by_source(self.block, st)['spec'],
+                         {'ExampleBlock-SPEC-REQ-001','ExampleBlock-SPEC-REQ-002','SPEC-003','REQ-X','IO-7'})
+
     def test_init_creates_only_spec_and_optional_defaults_are_null(self):
         self.assertEqual([p.name for p in (self.block/'inputs').iterdir()], ['BlockSPEC.md'])
         self.assertEqual(configs(self.block)['project']['framework_version'], VERSION)

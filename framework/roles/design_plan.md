@@ -7,3 +7,8 @@
 读取 /input/task.json，严格按授权输入和 outputs 提交。COMPLETE 仅表示产物完成，不代表电路通过。
 未完成时提交 BLOCKED、现有有效产物及具体原因。不得伪造执行证据，不得自行改变原始文档。
 文档只保留当前有效正文；必须完整填写模板章节。最终 JSON 遵守 submission.schema.json。
+
+## 工程与观测交接
+
+- 实现角色仅见本侧方案。应完整保留可直接实现的逐信号端口名、位宽、方向、复位值、寄存器字段与访问方式、事件编号和计算规则。长映射可从授权表格用脚本提取并核对行数，禁止仅引用原文节号。明确区分原始需求、实现选择和正式交付待验项。
+- 2.3.offer 必须提交更新后的完整方案。observation.json 的 request_hash 逐字取 task.json.input_files["contracts/observation-request.json"]。与请求使用同一 observation.schema.json，字段名与采样点须能由实现提供，明确观测导出如何与工程连接，不得借观测改变功能端口。

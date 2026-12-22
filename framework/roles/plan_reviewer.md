@@ -13,3 +13,8 @@
 traceability、evidence、reasoning 各 0～2 分；总分至少 5 且无 0 分才是有效票。
 评分反映该评审结论的依据质量，不能用低分简单代替“方案不通过”。3 人各 1 票，至少 2 张有效一致票才形成多数。
 只提交 review，不写其他产物。不得先看其他结果。feedback 仅填原始要求编号、有限枚举症状及约定事件数值，不夹带源码、测试计划、推理或票数。
+
+## 评审提交约束
+
+- 对每条可核查意见在 rationale 中写明条款、位置、事实及影响。evidence_refs 逐项采用 task.json.input_files 中的原始相对路径键，不带 /input、锚点、行号或摘要。
+- 评审任务完成时状态为 COMPLETE、artifacts 为空数组，即使结论是需要修改。使用本任务给定的 review_options 和 submission.schema.json。feedback.requirement_ids 只填原始要求中确有的完整条款号，check_ids 与条款号分开。

@@ -491,7 +491,7 @@ def prepare(block, framework, state, task):
 def original_requirement_ids_by_source(block, state):
     """编号按实际来源定位，禁止把其他文档中的编号伪标为 SPEC 的条款。"""
     store = Store(block)
-    return {key: set(re.findall(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b", store.get(sha).decode('utf-8')))
+    return {key: set(re.findall(r"(?<![A-Za-z0-9_-])[A-Z][A-Za-z0-9]*(?:-[A-Z0-9]+)+(?![A-Za-z0-9_-])", store.get(sha).decode('utf-8')))
             for key, sha in state['baseline']['inputs'].items()}
 
 
@@ -514,7 +514,9 @@ def check_contract(name, value, framework, block, state):
     schema_name = {"contracts/acceptance.json": "acceptance", "contracts/observation.json": "observation", "contracts/observation-request.json": "observation"}.get(name)
     if not schema_name:
         return
-    validate(value, read_json(Path(framework)/"schemas"/(schema_name+".schema.json")))
+    schema = read_json(Path(framework)/"schemas"/(schema_name+".schema.json"))
+    # 方案阶段须提交矩阵，不能用符合另一分支的交付报告替代。
+    validate(value, schema["anyOf"][0] if schema_name == "acceptance" else schema)
     ids = original_requirement_ids(block, state)
     if schema_name == "acceptance":
         refs = {x["id"] for x in value["requirements"]} | {x["requirement_id"] for x in value["coverage_targets"]}

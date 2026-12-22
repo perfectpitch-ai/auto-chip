@@ -101,8 +101,8 @@
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "a53a67bf9d7285ff430e795dfd038e5bff002ca30474388957096728e33c86f9",
-      "bytes": 37844
+      "sha256": "1462fbe935edfb38d40ce86542992b3d30e5b8261e89d92cf2939eb4ee6802dc",
+      "bytes": 38041
     },
     {
       "path": "core/controller.py",
@@ -161,8 +161,8 @@
     {
       "path": "roles/design_plan.md",
       "type": "role",
-      "sha256": "3ce634115749834860ef0d604ce295c9e6a59e25b5de00a64b475dc308f1a9ca",
-      "bytes": 794
+      "sha256": "7087974593f4cd24891bfcf47d3c8cfc80f70747d4404c3675ada727af5bb372",
+      "bytes": 1489
     },
     {
       "path": "roles/input_check.md",
@@ -173,8 +173,8 @@
     {
       "path": "roles/plan_reviewer.md",
       "type": "role",
-      "sha256": "c8be0464c6fe8998c2d2edfdbe263810448d2317210cc2323cf2fad4bd0a62d1",
-      "bytes": 1439
+      "sha256": "475ce7416b2b4d0477acf89f977d5054da022f8765dda5668fa0b460975bf0e6",
+      "bytes": 1944
     },
     {
       "path": "roles/result_reviewer.md",
@@ -191,8 +191,8 @@
     {
       "path": "roles/verification_plan.md",
       "type": "role",
-      "sha256": "c5bee49c89e25c58a23b73e0d74d33e59443336818b6343cc964acfe75d46b4e",
-      "bytes": 1161
+      "sha256": "fed0f27273344480b477bd52af9c976c1a6160ed0a11d1c9fb4b1e5f40c13b7e",
+      "bytes": 2241
     },
     {
       "path": "schemas/acceptance.schema.json",
@@ -467,8 +467,8 @@
     {
       "path": "tests/test_optional_inputs.py",
       "type": "test",
-      "sha256": "a53920a949681131f57696ec607295a0123bf8b77fc040f4e1199f259dc83608",
-      "bytes": 10113
+      "sha256": "3639159d130f7439ceebc54d9c54971140018699c6fc12d56449df24f4f876f0",
+      "bytes": 10754
     },
     {
       "path": "tests/test_vcs_adapter.py",
