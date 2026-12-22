@@ -200,6 +200,10 @@ PY
 - **只拷贝文件不改配置，文件不会生效**（`doctor` 会在 `ignored_unconfigured_files` 里提醒你）；反过来，配置里写了路径但文件丢失、为空或仍含“待填写”占位符，会直接报输入错误。
 - **首次 `run` 之前**，随时改文档和路径再跑 `doctor` 即可；**首次 `run` 之后**再增删或修改输入文档，属于基线变更，需要按 [5.4 场景 A](#场景-a修改原始输入文档后继续) 重新确认基线。
 
+#### 输入文档的本地附图
+
+可在 `project.yaml` 里添加与 `inputs` 同级的 `"input_images": {"spec": ["spec-01.png"], "requirements": ["requirements-01.jpg"]}`。将图片放在 `inputs/assets/`，在相应 Markdown 中用 `![示意图](assets/spec-01.png)` 引用。文件名以来源键和短横线开头，余下部分用英文字母、数字、下划线或短横线，扩展名为 `.png` 或 `.jpg`。框架只读取显式列出的文件，按正文的角色授权分发，图片内容参与输入基线校验。未配置时维持纯文本输入。
+
 ### 2.4 第 4 步：准备外部运行环境（镜像、网络、认证与适配器）
 
 Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#fastone-runtime)。下面的 Docker 配置示例用于其他部署。

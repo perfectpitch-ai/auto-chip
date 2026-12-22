@@ -101,8 +101,8 @@
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "84fbddd2292ad067acab4c88255295446a1424c8743e8cb5a8ad057cc651395a",
-      "bytes": 36018
+      "sha256": "a53a67bf9d7285ff430e795dfd038e5bff002ca30474388957096728e33c86f9",
+      "bytes": 37844
     },
     {
       "path": "core/controller.py",
@@ -143,8 +143,8 @@
     {
       "path": "harness.py",
       "type": "script",
-      "sha256": "4bc78402a124513d48beace6697c484044c1c30580bf849a46257da6406580e6",
-      "bytes": 6122
+      "sha256": "9b4f06370f65c0ecb26077ef42eff2ff5a597858f58a9522a565fd15ce54bf1e",
+      "bytes": 6178
     },
     {
       "path": "requirements.txt",
@@ -209,8 +209,8 @@
     {
       "path": "schemas/config.schema.json",
       "type": "schema",
-      "sha256": "5a92958d883cc0ad0d36c07ac6fd2491921d48fa227432bd726d7a2a47759b84",
-      "bytes": 16221
+      "sha256": "b1bcf195207cfb244bdf1b0689593cff2d952e93bdd35003b7f3c41c4fbd2567",
+      "bytes": 16493
     },
     {
       "path": "schemas/decision.schema.json",
@@ -447,6 +447,12 @@
       "bytes": 35009
     },
     {
+      "path": "tests/test_input_images.py",
+      "type": "test",
+      "sha256": "e80d817eb4b85abfd0b0cbb8bbb2606342214bffaa05bb7f5c5d8c4bab81faf7",
+      "bytes": 6560
+    },
+    {
       "path": "tests/test_isolation.py",
       "type": "test",
       "sha256": "bb55456ee9bcd71e4b8086a4b5a1d87744765f9612e347e5a30798dcc4930249",
@@ -492,8 +498,8 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "330b239c124269ca02a167efc57fecba3829fe909f27d6c1c0a1d0f1ed484f89",
-        "bytes": 64924
+        "sha256": "aae2ae83c83acf3bdd5bac461f7fe43887c1793721ae1db385cf27dc5c5c5ac8",
+        "bytes": 65491
       },
       {
         "path": "IMPLEMENTATION.md",

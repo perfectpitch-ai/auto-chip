@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 
 from core import VERSION
-from core.artifacts import clean, inventory, input_scope, read_inputs
+from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from core import agent_runner, eda_runner
 from core.controller import Controller, framework_hash
@@ -32,6 +32,7 @@ def doctor(block):
             problems.append('未配置工具适配入口或时限: '+name)
     try:
         read_inputs(block,cfg)
+        read_input_images(block,cfg)
     except (HarnessError,OSError,ValueError) as exc:
         problems.append('原始输入待准备: '+str(exc))
     scope=input_scope(cfg['project'])

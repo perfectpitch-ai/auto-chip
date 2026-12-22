@@ -56,6 +56,17 @@
           ],
           "additionalProperties": false
         },
+        "input_images": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
         "max_submission_bytes": {
           "type": "integer",
           "minimum": 1
