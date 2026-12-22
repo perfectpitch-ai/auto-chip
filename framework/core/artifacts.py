@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from . import agent_auth
 
 
 class HarnessError(Exception):
@@ -125,6 +126,11 @@ def configs(block):
               for name in ("project", "workflow", "agents", "tools", "retention")}
     schema = read_json(Path(__file__).resolve().parents[1]/'schemas/config.schema.json')
     validate(values, schema)
+    # 在任何状态、配置快照落盘前拒绝无效的地址和认证字段组合。
+    try:
+        agent_auth.validate_config(values["agents"])
+    except ValueError as exc:
+        raise HarnessError(str(exc)) from exc
     return values
 
 

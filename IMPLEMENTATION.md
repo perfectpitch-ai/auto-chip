@@ -1,6 +1,6 @@
 # Block Harness 工程实现说明书（v0.3.0）
 
-本文档说明 Block Harness v0.3.0 的设计原理、四阶段流程、11 个核心脚本的协作方式以及数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付的实现细节。
+本文档说明 Block Harness v0.3.0 的设计原理、四阶段流程、12 个核心脚本的协作方式以及数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付的实现细节。
 
 - **如果你要部署、跑 Demo 或排错**：请直接看 [工程入口与使用说明](README.md)。
 - **阅读约定**：本文中的源码链接均指向本工程真实文件；流程图和调用图只画核心控制流与数据流，不逐一展开普通文件读写、格式校验和常规返回值。当前单机版本串行拉起外部任务，但设计与验证在逻辑依赖、文件访问权限和会话上下文上严格隔离。
@@ -138,7 +138,7 @@ harness.py (main)
 
 ---
 
-## 3. 十一个核心脚本的职责与协作
+## 3. 十二个核心脚本的职责与协作
 
 ### 3.1 源码入口一览
 
@@ -150,6 +150,7 @@ harness.py (main)
 | [stages/stage2_plan.py](framework/stages/stage2_plan.py) | `definitions`, `problem_record`, `review_step`, `revise` | 编排独立方案、三步接口握手、单写者问题汇总与两组方案评审 |
 | [stages/stage3_verify.py](framework/stages/stage3_verify.py) | `execute`, `on_error`, `result_review`, `schedule_repair` | 编排实现与同侧修复、EDA 执行与异常交接、结果评审与修复计数 |
 | [stages/stage4_delivery.py](framework/stages/stage4_delivery.py) | `finish` | 核对冻结快照与当前视图一致性，生成报告与交付包并置 `COMPLETE` |
+| [core/agent_auth.py](framework/core/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
 | [core/agent_runner.py](framework/core/agent_runner.py) | `run`, `execute_task`, `execute` | 显式角色会话、授权挂载、容器隔离与提交收集（无旁路直接写评审结论） |
 | [core/eda_runner.py](framework/core/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
 | [tools/tool_driver.py](framework/tools/tool_driver.py) | `main` | EDA 容器内唯一入口：安全 `argv` 调度适配器并落盘日志与规范结果 |
@@ -269,8 +270,16 @@ harness.py (main)
 ### 5.2 授权输入打包与会话管理
 
 - 每次派发任务时，`allowed_sources` 仅把该任务定义里明确授权的文件只读复制到 `workspaces/<role>/<task_id>-a<attempt>/input/`，并连同 `task.json`、角色规则和必需的 Schema/模板一起只读挂载进容器。若某些可选材料缺失，任务仍可按约定进入阻塞评审，但绝不会因此放宽读取范围。
-- 同侧角色的会话和专用认证保存在 `workspaces/<role>/session/`。调用 Agent CLI 时总是显式传入该角色的会话 ID，不使用容易串话的 `--last` 参数。
+- 文件模式下，同侧角色的会话和专用认证保存在 `workspaces/<role>/session/`。密钥模式下，目录名为 `session-<摘要>`，摘要由认证模式与规范化网关地址生成。各目录分别记录显式会话 ID，切换网关时不会继承旧网关的会话或文件模式的 `auth.json`。
 - 设计侧收到的永远是经过白名单过滤的受控反馈，绝不透传完整评审报告、验证源码、参考模型或完整测试计划。
+
+#### Agent 认证与恢复
+
+配置示例见 [README 的 Agent 认证](README.md#agent-auth)。`configs()` 在写快照前校验认证字段，快照只保留模式、端点和凭据引用。宿主机在 `doctor` 和派发时按需取用密钥。只轮换密钥不会改变配置哈希。
+
+- `auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
+- 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。
+- Codex 启动的 Shell 默认排除该变量。导出作业日志时会替换本次读取到的密钥原文。这些措施只能减少意外暴露。Codex 进程能读取密钥，容器内同权限进程、原始容器日志、历史输出和模型网关都属于需要保护的范围。请使用可信镜像和独立的限额凭据，限制出站访问。不要把调试日志直接公开。
 
 ### 5.3 内置容器安全边界
 
@@ -407,7 +416,9 @@ stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 ### 10.1 现有自动化测试覆盖什么，不覆盖什么
 
-`framework/tests/` 中的自动化测试分为两类：
+`framework/tests/` 包含三类自动化测试。
+
+- **Agent 认证测试**使用临时 HOME 和合成凭据，检查旧配置兼容、网关绑定、会话切换、凭据轮换和密钥的传递范围。
 - **控制流程回归测试**（使用合成后端）：覆盖四阶段完整主线、8 种可选输入组合、同侧修复、异常交接、三人独立评审、覆盖率与自检硬门槛、止损条件、版本冻结以及交付缺口检测。
 - **隔离与恢复协议测试**（使用模拟容器命令）：验证容器启动参数、只读挂载边界、崩溃接续与 `STOP_UNCONFIRMED` 防护逻辑。
 

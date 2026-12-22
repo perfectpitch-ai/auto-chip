@@ -2,9 +2,13 @@
 __pycache__/
 *.pyc
 blocks/*/.harness/
+blocks/*/state/
+blocks/*/delivery/
 blocks/*/workspaces/
 blocks/*/runs/
 blocks/*/objects/
 blocks/*/history/
 **/auth.json
+.env
+.env.local
 *.log

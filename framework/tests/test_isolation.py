@@ -92,6 +92,55 @@ class IsolationTests(unittest.TestCase):
                 with self.assertRaises(NeedsHuman):module.execute(self.cfg,record,[],['true'],60)
                 run.assert_not_called()
 
+    def test_key_only_on_stdin_and_not_resent_on_recovery(self):
+        secret = b"synthetic-pipeline-key"
+        record = self.root/"agent.json"
+        cid = "c"*64
+        created = {"Id": cid, "State": {"Status": "created"}}
+        exited = {"Id": cid, "State": {"Status": "exited", "ExitCode": 0}}
+        starts = []
+
+        def run(args, **kwargs):
+            self.assertNotIn(secret.decode(), " ".join(args))
+            if args[1] == "create":
+                self.assertIn("--interactive", args)
+                self.assertEqual(args[args.index("--entrypoint")+1], "python3")
+                return subprocess.CompletedProcess(args, 0, cid+"\n", "")
+            if args[1] == "start":
+                self.assertEqual(args[2:], ["--attach", "--interactive", cid])
+                starts.append(kwargs["input"])
+                return subprocess.CompletedProcess(args, 0)
+            self.assertEqual(args[1], "logs")
+            return subprocess.CompletedProcess(args, 0, b"event "+secret, b"error "+secret)
+
+        a,b,c = self.patches(agent_runner)
+        with a,b,c,patch.object(agent_runner, "inspect", side_effect=[None, created, exited, exited, exited]), \
+                patch.object(subprocess, "run", side_effect=run):
+            for _ in range(2):
+                agent_runner.execute(self.cfg, record, [], ["codex"], 60, api_key=secret.decode())
+        self.assertEqual(starts, [secret+b"\n"])
+        for path in self.root.glob("agent.*"):
+            self.assertNotIn(secret, path.read_bytes())
+        self.assertIn("[REDACTED]", record.with_suffix(".stderr").read_text())
+        # 同名容器已被替换，即使作业参数相同也不得向它传递凭据。
+        with patch.object(agent_runner, "inspect", return_value=dict(created, Id="d"*64)), \
+                patch.object(agent_runner.shutil, "which", return_value="/bin/docker"), \
+                patch.object(agent_runner.os, "getuid", return_value=1000), \
+                patch.object(subprocess, "run") as call:
+            with self.assertRaises(NeedsHuman):
+                agent_runner.execute(self.cfg, record, [], ["codex"], 60, api_key="rotated-key")
+            call.assert_not_called()
+
+    def test_bootstrap_delivers_one_key_and_closes_stdin(self):
+        check = ("import os,sys; assert not sys.stdin.buffer.read(); "
+                 "print(os.environ['HARNESS_SESSION_KEY'] == 'test-' + 'key')")
+        cmd = [sys.executable, "-I", "-c", agent_runner._KEY_BOOTSTRAP, sys.executable, "-I", "-c", check]
+        result = subprocess.run(cmd, input=b"test-key\nother\n", capture_output=True, env={}, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), b"True")
+        bad = subprocess.run(cmd, input=b"", capture_output=True, env={}, timeout=10)
+        self.assertNotEqual(bad.returncode, 0)
+
     def test_tool_collection_preserves_reference_integrity(self):
         work=self.root/'tool';work.mkdir()
         for name in ('tool.stdout.log','tool.stderr.log'):(work/name).write_text('')

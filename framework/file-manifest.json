@@ -1,6 +1,6 @@
 {
   "framework_version": "0.3.0",
-  "core_script_count": 11,
+  "core_script_count": 12,
   "files": [
     {
       "path": "AGENTS.md",
@@ -23,8 +23,8 @@
     {
       "path": "config-templates/agents.yaml",
       "type": "config-template",
-      "sha256": "00b26beb229b280a3011f9d13492208d41c658b1acd2457b1ad3bc2678bee793",
-      "bytes": 629
+      "sha256": "77412ec22e64b2bdd29e96c793617f3b6ce9c67e60ea198f90bb8671bbcbfe56",
+      "bytes": 704
     },
     {
       "path": "config-templates/project.yaml",
@@ -69,16 +69,22 @@
       "bytes": 84
     },
     {
+      "path": "core/agent_auth.py",
+      "type": "script",
+      "sha256": "48b8c9dfe00608678f3f47a9553def07f6589cd65007d4957ac642ea18c53c0d",
+      "bytes": 5408
+    },
+    {
       "path": "core/agent_runner.py",
       "type": "script",
-      "sha256": "1b157500c5b5abfcfa8ecf398ba59244c5ebfe0edb366e5cc02b5c7e8e300790",
-      "bytes": 14770
+      "sha256": "a56878172d011d5b021f08d725eefdca24009c32122a244167797cb9d50e3767",
+      "bytes": 18101
     },
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "982a857be2b67ca32ad709e3f66ed2dba93fe2938ec63edd09d192580c96bcd1",
-      "bytes": 31893
+      "sha256": "1b97a38e09d314481ddbad5b7e6c5dcf7c470bd935212b89bb7b934beba43fbc",
+      "bytes": 32147
     },
     {
       "path": "core/controller.py",
@@ -167,8 +173,8 @@
     {
       "path": "schemas/config.schema.json",
       "type": "schema",
-      "sha256": "594797447b6ab4ba62b86f3056031495af1c9d7697ba4857495deadd8843a89a",
-      "bytes": 15344
+      "sha256": "b65f4849841d24a353835cbe0895085e22ffcd386ebc309363a9993b5fb235c6",
+      "bytes": 15778
     },
     {
       "path": "schemas/decision.schema.json",
@@ -381,6 +387,12 @@
       "bytes": 538
     },
     {
+      "path": "tests/test_agent_auth.py",
+      "type": "test",
+      "sha256": "240e3b122da681a5fa281992025f7a1d2313d02d41c3863b212b803e5c9488e1",
+      "bytes": 10336
+    },
+    {
       "path": "tests/test_harness.py",
       "type": "test",
       "sha256": "0982735cd8c3b28cbc11264481e5ad0e67f18975cfba791e675513b1442776ec",
@@ -389,8 +401,8 @@
     {
       "path": "tests/test_isolation.py",
       "type": "test",
-      "sha256": "b248ef110c0628ae3c8bc38f754308581bae281c4d04816e9aca4f6dfc671b59",
-      "bytes": 5885
+      "sha256": "bb55456ee9bcd71e4b8086a4b5a1d87744765f9612e347e5a30798dcc4930249",
+      "bytes": 8752
     },
     {
       "path": "tests/test_optional_inputs.py",
@@ -414,13 +426,13 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "20d888c63df15840bc78cd6fd7542f74cfd68be29e8d359fe24ac1844f5fb7e1",
-        "bytes": 60417
+        "sha256": "c160d25b9bd32d70437d759424f13cec6ff8bf280db4666e61ff0faa4567ce04",
+        "bytes": 65455
       },
       {
         "path": "IMPLEMENTATION.md",
-        "sha256": "7492c8b12c3506c242e0577b54554065cf46613650c066395bc4dfcc6dde64a8",
-        "bytes": 41653
+        "sha256": "0c6725142788fe3cbdc2198409f06dda310098bf9c61a2dd28840e7d79cfcf85",
+        "bytes": 43707
       },
       {
         "path": "docs/assets/directory-map.png",
