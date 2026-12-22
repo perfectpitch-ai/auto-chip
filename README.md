@@ -262,6 +262,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
 | `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
+| `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init`、导出环境变量或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 

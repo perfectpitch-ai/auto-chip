@@ -197,7 +197,8 @@ def _worker(path):
     if request["kind"] == "agent" and not request["probe"]:
         from core import model_proxy
         key = sys.stdin.buffer.readline(8194).strip().decode("ascii")
-        record["model_audit"] = model_proxy.new_audit(request["config"]["model"])
+        record["model_audit"] = model_proxy.new_audit(
+            request["config"]["model"], prefix=request["config"].get("response_model_prefix", ""))
     try:
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="hfast-") as t, contextlib.ExitStack() as stack:
             rc = _run(request, key, Path(t), stack, audit=record.get("model_audit"))

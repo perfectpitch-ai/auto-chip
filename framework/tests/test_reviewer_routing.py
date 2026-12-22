@@ -83,6 +83,32 @@ class RoutingTests(unittest.TestCase):
             else:
                 self.assertEqual(effective["model"], "author")
         self.assertEqual(count, 9)
+
+    def test_pinned_gateway_namespace(self):
+        for prefix in ("", ".*", "invalid prefix.", "bad..", None, KEY+"."):
+            write_json(self.cli, dict(self.private, response_model_prefix=prefix))
+            with self.assertRaises(HarnessError):
+                configs(self.block)
+        write_json(self.cli, dict(self.private, response_model_prefix="global."))
+        with self.assertRaises(ValueError):
+            agent_auth.credential(self.config, block=self.block)
+        self.config.update(configs(self.block)["agents"], runtime="singularity", timeout_seconds=30)
+        self.prove()
+        def mapped(*args, **kwargs):
+            result = self.fake_agent(*args, **kwargs)
+            result["model_audit"]["actual_model"] = "global." + args[0]["model"]
+            return result
+        for i, name in enumerate(NAMES, 1):
+            audit = self.dispatch("2.4.r"+str(i), backend=mapped)
+            self.assertEqual(audit["actual_model"], "global."+name)
+            self.assertEqual(audit["status"], "confirmed")
+        with self.assertRaises(NeedsHuman):
+            self.dispatch("2.5.r1")
+        for model in ("global.model", "model", "other.model", "global.another"):
+            row = model_proxy.new_audit("model", prefix="global.")
+            event = dict(type="response.completed", response=dict(model=model, status="completed"))
+            model_proxy._completion(row, json.dumps(event), [], KEY, stream=True)
+            self.assertEqual(row["error"] is None, model=="global.model")
         for task in (dict(id="2.4.r4", kind="review", review_group="2.4"),
                      dict(id="2.4.r1", kind="agent"), dict(id="3.5.r1", kind="review", review_group="2.4")):
             with self.assertRaises(NeedsHuman):

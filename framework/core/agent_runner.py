@@ -133,7 +133,8 @@ def _audit_job(state, task, config, record):
         audit["error"] = audit.get("error") or "agent_exit_" + str(record["exit_code"])
         raise NeedsHuman("Agent 执行失败，请核对私有作业日志及模型调用记录")
     confirmed = (audit.get("source") == "gateway_https_responses" and not audit.get("error")
-                 and reported.get("requested_model") == config["model"] == audit.get("actual_model")
+                 and reported.get("requested_model") == config["model"]
+                 and audit.get("actual_model") == agent_auth.expected_model(config)
                  and type(audit.get("requests")) is int and audit["requests"] > 0
                  and type(audit.get("completed")) is int and audit["requests"] == audit["completed"])
     if audit["strict"]:
@@ -145,7 +146,7 @@ def _audit_job(state, task, config, record):
                     and other.get("review_group") == task["review_group"] and other.get("status") == "DONE"):
                 peer = other.get("record", {}).get("model_audit", {})
                 if (not peer.get("strict") or peer.get("status") != "confirmed"
-                        or peer.get("actual_model") != task_config(config, other)["model"]
+                        or peer.get("actual_model") != agent_auth.expected_model(task_config(config, other))
                         or peer["actual_model"].casefold() == audit["actual_model"].casefold()):
                     audit["error"] = "review_model_conflict"
                     raise NeedsHuman("同组评审模型重复或缺少身份实证")
@@ -157,6 +158,7 @@ def run(block, framework, state, task):
     config = task_config(baseline, task)
     reviewer = task.get("kind") == "review"
     task["model_audit"] = dict(requested_model=config.get("model"), actual_model=None,
+                               expected_model=agent_auth.expected_model(config) if config.get("model") else None,
                                strict=reviewer and "reviewer_models" in config, status="unavailable")
     isolated = _isolated(state)
     if isolated:

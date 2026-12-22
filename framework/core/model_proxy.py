@@ -19,9 +19,9 @@ _MAX_INPUT = 8 * 1024 * 1024
 _MAX_OUTPUT = 32 * 1024 * 1024
 
 
-def new_audit(model):
+def new_audit(model, *, prefix=""):
     """宿主独占。只保留规范 ID、次数和计量值，不记录响应正文、请求头或错误消息。"""
-    return dict(source="gateway_https_responses", requested_model=model, actual_model=None,
+    return dict(source="gateway_https_responses", requested_model=model, expected_model=prefix+model, actual_model=None,
                 model_version=None, requests=0, completed=0, error=None,
                 input_tokens=None, output_tokens=None, cost=None)
 
@@ -41,7 +41,7 @@ def _completion(audit, payload, header_model, key, *, stream):
             audit["error"] = "upstream_failure"
             return
         metadata = data.get("response")
-        if isinstance(metadata, dict) and metadata.get("model", audit["requested_model"]) != audit["requested_model"]:
+        if isinstance(metadata, dict) and metadata.get("model", audit["expected_model"]) != audit["expected_model"]:
             audit["error"] = "unexpected_model"
         if data.get("type") != "response.completed":
             return
@@ -60,7 +60,7 @@ def _completion(audit, payload, header_model, key, *, stream):
         audit["error"] = "conflicting_model_header"
     if audit["completed"] and (model, version) != (audit["actual_model"], audit["model_version"]):
         audit["error"] = "model_changed"
-    if model != audit["requested_model"]:
+    if model != audit["expected_model"]:
         audit["error"] = "unexpected_model"
     audit.update(actual_model=model, model_version=version, completed=audit["completed"] + 1)
     usage = data.get("usage")

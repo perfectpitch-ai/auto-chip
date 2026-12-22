@@ -418,6 +418,7 @@ def _vcs_instructions(state, task):
 
 本轮使用内置适配器。方案须把本侧实现需要的模块名、端口、位宽、时钟、复位与观测约定写全。首次实现的业务依据只来自本侧方案。修复和评审仍限于任务授权范围。
 设计侧将完整 RTL 与观测适配合并为 engineering/design/dut.sv。DUT 顶层模块名沿用原始输入，未指定时统一用 dut。接口和行为不得猜测。
+每个源文件都显式声明时间尺度，避免部分模块未指定时 VCS 报 ITSFM。没有其他指定时统一采用 `timescale 1ns/1ps。单个文件的注释也不得包含被禁用的预处理指令或系统调用。
 使用可直接编译的独立 SystemVerilog 源码，不依赖 include、宏定义、DPI、$system、$fopen、脚本、外部库或额外编译选项。若原始要求无法用这套工具满足，按角色规则报告冲突，保留原标准。
 """
     if role in ("design_plan", "design_impl") or task.get("review_group") == "2.4":

@@ -15,6 +15,12 @@ def model_id(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,191}", value) is not None
 
 
+def expected_model(config):
+    """Require a fixed, explicitly pinned response namespace, never infer it from the reply."""
+    model = config.get("model")
+    return config.get("response_model_prefix", "") + model if model else None
+
+
 def _reviewer_models(value):
     if (not isinstance(value, list) or len(value) != 3 or not all(map(model_id, value))
             or len({name.casefold() for name in value}) != 3):
@@ -54,8 +60,8 @@ def _read_cli(block):
     except OSError:
         raise ValueError("无法安全读取 config/cli.json，请检查文件权限及链接") from None
 
-    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model", "reviewer_models"}:
-        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model、reviewer_models")
+    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model", "reviewer_models", "response_model_prefix"}:
+        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model、reviewer_models、response_model_prefix")
     if data.get("cli") != "codex":
         raise ValueError("config/cli.json 的 cli 目前仅支持 codex")
     if data == {"cli": "codex", "api_base_url": None, "api_key": None, "model": None}:
@@ -73,6 +79,13 @@ def _read_cli(block):
     settings = {"cli": data["cli"], "api_base_url": url, "model": model}
     if "reviewer_models" in data:
         settings["reviewer_models"] = _reviewer_models(data["reviewer_models"])
+    if "response_model_prefix" in data:
+        prefix = data["response_model_prefix"]
+        if (not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}[./:]", prefix)
+                or any(key in prefix + m or not model_id(prefix + m)
+                       for m in [model, *settings.get("reviewer_models", [])])):
+            raise ValueError("response_model_prefix 须为受信任网关的固定命名空间，末尾用点、斜线或冒号")
+        settings["response_model_prefix"] = prefix
     if key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", [])):
         raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
     return settings, key
@@ -188,7 +201,7 @@ def credential(config, *, block=None):
             raise ValueError("读取 config/cli.json 需要 Block 路径")
         settings, key = _read_cli(block)
         if not settings or any(config.get(k) != settings.get(k)
-                               for k in ("cli", "api_base_url", "model", "reviewer_models")):
+                               for k in ("cli", "api_base_url", "model", "reviewer_models", "response_model_prefix")):
             raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.json")
         return key
     if not config.get("allow_secret_mount"):
