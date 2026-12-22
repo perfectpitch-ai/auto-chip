@@ -253,7 +253,7 @@ ls -l framework/adapters/vcs_adapter.py
 | `cli` | 必填，当前只支持 `codex`。其他值会在启动前报错 |
 | `api_base_url` | 必填，使用支持 Bearer 认证和流式 Responses API 的 HTTPS 网关。可保留路径前缀，缺少 `/v1` 时自动补齐。不要加 `/responses`、查询参数或凭据 |
 | `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
-| `model` | 可选。需要固定模型时增加 `"model": "gpt-5.4"`，按网关实际支持的 ID 填写。省略或填 `null` 时使用容器内 Codex CLI 的默认模型 |
+| `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init`、导出环境变量或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 

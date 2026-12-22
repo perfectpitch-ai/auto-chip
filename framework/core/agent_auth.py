@@ -7,6 +7,7 @@ import stat
 from urllib.parse import urlsplit
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_CODEX_MODEL = "gpt-6.3-astra"
 
 
 def _check_key(key):
@@ -51,8 +52,10 @@ def _read_cli(block):
         raise ValueError("config/cli.json 应归当前用户所有，请设置权限为 0600")
     url = base_url(data.get("api_base_url"))
     model = data.get("model")
-    if model is not None and (not isinstance(model, str) or not model or model.startswith("-")
-                              or not model.isprintable() or any(c.isspace() for c in model)):
+    if model is None:
+        model = DEFAULT_CODEX_MODEL
+    if (not isinstance(model, str) or not model or model.startswith("-")
+            or not model.isprintable() or any(c.isspace() for c in model)):
         raise ValueError("config/cli.json 中的 model 须为有效的模型 ID，或使用 null")
     key = _check_key(data.get("api_key"))
     if key in url or (model and key in model):

@@ -35,25 +35,31 @@ class ConfigCredentialsTests(unittest.TestCase):
     def test_blank_template_and_override_of_legacy_configuration(self):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(read_json(self.path), dict(cli="codex", api_base_url=None, api_key=None, model=None))
+        blank = configs(self.block)["agents"]
+        self.assertNotEqual(blank["auth_mode"], "config")
+        with self.assertRaises(ValueError):
+            agent_auth.credential(blank, block=self.block)
         legacy = self.block / "config/agents.yaml"
         write_json(legacy, dict(read_json(legacy), auth_mode="api_key", api_key_env="HARNESS_API_KEY",
                                 api_base_url="https://old.invalid", model="old-model", allow_secret_mount=True))
-        self.assertEqual(configs(self.block)["agents"]["auth_mode"], "api_key")
+        fallback = configs(self.block)["agents"]
+        self.assertEqual((fallback["auth_mode"], fallback["model"]), ("api_key", "old-model"))
         write_json(self.path, self.cli)
         agent = configs(self.block)["agents"]
         self.assertEqual((agent["cli"], agent["auth_mode"], agent["api_base_url"], agent["model"]),
                          ("codex", "config", GATEWAY + "/v1", "test-model"))
         self.assertEqual(agent_auth.credential(agent, block=self.block), KEY)
 
-    def test_optional_model_defaults_to_cli(self):
+    def test_omitted_or_null_model_explicitly_selects_astra(self):
         minimal = dict(cli="codex", api_base_url=GATEWAY, api_key=KEY)
         for cli in (minimal, dict(minimal, model=None)):
             with self.subTest(model_field_present="model" in cli):
                 write_json(self.path, cli)
                 agent = configs(self.block)["agents"]
-                self.assertIsNone(agent.get("model"))
+                self.assertEqual(agent["model"], "gpt-6.3-astra")
                 self.assertEqual(agent_auth.credential(agent, block=self.block), KEY)
-                self.assertNotIn("--model", agent_runner.cli_command(agent))
+                args = agent_runner.cli_command(agent)
+                self.assertEqual(args[args.index("--model") + 1], "gpt-6.3-astra")
 
     def test_cli_selection_keeps_the_codex_contract(self):
         write_json(self.path, self.cli)

@@ -278,7 +278,7 @@ harness.py (main)
 用户在 [`config/cli.json`](README.md#agent-auth) 中选择 CLI、网关和可选的模型。初始化生成私有文件，模板与旧项目兼容。框架内置 Codex 启动逻辑，运行时不依赖外部启动器。
 
 - `configs()` 先校验部署配置，再合并 CLI 的公开字段。`agent_auth` 检查文件类型、所有者和权限，只允许明确的 JSON 字段。密钥正文和密钥摘要均不进基线。派发前从同一份文件重新获取凭据并核对 CLI、规范化地址与模型。轮换密钥不改变配置哈希，其他三项的有效值变化会触发基线检查。
-- `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`，按需传入 `--model`。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
+- `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`。启用 `cli.json` 时，省略 `model` 或设为 `null` 将使用 `gpt-6.3-astra`。生效的模型 ID 写入基线并通过 `--model` 传给 Codex。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
 
 - 未启用私有 JSON 时，`auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
 - 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。

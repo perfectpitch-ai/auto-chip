@@ -77,8 +77,8 @@
     {
       "path": "core/agent_auth.py",
       "type": "script",
-      "sha256": "528eae0c7946a9e88893b130320618ba3d1f9f7ecb0b248f821d63af1063fbb9",
-      "bytes": 9197
+      "sha256": "7221770fb6754c2b0721b519c6ceb3ae2ce855d693bda5f221d569b023dc2b17",
+      "bytes": 9253
     },
     {
       "path": "core/agent_runner.py",
@@ -401,8 +401,8 @@
     {
       "path": "tests/test_config_credentials.py",
       "type": "test",
-      "sha256": "586239ef0014bba8818600b520e491d1d6e41c1947b4d360e440e4f8ee9b621d",
-      "bytes": 8443
+      "sha256": "33486a80c698c99433b6bbc45dffe4bf9e1e408977434be3bcc6c418ebd0aedf",
+      "bytes": 8803
     },
     {
       "path": "tests/test_harness.py",
@@ -438,13 +438,13 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "ebd240ff36b97cb017a83fd213e82e7245485fdd9109112ade5ed8c966550856",
-        "bytes": 64582
+        "sha256": "ec70ff43ebfa422942924b0138d873fc4e53548b3af2e58c774fa0188f6642dc",
+        "bytes": 64568
       },
       {
         "path": "IMPLEMENTATION.md",
-        "sha256": "8bba393447a6b23ee893c892140bf04e137690ea8832c83cacf28f7958a5153b",
-        "bytes": 44426
+        "sha256": "4ccf47298f9c669062f5d3cf0859ce519d658a98b249e48212aa6ef8a8c40566",
+        "bytes": 44551
       },
       {
         "path": "docs/assets/directory-map.png",
