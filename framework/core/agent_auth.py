@@ -1,4 +1,5 @@
-"""宿主机认证适配。配置和凭据分别处理，密钥只在派发时取用。"""
+"""宿主机认证适配。只把非敏感的 CLI 设置带入运行基线。"""
+import json
 import os
 from pathlib import Path
 import re
@@ -6,6 +7,69 @@ import stat
 from urllib.parse import urlsplit
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+
+def _check_key(key):
+    if (not isinstance(key, str) or len(key) > 8192
+            or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", key)):
+        raise ValueError("请检查 API Key，要求非空的 Bearer Token")
+    return key
+
+
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("重复字段")
+    return result
+
+
+def _read_cli(block):
+    """从同一个文件描述符核对权限并取出成对的网关、凭据。缺省模板不启用。"""
+    path = Path(block) / "config/cli.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+                raise ValueError("config/cli.json 须是独立的普通文件，大小不超过 64 KiB")
+            try:
+                data = json.loads(stream.read().decode("utf-8-sig"), object_pairs_hook=_unique_fields)
+            except (ValueError, RecursionError):
+                raise ValueError("config/cli.json 不是有效的 UTF-8 JSON，或字段重复") from None
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        raise ValueError("无法安全读取 config/cli.json，请检查文件权限及链接") from None
+
+    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model"}:
+        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model")
+    if data.get("cli") != "codex":
+        raise ValueError("config/cli.json 的 cli 目前仅支持 codex")
+    if data == {"cli": "codex", "api_base_url": None, "api_key": None, "model": None}:
+        return None, None
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("config/cli.json 应归当前用户所有，请设置权限为 0600")
+    url = base_url(data.get("api_base_url"))
+    model = data.get("model")
+    if model is not None and (not isinstance(model, str) or not model or model.startswith("-")
+                              or not model.isprintable() or any(c.isspace() for c in model)):
+        raise ValueError("config/cli.json 中的 model 须为有效的模型 ID，或使用 null")
+    key = _check_key(data.get("api_key"))
+    if key in url or (model and key in model):
+        raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
+    return {"cli": data["cli"], "api_base_url": url, "model": model}, key
+
+
+def apply_cli_config(block, agents):
+    """用户配置只选择内置启动器，不允许指定可执行路径或附加参数。"""
+    if agents.get("auth_mode") == "config" or "cli" in agents:
+        raise ValueError("请在 config/cli.json 中配置 CLI，agents.yaml 保留部署参数")
+    settings, _ = _read_cli(block)
+    if settings is not None:
+        # 用户在私有文件里显式提供给本 Block 的密钥，不授权挂载其他认证文件。
+        agents.update(settings, auth_mode="config", auth_file=None, api_key_env=None,
+                      codex_binary="codex", allow_secret_mount=False)
+    validate_config(agents)
 
 
 def base_url(value):
@@ -29,6 +93,12 @@ def validate_config(config):
     """仅校验可持久化配置。未配置认证的初始模板仍可被读取。"""
     mode = config.get("auth_mode", "auth_file")
     url, name = config.get("api_base_url"), config.get("api_key_env")
+    if mode == "config":
+        if (config.get("cli") != "codex" or config.get("auth_file") is not None
+                or name is not None or config.get("codex_binary") != "codex"):
+            raise ValueError("config/cli.json 的启动配置不一致")
+        base_url(url)
+        return
     if mode == "auth_file":
         if url is not None or name is not None:
             raise ValueError("auth_file 模式不能同时指定 api_base_url 或 api_key_env")
@@ -88,9 +158,16 @@ def _launcher_key(expected):
     return keys[0]
 
 
-def credential(config):
+def credential(config, *, block=None):
     """仅向 Agent 作业提供一次性输入。绝不修改传入的基线配置。"""
     validate_config(config)
+    if config.get("auth_mode") == "config":
+        if block is None:
+            raise ValueError("读取 config/cli.json 需要 Block 路径")
+        settings, key = _read_cli(block)
+        if not settings or any(config.get(k) != v for k, v in settings.items()):
+            raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.json")
+        return key
     if not config.get("allow_secret_mount"):
         raise ValueError("尚未授权 Agent 使用凭据，请核对 allow_secret_mount")
     mode = config.get("auth_mode", "auth_file")
@@ -106,6 +183,4 @@ def credential(config):
         key = os.getenv(name)
         if not key:
             raise ValueError("未设置 Agent 密钥环境变量 " + name)
-    if len(key) > 8192 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", key):
-        raise ValueError("Agent 凭据不是有效的 Bearer Token")
-    return key
+    return _check_key(key)

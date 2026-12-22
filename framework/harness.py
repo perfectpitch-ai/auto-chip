@@ -22,7 +22,7 @@ FRAMEWORK=Path(__file__).resolve().parent
 def doctor(block):
     cfg=configs(block)
     problems=[]
-    problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True)]
+    problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block)]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
     for key in ('max_agent_calls','max_storage_bytes'):
         if not isinstance(cfg['project'].get(key),int) or cfg['project'][key]<=0:

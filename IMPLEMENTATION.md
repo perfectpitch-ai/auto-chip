@@ -13,7 +13,7 @@
 
 | 术语 | 大白话含义 |
 | --- | --- |
-| **基线（baseline）** | 本轮运行锁定下来的“原始输入文档 + 5 份配置文件 + 框架代码”快照及其哈希指纹。 |
+| **基线（baseline）** | 本轮运行锁定下来的“原始输入文档 + 5 份部署配置和 CLI 非敏感字段 + 框架代码”快照及其哈希指纹。 |
 | **轮次号（`epoch`）** | 基线大版本编号。接受输入/配置/框架变更后 `epoch` 递增，用于区分新旧基线下的角色会话与产物。 |
 | **尝试编号（`attempt`）** | 同一个任务步骤的第几次执行（如 `a1`、`a2`）。每次修复或重试都会递增 `attempt`。 |
 | **内容寻址存储** | 按文件内容计算 SHA-256 哈希，把文件只读存入 `history/objects/`，天然去重且不可篡改。 |
@@ -151,7 +151,7 @@ harness.py (main)
 | [stages/stage3_verify.py](framework/stages/stage3_verify.py) | `execute`, `on_error`, `result_review`, `schedule_repair` | 编排实现与同侧修复、EDA 执行与异常交接、结果评审与修复计数 |
 | [stages/stage4_delivery.py](framework/stages/stage4_delivery.py) | `finish` | 核对冻结快照与当前视图一致性，生成报告与交付包并置 `COMPLETE` |
 | [core/agent_auth.py](framework/core/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
-| [core/agent_runner.py](framework/core/agent_runner.py) | `run`, `execute_task`, `execute` | 显式角色会话、授权挂载、容器隔离与提交收集（无旁路直接写评审结论） |
+| [core/agent_runner.py](framework/core/agent_runner.py) | `run`, `cli_command`, `execute_task`, `execute` | CLI 选择、显式角色会话、授权挂载、容器隔离与提交收集（无旁路直接写评审结论） |
 | [core/eda_runner.py](framework/core/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
 | [tools/tool_driver.py](framework/tools/tool_driver.py) | `main` | EDA 容器内唯一入口：安全 `argv` 调度适配器并落盘日志与规范结果 |
 | [core/review.py](framework/core/review.py) | `tally`, `sanitize`, `identify_issue`, `evaluate_progress` | 三人计票、受控反馈白名单过滤、跨轮次根因归并与进展评估 |
@@ -275,9 +275,12 @@ harness.py (main)
 
 #### Agent 认证与恢复
 
-配置示例见 [README 的 Agent 认证](README.md#agent-auth)。`configs()` 在写快照前校验认证字段，快照只保留模式、端点和凭据引用。宿主机在 `doctor` 和派发时按需取用密钥。只轮换密钥不会改变配置哈希。
+用户在 [`config/cli.json`](README.md#agent-auth) 中选择 CLI、网关和可选的模型。初始化生成私有文件，模板与旧项目兼容。框架内置 Codex 启动逻辑，运行时不依赖外部启动器。
 
-- `auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
+- `configs()` 先校验部署配置，再合并 CLI 的公开字段。`agent_auth` 检查文件类型、所有者和权限，只允许明确的 JSON 字段。密钥正文和密钥摘要均不进基线。派发前从同一份文件重新获取凭据并核对 CLI、规范化地址与模型。轮换密钥不改变配置哈希，其他三项的有效值变化会触发基线检查。
+- `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`，按需传入 `--model`。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
+
+- 未启用私有 JSON 时，`auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
 - 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。
 - Codex 启动的 Shell 默认排除该变量。导出作业日志时会替换本次读取到的密钥原文。这些措施只能减少意外暴露。Codex 进程能读取密钥，容器内同权限进程、原始容器日志、历史输出和模型网关都属于需要保护的范围。请使用可信镜像和独立的限额凭据，限制出站访问。不要把调试日志直接公开。
 

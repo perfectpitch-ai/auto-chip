@@ -2,6 +2,10 @@
 __pycache__/
 *.pyc
 blocks/*/.harness/
+# Block 的用户配置可包含 API Key，只跟踪 .example 样例。
+**/config/cli.json
+**/config/cli.json.*
+!**/config/cli.json.example
 blocks/*/state/
 blocks/*/delivery/
 blocks/*/workspaces/

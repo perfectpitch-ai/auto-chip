@@ -58,6 +58,9 @@ class Controller:
             if source.stem == 'project':
                 value['block_id'] = block_id
             a.write_json(self.block/'config'/source.name, value)
+        cli_path = self.block / 'config/cli.json'
+        if not cli_path.exists() and not cli_path.is_symlink():
+            a.write_json(cli_path, a.read_json(self.framework/'config-templates/cli.json.example'))
         # 初始只创建必需 SPEC；可选输入由用户提供并显式启用。
         for name in (a.INPUTS['spec'],):
             a.atomic_write(self.block/'inputs'/name, '# '+Path(name).stem+'\n\n待填写：请放入人类确认的原始输入。\n')

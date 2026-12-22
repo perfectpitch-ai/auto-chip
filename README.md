@@ -33,7 +33,7 @@ python3 framework/harness.py --version
 python3 -B -m unittest discover -s framework/tests -v
 ```
 
-首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。已有 API Key 或配置过 `aicli init` 的用户可直接查看 [Agent 认证](#agent-auth)。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
+首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。配置模型只需填写 [`config/cli.json`](#agent-auth)，目前支持 Codex CLI。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
 
 公开提交前请检查暂存文件，避免将内部 SPEC、认证文件、运行状态或交付数据上传到仓库。
 
@@ -92,7 +92,7 @@ python3 -B -m unittest discover -s framework/tests -v
 
 本章用虚拟模块 **`dma_demo`** 演示完整部署与运行路径：
 
-> 放好框架 → `init` 初始化 → 放入 SPEC → 准备外部镜像与适配器 → 填好 5 份配置 → `doctor` 静态体检 → `isolation-probe` 容器探测 → 单步试跑 → 连续跑完 → 查看交付。
+> 放好框架 → `init` 初始化 → 放入 SPEC → 准备外部镜像与适配器 → 填写 CLI 和部署配置 → `doctor` 静态体检 → `isolation-probe` 容器探测 → 单步试跑 → 连续跑完 → 查看交付。
 
 > **还没准备好真实 Agent 或 EDA 环境？** 可以直接跳到 [2.11 无环境体验：跑一次本地模拟演示](#211-无环境体验跑一次本地模拟演示)，只需 Python 3.9+ 就能在本地观察一遍“失败 → 自动修复 → 回归 → 交付”的完整控制流程。
 
@@ -133,7 +133,8 @@ python3 framework/harness.py init --block blocks/dma_demo --name dma_demo
 
 ```text
 blocks/dma_demo/
-├── config/                  # 5 份配置模板（下一步填写）
+├── config/                  # 本地 CLI 配置和 5 份部署配置
+│   ├── cli.json             # API 网关、密钥、CLI 和可选模型，禁止提交
 │   ├── project.yaml
 │   ├── agents.yaml
 │   ├── tools.yaml
@@ -209,7 +210,7 @@ PY
 | **EDA 容器镜像** | `tools.yaml` 的 `image` | 内含 Python 3、VCS 等实际仿真工具与运行库；同样须写 `镜像名@sha256:摘要` 且已在本机存在 |
 | **Agent 受控网络** | `agents.yaml` 的 `network` | 事先建好并限制出口只通模型服务；配置文件里的 `network_reviewed: true` 只是人工确认标记，不会自动建网或配防火墙 |
 | **EDA 受控网络** | `tools.yaml` 的 `network` | 能访问所需许可证服务；如果工具完全离线，直接填 `none` |
-| **Agent 认证** | `agents.yaml` 的 `auth_mode` | 选择 [专用认证文件、API Key 或 aicli](#agent-auth)，凭据由运行调度器的宿主机提供 |
+| **Agent 认证** | [`config/cli.json`](#agent-auth) | 宿主机保存私有网关凭据，框架负责启动所选 CLI |
 | **EDA 工具适配器** | `framework/adapters/vcs_adapter.py` | **需由部署方提供（工程不自带）**，负责把框架命令翻译成 VCS 等具体工具调用并输出标准结果 |
 
 如果团队已准备好适配器（假设在 `/home/chip/tool-adapters/vcs_adapter.py`），把它放到共享适配器目录：
@@ -221,86 +222,63 @@ ls -l framework/adapters/vcs_adapter.py
 
 宿主机上的 `framework/adapters/` 会以只读方式挂载到 EDA 容器里的 `/adapters/`，因此下面配置里的命令统一写 `/adapters/vcs_adapter.py`。需要自己构建镜像或编写适配器时，分别参考 `framework/containers/` 下的 Dockerfile 和 [工程实现说明书 · 第 6 章](IMPLEMENTATION.md#6-eda-执行与工具适配合同)。
 
-### 2.5 第 5 步：填写本 Block 的五份配置
+### 2.5 第 5 步：配置本 Block 的 CLI 和运行环境
 
 需要修改的文件都在 `/home/chip/harness-project/blocks/dma_demo/config/`（每个字段的完整解释见 [第 4 章](#4-配置文件参考手册)）：
 
 | 配置文件 | 这一步改什么 |
 | --- | --- |
 | `project.yaml` | 填好 `max_agent_calls`（最大 Agent 调用次数）和 `max_storage_bytes`（总存储上限）；`block_id`、版本号和默认 `inputs` 保持不变 |
-| `agents.yaml` | 填入容器运行时、镜像摘要、受控网络、模型名、认证方式、超时时间和资源配额 |
+| `cli.json` | 用户填写 CLI、API 网关和 API Key。可选填模型 ID |
+| `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
 | `workflow.yaml` | 首次运行保持默认的 3 人评审与止损规则即可 |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
 
 <a id="agent-auth"></a>
-#### Agent 认证
+#### 配置 CLI 和网关
 
-每个 Block 在 `config/agents.yaml` 里选择一种方式。下面的 JSON 只展示需要合并的字段，请保留镜像摘要、受控网络、模型、角色、超时和资源设置。配置文件会进入版本快照，**不要写入密钥正文**。
-
-**使用已有的 aicli 网关。** 如果在运行 Harness 的同一台机器、同一账号下用 `cli-launchers` 的 `aicli init` 初始化过，填入初始化时选定的 HTTPS 网关和该网关支持的模型 ID 即可。
+新建 Block 时，`init` 会生成权限为 `0600` 的 `blocks/<模块名>/config/cli.json`。模型接入只需编辑这个文件。下面是最小配置，请把示例地址和密钥换成自己的。
 
 ```json
 {
-  "auth_mode": "aicli",
-  "auth_file": null,
-  "api_key_env": null,
+  "cli": "codex",
   "api_base_url": "https://gateway.example.com/v1",
-  "model": "替换为网关模型 ID",
-  "allow_secret_mount": true
+  "api_key": "YOUR_API_KEY"
 }
 ```
 
-- Harness 只解析 `aicli init` 在宿主机 `~/.cshrc` 中写入的标记区块。文件应由当前用户持有，权限为 `0600`。没有该区块时，才使用当前环境中的 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY` 二选一。地址和密钥必须来自同一处。区块损坏、权限过宽、凭据冲突或完整网关路径不匹配都会停止派发。
-- 这是对启动器配置格式的兼容。容器里仍运行 `codex exec`，无需安装 `aicli`。Harness 不执行 shell 启动脚本，不读取 Claude 设置，不继承启动器的模型或推理强度默认值。若在服务器运行，应在服务器账号下单独配置。
-- 两种密钥模式都要求网关支持 Bearer 认证和流式 Responses API。地址可包含路径前缀，末尾缺少 `/v1` 时会自动补齐。请勿填入 `/responses`、用户名、密码、查询参数或片段。只有 Anthropic Messages 或 Chat Completions 接口的网关无法使用。
+| 字段 | 用法 |
+| --- | --- |
+| `cli` | 必填，当前只支持 `codex`。其他值会在启动前报错 |
+| `api_base_url` | 必填，使用支持 Bearer 认证和流式 Responses API 的 HTTPS 网关。可保留路径前缀，缺少 `/v1` 时自动补齐。不要加 `/responses`、查询参数或凭据 |
+| `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
+| `model` | 可选。需要固定模型时增加 `"model": "gpt-5.4"`，按网关实际支持的 ID 填写。省略或填 `null` 时使用容器内 Codex CLI 的默认模型 |
 
-**直接使用 API Key。** 访问 OpenAI 默认端点时用下面的配置。自定义网关将 `api_base_url` 改为已核准的 HTTPS 地址，并将 `api_key_env` 改为 `HARNESS_API_KEY`。不同网关可分别使用 `HARNESS_TEAM1_API_KEY` 等专用变量。
+框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init`、导出环境变量或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 
-```json
-{
-  "auth_mode": "api_key",
-  "auth_file": null,
-  "api_key_env": "OPENAI_API_KEY",
-  "api_base_url": null,
-  "allow_secret_mount": true
-}
+**从旧项目升级**时可用下面的命令创建缺失的配置文件，再填写上述字段。已有文件会保留。
+
+```sh
+file=blocks/dma_demo/config/cli.json
+test -e "$file" || install -m 600 framework/config-templates/cli.json.example "$file"
 ```
 
-推荐由密钥管理服务为 Harness 进程设置环境变量。也可在 Bash 里临时输入，避免把密钥写入命令历史。自定义网关请将下方变量名一并换成实际配置的名称。
+**凭据保护。** `cli.json` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留 [空白样例](framework/config-templates/cli.json.example)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
 
-```bash
-read -r -s -p 'API Key: ' OPENAI_API_KEY
-printf '\n'
-export OPENAI_API_KEY
-python3 framework/harness.py doctor --block blocks/dma_demo
-# 在同一个终端运行 run 或 resume，用完后执行 unset OPENAI_API_KEY
-```
+**优先级。** 填好的 `cli.json` 独立提供网关、密钥和模型选择。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
 
-**沿用专用认证文件。** 老配置缺省采用 `auth_mode="auth_file"`。设置 `auth_file` 路径，保持 `api_key_env` 与 `api_base_url` 为 `null`，并确认 `allow_secret_mount=true`。
+`doctor` 只进行静态检查，不请求网关。密钥有效期、网关可达性和模型权限还需通过真实任务验证。
 
-`doctor` 会检查密钥模式的本机凭据及配置，不会向网关发起请求。它无法验证密钥有效期、模型权限或网关可达性。三种方式都要求使用可信镜像、已审查的配置和限制出口的网络。凭据仅供 Agent 作业使用，框架不会向 EDA 容器和隔离探针注入密钥。
+#### 批量配置部署环境
 
-#### 批量配置示例
-
-可以手工编辑五份配置，也可设置下列环境变量后用脚本批量写入。`HARNESS_AUTH_MODE` 和 `HARNESS_API_BASE_URL` 仅用于下面的配置脚本。调度器运行时读取 `agents.yaml`。
+下列示例只修改 5 份部署配置，保留用户的 `cli.json`。在部署环境中设置镜像和网络参数。
 
 ```sh
 export HARNESS_AGENT_IMAGE='替换为Agent镜像名@sha256:真实摘要'
 export HARNESS_EDA_IMAGE='替换为EDA镜像名@sha256:真实摘要'
 export HARNESS_AGENT_NETWORK='替换为已配置出口限制的模型网络'
 export HARNESS_EDA_NETWORK='替换为许可证网络；完全离线时填none'
-export HARNESS_MODEL='替换为实际可用模型名称'
-
-# 认证方式三选一。改用其他方式时，替换下面两行
-export HARNESS_AUTH_MODE='auth_file'
-export HARNESS_AUTH_FILE='/home/chip/.harness-secrets/auth.json'
-# aicli 模式使用已初始化过的网关
-# export HARNESS_AUTH_MODE='aicli'
-# export HARNESS_API_BASE_URL='https://gateway.example.com/v1'
-# api_key 模式使用 OPENAI_API_KEY。指定自定义网关时使用 HARNESS_API_KEY
-# export HARNESS_AUTH_MODE='api_key'
-# export HARNESS_API_BASE_URL='https://gateway.example.com/v1'
 
 # 确认两个镜像均已存在于本机
 docker image inspect "$HARNESS_AGENT_IMAGE"
@@ -323,20 +301,11 @@ def update(name, edit):
     edit(data)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
 
-mode = os.getenv('HARNESS_AUTH_MODE', 'auth_file')
-if mode not in ('auth_file', 'api_key', 'aicli'):
-    raise SystemExit('请检查 HARNESS_AUTH_MODE')
-url = os.getenv('HARNESS_API_BASE_URL') if mode != 'auth_file' else None
-if mode == 'aicli' and not url:
-    raise SystemExit('aicli 模式须指定 HARNESS_API_BASE_URL')
-auth_file = os.environ['HARNESS_AUTH_FILE'] if mode == 'auth_file' else None
 update('project', lambda d: d.update(max_agent_calls=200, max_storage_bytes=20 * 1024**3))
 update('agents', lambda d: d.update(
     runtime='docker', image=os.environ['HARNESS_AGENT_IMAGE'],
     network=os.environ['HARNESS_AGENT_NETWORK'], network_reviewed=True,
-    model=os.environ['HARNESS_MODEL'],
-    auth_mode=mode, auth_file=auth_file, api_key_env=None, api_base_url=url,
-    allow_secret_mount=True, timeout_seconds=1800,
+    timeout_seconds=1800,
     memory='4g', cpus='2', pids_limit=256))
 
 def set_tools(d):
@@ -360,7 +329,7 @@ PY
 
 > 如果 EDA 工具需要许可证环境变量，必须写进 `tools.yaml` 的 `environment` 字段，仅在宿主机终端里 `export` 不会透传进容器。
 
-改完后校验 5 份文件是否仍是合法 JSON：
+下面的命令校验 5 份部署配置的 JSON 语法。`cli.json` 由下一步的 `doctor` 检查。
 
 ```sh
 python3 - <<'PY'
@@ -542,7 +511,7 @@ PY
 
 | 命令 | 干什么用 | 常用写法 |
 | --- | --- | --- |
-| `init` | 新建模块目录、5 份配置模板和 `BlockSPEC.md` 占位（已有目录不覆盖） | `python3 framework/harness.py init --block blocks/dma_demo --name dma_demo` |
+| `init` | 新建模块目录、私有 `cli.json`、5 份部署配置和 `BlockSPEC.md` 占位（已有目录不覆盖） | `python3 framework/harness.py init --block blocks/dma_demo --name dma_demo` |
 | `doctor` | 静态检查配置格式、必填项、容器环境和输入文档状态 | `python3 framework/harness.py doctor --block blocks/dma_demo` |
 | `isolation-probe` | 实际拉起容器探测读写隔离边界（`--target` 可选 `agent` / `eda` / `both`） | `python3 framework/harness.py isolation-probe --block blocks/dma_demo --target both` |
 | `run` | 从当前状态继续推进，默认只跑 1 个内部任务 | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 1` |
@@ -595,10 +564,10 @@ PY
 
 ### 4.1 填写前必读的 4 条规则
 
-1. **文件位置**：`blocks/<模块名>/config/` 下共 5 个文件，初始化时从 `framework/config-templates/` 复制而来。
+1. **文件位置**：`blocks/<模块名>/config/` 包含本地 `cli.json` 和 5 份部署配置，初始内容来自 `framework/config-templates/`。
 2. **语法严格**：扩展名是 `.yaml`，但内容必须是**严格 JSON**（不能写注释、不能用 YAML 缩进、不能有尾随逗号），出现未知字段会被 `config.schema.json` 拒绝。
 3. **`null` 的两种含义**：在 `project.yaml` 的 `inputs` 里，`null` 表示“明确不提供这份可选文档”；在其他资源/预算字段里，`null` 表示“还没填”或“当前版本不支持”，**不是无限额度**。框架不会替你猜测模型名、镜像、许可证或预算。
-4. **不要把密钥写进配置**。快照只应包含认证方式、网关地址、变量名或文件路径。详见 [Agent 认证](#agent-auth)。
+4. **密钥只填在本地 `cli.json`**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
 
 ### 4.2 `project.yaml`：模块信息、输入与资源预算
 
@@ -631,6 +600,10 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 ### 4.4 `agents.yaml` 专有字段
 
+使用 [`cli.json`](#agent-auth) 时，下面的认证、模型和可执行文件字段均由框架管理。只需配置部署环境、超时和角色。下表同时说明未启用 `cli.json` 时的兼容行为。
+
+旧项目可继续使用专用 `auth_file`，或通过 `auth_mode="api_key"` 读取环境变量。`auth_mode="aicli"` 仅兼容旧的凭据读取方式，按网关匹配宿主机 `~/.cshrc` 中的初始化区块，找不到区块时才检查 `ANTHROPIC_BASE_URL` 和配对的 Token 或 API Key。
+
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `model` | `null` | 容器内 CLI 实际可用的模型名称 |
@@ -639,7 +612,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `auth_file` | `null` | 仅在文件模式下填入宿主机专用认证文件的绝对路径（须为普通文件） |
 | `api_key_env` | `null` | 仅用于 `api_key` 模式。OpenAI 默认读取 `OPENAI_API_KEY`，也可指定 `CODEX_API_KEY`。自定义网关默认读取 `HARNESS_API_KEY`，也支持 `HARNESS_*_API_KEY` |
 | `api_base_url` | `null` | `api_key` 模式默认 `https://api.openai.com/v1`。`aicli` 模式必须显式指定与凭据绑定的网关 |
-| `allow_secret_mount` | `false` | 明确授权 Agent 使用所选凭据，三种模式均需设置为 `true` |
+| `allow_secret_mount` | `false` | 明确授权 Agent 使用所选凭据，仅使用旧版认证方式时设置为 `true` |
 | `timeout_seconds` | `null` | 单次 Agent 任务超时秒数（正整数） |
 | `role_files` | 7 类角色路径映射 | 对应 `input_check`、`design_plan`、`verification_plan`、`design_impl`、`verification_impl`、`plan_reviewer`、`result_reviewer`，路径相对 `framework/` |
 
@@ -746,7 +719,8 @@ docker logs "$HARNESS_JOB_CONTAINER"
 
 **2. 刷新 Agent 凭据**
 
-- **API Key 或 aicli**。更新宿主机环境变量或重新运行 `aicli init`，在调度器的运行环境里执行 `doctor`。新作业会重新读取密钥。仅轮换密钥时无需修改基线，已结束的失败任务可用 `resume --retry`。切换认证方式、变量名、网关或模型时，按基线变更处理。已启动的作业不会收到新密钥。
+- **本地 CLI 配置**。直接更新 `config/cli.json` 的 `api_key`。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
+- **旧版环境变量或 aicli**。更新宿主机环境变量或重新运行 `aicli init`，在调度器的运行环境里执行 `doctor`。新作业会重新读取密钥。仅轮换密钥时无需修改基线，已结束的失败任务可用 `resume --retry`。切换认证方式、变量名、网关或模型时，按基线变更处理。已启动的作业不会收到新密钥。
 - **专用认证文件**。认证失效时，核对宿主机 `auth_file`、模型权限和出口网络。由于框架首次把认证复制到 `workspaces/<role>/session/auth.json` 后不会自动覆盖，更新宿主机认证文件后，必须在**该角色容器已停止**的前提下，由授权维护者同步更新对应角色的 `session/auth.json`（切勿把认证文件放进 `inputs/`、证据、反馈或交付目录）。如果改了 `auth_file` 路径、模型或镜像，按基线变更处理。
 
 **3. 重跑隔离探针**：修改环境后想重跑 `isolation-probe`，先确认旧探针容器已退出，把旧的 `state/probes/<target>/` 移走留存后再重跑，避免把旧日志误当成本次结果。
@@ -879,7 +853,7 @@ harness-project/
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
 │   ├── adapters/                     # 放置部署方提供的 EDA 适配器
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
-│   ├── config-templates/             # 5 份配置模板
+│   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
 │   ├── roles/                        # 7 类 Agent 角色说明
 │   ├── schemas/                      # 11 份 JSON Schema 校验合同
 │   ├── templates/                    # 21 份过程文档模板与 sections.json
@@ -900,7 +874,8 @@ inputs/                                 # [人工维护] 原始输入文档
   Block需求.md                          #   可选
   设计约束.md                           #   可选
   验证约束.md                           #   可选
-config/                                 # [人工维护] 5 份配置文件（JSON 语法）
+config/                                 # [人工维护] CLI 与部署配置（JSON 语法）
+  cli.json                              # 仅保存在本地，不提交到 Git
   project.yaml / agents.yaml / tools.yaml / workflow.yaml / retention.yaml
 workspaces/                             # [隔离工作区] 运行现场，不手工拼装正式产物
   <agent_role>/<task_id>-a<attempt>/

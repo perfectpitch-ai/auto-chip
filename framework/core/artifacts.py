@@ -126,9 +126,8 @@ def configs(block):
               for name in ("project", "workflow", "agents", "tools", "retention")}
     schema = read_json(Path(__file__).resolve().parents[1]/'schemas/config.schema.json')
     validate(values, schema)
-    # 在任何状态、配置快照落盘前拒绝无效的地址和认证字段组合。
     try:
-        agent_auth.validate_config(values["agents"])
+        agent_auth.apply_cli_config(block, values["agents"])
     except ValueError as exc:
         raise HarnessError(str(exc)) from exc
     return values
@@ -291,6 +290,8 @@ def read_inputs(block, cfg):
         if relative is None and key != 'spec':
             continue
         path = safe_file(block, relative)
+        if Path(relative).as_posix().casefold() == "config/cli.json":
+            raise HarnessError("私有 CLI 配置不能作为 Agent 原始输入")
         raw = path.read_bytes()
         if not raw.strip():
             raise HarnessError('已配置原始输入为空: ' + relative)
@@ -306,6 +307,8 @@ def read_inputs(block, cfg):
 
 def snapshot(block, cfg):
     """固定实际提供的文档及缺省范围；添加、移除或改路径均通过配置哈希触发重查。"""
+    if cfg["agents"].get("api_key") is not None:
+        raise HarnessError("禁止把未脱敏的 Agent 配置写入快照")
     raw = read_inputs(block, cfg)
     store = Store(block)
     sources = {key: store.put(content) for key, content in raw.items()}

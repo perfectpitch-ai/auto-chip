@@ -27,6 +27,12 @@
       "bytes": 704
     },
     {
+      "path": "config-templates/cli.json.example",
+      "type": "config-template",
+      "sha256": "e699e2af60e7522bb173cbf3838ccd23cdb1d93296782d945eb99d97ed2675e6",
+      "bytes": 81
+    },
+    {
       "path": "config-templates/project.yaml",
       "type": "config-template",
       "sha256": "e2f255b1aa903f1e1bc009778dbfb26e260c0e58779107ec93676d25a7ea75a9",
@@ -71,26 +77,26 @@
     {
       "path": "core/agent_auth.py",
       "type": "script",
-      "sha256": "48b8c9dfe00608678f3f47a9553def07f6589cd65007d4957ac642ea18c53c0d",
-      "bytes": 5408
+      "sha256": "528eae0c7946a9e88893b130320618ba3d1f9f7ecb0b248f821d63af1063fbb9",
+      "bytes": 9197
     },
     {
       "path": "core/agent_runner.py",
       "type": "script",
-      "sha256": "a56878172d011d5b021f08d725eefdca24009c32122a244167797cb9d50e3767",
-      "bytes": 18101
+      "sha256": "038e59034f845cd0af1fb49c9041d4a9e59d6da9443b3c54bd3d9fdad82af350",
+      "bytes": 18658
     },
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "1b97a38e09d314481ddbad5b7e6c5dcf7c470bd935212b89bb7b934beba43fbc",
-      "bytes": 32147
+      "sha256": "a76d5b497250bb3060f712841eb1457ff18bfe3fd8e31ffa97ab2217e8fe6ad5",
+      "bytes": 32343
     },
     {
       "path": "core/controller.py",
       "type": "script",
-      "sha256": "7dc8e4ec54351e616f3c85a7f4ffbf336ef488d77bda740a5bdb12d9b2c2200a",
-      "bytes": 18586
+      "sha256": "263fd0c89eae66b5e48aa56a4a3b7700a30c30b76f1dc42e5af8f82b22ec2c3b",
+      "bytes": 18800
     },
     {
       "path": "core/eda_runner.py",
@@ -107,8 +113,8 @@
     {
       "path": "harness.py",
       "type": "script",
-      "sha256": "0edd79cdd0dca9be525fde952cb88e0d9dc9c335ad22593456b38b0f25b43fbf",
-      "bytes": 6110
+      "sha256": "4bc78402a124513d48beace6697c484044c1c30580bf849a46257da6406580e6",
+      "bytes": 6122
     },
     {
       "path": "requirements.txt",
@@ -173,8 +179,8 @@
     {
       "path": "schemas/config.schema.json",
       "type": "schema",
-      "sha256": "b65f4849841d24a353835cbe0895085e22ffcd386ebc309363a9993b5fb235c6",
-      "bytes": 15778
+      "sha256": "1d1eed0d6b6bf2f60746014433c8dd17c2c60ea13c16b88fcb8d84301b3cb8ff",
+      "bytes": 15844
     },
     {
       "path": "schemas/decision.schema.json",
@@ -393,6 +399,12 @@
       "bytes": 10336
     },
     {
+      "path": "tests/test_config_credentials.py",
+      "type": "test",
+      "sha256": "586239ef0014bba8818600b520e491d1d6e41c1947b4d360e440e4f8ee9b621d",
+      "bytes": 8443
+    },
+    {
       "path": "tests/test_harness.py",
       "type": "test",
       "sha256": "0982735cd8c3b28cbc11264481e5ad0e67f18975cfba791e675513b1442776ec",
@@ -426,13 +438,13 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "c160d25b9bd32d70437d759424f13cec6ff8bf280db4666e61ff0faa4567ce04",
-        "bytes": 65455
+        "sha256": "ebd240ff36b97cb017a83fd213e82e7245485fdd9109112ade5ed8c966550856",
+        "bytes": 64582
       },
       {
         "path": "IMPLEMENTATION.md",
-        "sha256": "0c6725142788fe3cbdc2198409f06dda310098bf9c61a2dd28840e7d79cfcf85",
-        "bytes": 43707
+        "sha256": "8bba393447a6b23ee893c892140bf04e137690ea8832c83cacf28f7958a5153b",
+        "bytes": 44426
       },
       {
         "path": "docs/assets/directory-map.png",

@@ -205,7 +205,10 @@
           ]
         },
         "auth_mode": {
-          "enum": ["auth_file", "api_key", "aicli"]
+          "enum": ["auth_file", "api_key", "aicli", "config"]
+        },
+        "cli": {
+          "enum": ["codex"]
         },
         "api_key_env": {
           "anyOf": [

@@ -21,7 +21,7 @@ def codex_command(config, session=None):
              '--sandbox','workspace-write','--add-dir','/outbox',
              '--skip-git-repo-check','--ignore-user-config','--ignore-rules',
              '-c','web_search="disabled"','-c','mcp_servers={}']
-    if config.get("auth_mode") in ("api_key", "aicli"):
+    if config.get("auth_mode") in ("config", "api_key", "aicli"):
         settings = {
             "model_provider": "harness",
             "model_providers.harness.name": "Harness",
@@ -40,7 +40,10 @@ def codex_command(config, session=None):
                     'multi_agent','multi_agent_v2','agent_message_board','agent_message_board_mcp',
                     'external_agent_memory_import','guardian_conversation_history_tools'):
         command += ['--disable',feature]
-    command += ['--json','--model',config['model'],'--output-schema','/input/schemas/submission.schema.json',
+    command.append('--json')
+    if config.get("model"):
+        command += ['--model', config['model']]
+    command += ['--output-schema','/input/schemas/submission.schema.json',
                 '--output-last-message','/outbox/submission.json']
     if session:
         command += ['resume',session]
@@ -48,9 +51,18 @@ def codex_command(config, session=None):
     return command
 
 
+def cli_command(config, session=None):
+    """固定启动入口。用户只选择 CLI，不参与拼接命令或指定执行路径。"""
+    builders = {"codex": codex_command}
+    builder = builders.get(config.get("cli", "codex"))
+    if builder is None:
+        raise NeedsHuman("未支持的 Agent CLI，目前仅支持 codex")
+    return builder(config, session)
+
+
 def run(block, framework, state, task):
     config = state["baseline"]["configs"]["agents"]
-    errors, key = _preflight(config, agent=True)
+    errors, key = _preflight(config, agent=True, block=block)
     if errors:
         raise NeedsHuman("；".join(errors))
     record_path = Path(block)/"state/jobs/agent"/(state["run_id"]+"-"+task["id"]+"-"+str(task["attempt"])+".json")
@@ -78,7 +90,7 @@ def run(block, framework, state, task):
     elif auth_target.exists() or auth_target.is_symlink():
         raise NeedsHuman("API 会话目录内存在 auth.json，请核对该角色的认证文件")
     session = state["sessions"].get(session_id)
-    command=codex_command(config,session)
+    command=cli_command(config,session)
     record = execute(config, record_path,
                      [(base/"input", "/input", True),(base/"work", "/work", False),
                       (outbox, "/outbox", False),(session_home, "/codex", False)],
@@ -108,11 +120,11 @@ JOB_KIND = 'agent'
 禁止静默退回宿主执行。镜像必须按摘要固定；只挂载本任务输入和输出。
 网络是否仅允许模型端点/许可证服务由部署者落实并明确确认。
 """
-def preflight(config, agent=False):
-    return _preflight(config, agent)[0]
+def preflight(config, agent=False, *, block=None):
+    return _preflight(config, agent, block=block)[0]
 
 
-def _preflight(config, agent):
+def _preflight(config, agent, *, block=None):
     errors = []
     key = None
     runtime = config.get("runtime")
@@ -135,12 +147,12 @@ def _preflight(config, agent):
     if agent:
         if network == "none":
             errors.append("Codex 需要已审查的模型服务网络")
-        if not config.get("model"):
+        if not config.get("model") and config.get("auth_mode") != "config":
             errors.append("尚未配置模型")
         if not config.get("timeout_seconds") or config["timeout_seconds"] <= 0:
             errors.append("尚未配置 Agent 运行时限")
         try:
-            key = agent_auth.credential(config)
+            key = agent_auth.credential(config, block=block)
         except ValueError as exc:
             errors.append(str(exc))
     return errors, key
