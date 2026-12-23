@@ -2,6 +2,7 @@
   "cli": "codex",
   "api_base_url": "https://ppaibb.space/v1",
   "api_key": null,
+  "api_key_source": "ppaibb_personal",
   "model": "openai.gpt-6.3-astra",
   "reviewer_models": [
     "openai.gpt-6.3-astra",

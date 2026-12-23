@@ -5,6 +5,10 @@ blocks/*/.harness/
 # Block 的用户配置可包含 API Key，只跟踪 .example 样例。
 **/config/cli.json
 **/config/cli.json.*
+**/config/cli.json~*
+**/config/.cli.json.*
+**/config/.cli.json~*
+**/config/.write-*
 **/config/scope.json
 **/config/scope.*.json
 !**/config/cli.json.example
@@ -15,7 +19,9 @@ blocks/*/runs/
 blocks/*/objects/
 blocks/*/history/
 **/auth.json
-# 个人 Gemini 凭据保存在仓库外，也排除误复制进来的文件和备份。
+# 两份个人凭据均保存在仓库外，也排除误复制进来的文件和备份。
+ppaibb-api-key*
+.ppaibb-api-key.*
 gemini-api-key*
 .gemini-api-key.*
 .env

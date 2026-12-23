@@ -53,8 +53,8 @@
     {
       "path": "config-templates/cli.ppaibb-gemini.json.example",
       "type": "config-template",
-      "sha256": "8342d7a309d875c00863f93fd6ae2500595d31a8f6bee71be111afec54739b7b",
-      "bytes": 404
+      "sha256": "1afae807a842761cd7c413f225e98b9470a0c4e9bfd7e7254386976405cfe223",
+      "bytes": 443
     },
     {
       "path": "config-templates/project.yaml",
@@ -101,8 +101,8 @@
     {
       "path": "core/agent_auth.py",
       "type": "script",
-      "sha256": "870c159c09d0bd46a4050da20336ca6784e33cddea2515e2dfea935999e27f49",
-      "bytes": 14357
+      "sha256": "ab01421a80ebed5bb7b1754fdd85f6e2cacb710dad7f26ae668e270cdfdaabb5",
+      "bytes": 15448
     },
     {
       "path": "core/agent_probe.py",
@@ -569,8 +569,8 @@
     {
       "path": "tests/test_reviewer_routing.py",
       "type": "test",
-      "sha256": "42f5aaa9a16540c7ec63442b88198d300d6fa1b6b435935778eb67b25f814bc2",
-      "bytes": 29989
+      "sha256": "6b1c4f1d1ed0118ab60477022102a9e04d192aaeaff260415e20c0aabfa29d02",
+      "bytes": 34937
     },
     {
       "path": "tests/test_vcs_adapter.py",
@@ -600,8 +600,8 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "e1b3d2f0db076822316478b5d7f8e38fcd115f167fb135887cd0d9e3f879f458",
-        "bytes": 70229
+        "sha256": "59b8697747c5f2facb1ce876a4ea33087334768f57e26938618b3ce79d5ee3b2",
+        "bytes": 70609
       },
       {
         "path": "IMPLEMENTATION.md",

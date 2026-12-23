@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_CODEX_MODEL = "gpt-6.3-astra"
-_CLI_SETTINGS = ("cli", "api_base_url", "model", "reviewer_models",
+_CLI_SETTINGS = ("cli", "api_base_url", "api_key_source", "model", "reviewer_models",
                  "response_model_prefix", "response_model_prefixes", "reviewer_api_key_env")
 # 私有配置不能将任意宿主变量转发到其他网关或席位。
 _REVIEWER_KEYS = {("https://ppaibb.space/v1", "gemini-4-neon"): "GEMINI_API_KEY"}
@@ -47,7 +47,7 @@ def _set_response_prefixes(settings, data, key):
         return
     for model, prefix in prefixes.items():
         if (not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}[./:]", prefix)
-                or key in prefix + model or not model_id(prefix + model)):
+                or (key is not None and key in prefix + model) or not model_id(prefix + model)):
             raise ValueError("模型响应前缀须为受信任网关的固定命名空间，末尾用点、斜线或冒号")
     identities = {(prefixes.get(model, "") + model).casefold() for model in reviewers}
     if len(identities) != len(reviewers):
@@ -75,10 +75,15 @@ def _reviewer_key(name):
         return _check_key(value)
     if name != "GEMINI_API_KEY":
         raise ValueError("未设置评审模型密钥环境变量 " + name)
-    error = ("未设置 GEMINI_API_KEY，请检查 ~/.config/auto-chip/gemini-api-key "
+    return _personal_key("gemini-api-key", "GEMINI_API_KEY")
+
+
+def _personal_key(filename, label):
+    """路径由框架固定，私有配置仅能选择获准的凭据来源。"""
+    error = (f"未设置 {label}，请检查 ~/.config/auto-chip/{filename} "
              "是否为本人所有的独立单行密钥文件，权限为 0600 或 0400")
     try:
-        path = Path.home() / ".config/auto-chip/gemini-api-key"
+        path = Path.home() / ".config/auto-chip" / filename
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
@@ -132,7 +137,6 @@ def _read_cli(block):
     if (not isinstance(model, str) or not model or model.startswith("-")
             or not model.isprintable() or any(c.isspace() for c in model)):
         raise ValueError("config/cli.json 中的 model 须为有效的模型 ID，或使用 null")
-    key = _check_key(data.get("api_key"))
     settings = {"cli": data["cli"], "api_base_url": url, "model": model}
     if "reviewer_models" in data:
         settings["reviewer_models"] = _reviewer_models(data["reviewer_models"])
@@ -143,8 +147,20 @@ def _read_cli(block):
                 or _REVIEWER_KEYS.get((url, mid)) != name for mid, name in names.items())):
             raise ValueError("reviewer_api_key_env 的网关、评审模型或凭据变量未获授权")
         settings["reviewer_api_key_env"] = names
+    if "api_key_source" in data:
+        # 只允许个人 GPT 密钥发往指定网关的 OpenAI 模型。其他评审须独立绑定。
+        dedicated = settings.get("reviewer_api_key_env", {})
+        ordinary = [model, *(m for m in settings.get("reviewer_models", []) if m not in dedicated)]
+        if (data["api_key_source"] != "ppaibb_personal" or data.get("api_key") is not None
+                or url != "https://ppaibb.space/v1"
+                or any(not model_id(m) or not m.startswith("openai.") for m in ordinary)):
+            raise ValueError("api_key_source 只允许 ppaibb_personal 与匹配的 GPT 路由，不能同时填写 api_key")
+        settings["api_key_source"] = data["api_key_source"]
+        key = None
+    else:
+        key = _check_key(data.get("api_key"))
     _set_response_prefixes(settings, data, key)
-    if key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", [])):
+    if key is not None and (key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", []))):
         raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
     return settings, key
 
@@ -155,7 +171,7 @@ def apply_cli_config(block, agents):
         raise ValueError("请在 config/cli.json 中配置 CLI，agents.yaml 保留部署参数")
     settings, _ = _read_cli(block)
     if settings is not None:
-        # 用户在私有文件里显式提供给本 Block 的密钥，不授权挂载其他认证文件。
+        # 仅在宿主读取指定的凭据，不授权挂载其他认证文件。
         agents.update(settings, auth_mode="config", auth_file=None, api_key_env=None,
                       codex_binary="codex", allow_secret_mount=False)
     validate_config(agents)
@@ -266,6 +282,8 @@ def credential(config, *, block=None, reviewer_model=None):
             name = settings.get("reviewer_api_key_env", {}).get(reviewer_model)
             if name:
                 return _reviewer_key(name)
+        if settings.get("api_key_source") == "ppaibb_personal":
+            return _personal_key("ppaibb-api-key", "ppaibb_personal")
         return key
     if not config.get("allow_secret_mount"):
         raise ValueError("尚未授权 Agent 使用凭据，请核对 allow_secret_mount")

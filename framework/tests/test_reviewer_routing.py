@@ -85,8 +85,21 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual(effective["model"], "author")
         self.assertEqual(count, 9)
 
-    @patch.dict(os.environ, GEMINI_API_KEY=GEMINI_KEY)
+    def personal_home(self):
+        env = patch.dict(os.environ, HOME=str(self.block.parent), clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        home = Path.home() / ".config/auto-chip"
+        home.mkdir(parents=True, mode=0o700)
+        return home
+
+    def inline_ppaibb_profile(self):
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        profile.pop("api_key_source")
+        return dict(profile, api_key=KEY)
+
     def test_ppaibb_profile_routes_and_verifies_one_gemini_per_gate(self):
+        home = self.personal_home()
         block = self.block.parent / "new"
         result = subprocess.run([sys.executable, "-B", str(ROOT / "harness.py"), "init",
                                  "--block", str(block), "--name", "new", "--assured",
@@ -96,10 +109,13 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         profile = read_json(path)
         self.assertIsNone(profile["api_key"])
+        self.assertEqual(profile["api_key_source"], "ppaibb_personal")
         self.assertEqual(profile["api_base_url"], "https://ppaibb.space/v1")
-        with self.assertRaises(HarnessError):
-            configs(block)
-        write_json(self.cli, dict(profile, api_key=KEY))
+        self.assertEqual(configs(block)["agents"]["api_key_source"], "ppaibb_personal")
+        atomic_write(home / "ppaibb-api-key", KEY)
+        atomic_write(home / "gemini-api-key", GEMINI_KEY)
+        write_json(self.cli, profile)
+        self.controller.start()
         self.config.update(configs(self.block)["agents"], runtime="singularity", timeout_seconds=30)
         self.assertEqual(agent_auth.credential(self.config, block=self.block), KEY)
         models = ["openai.gpt-6.3-astra", "openai.gpt-6.2-sol", "gemini-4-neon"]
@@ -114,6 +130,7 @@ class RoutingTests(unittest.TestCase):
             result["model_audit"]["actual_model"] = responses[models.index(config["model"])]
             return result
 
+        self.assertEqual(self.dispatch("1", backend=gateway)["requested_model"], models[0])
         for gate in ("2.4", "2.5", "3.5"):
             for i in (2, 0, 1):
                 audit = self.dispatch(gate + ".r" + str(i+1), backend=gateway)
@@ -124,12 +141,77 @@ class RoutingTests(unittest.TestCase):
             self.dispatch("3.5.r3", attempt=2, backend=gateway)
         self.assertEqual(self.state["tasks"]["3.5.r3"]["model_audit"]["status"], "unavailable")
         self.assertEqual(self.dispatch("3.5.r3", attempt=3)["requested_model"], models[2])
-        self.assertNotIn(KEY, json.dumps(self.state))
-        self.assertNotIn(GEMINI_KEY, json.dumps(self.state))
+        for secret in (KEY, GEMINI_KEY):
+            self.assertNotIn(secret, json.dumps(self.state))
+            self.assertNotIn(secret, repr(self.calls))
+            for artifact in self.block.rglob("*"):
+                if artifact.is_file():
+                    self.assertNotIn(secret.encode(), artifact.read_bytes(), str(artifact))
+
+    def test_personal_ppaibb_key_is_lazy_scoped_and_rotatable(self):
+        home = self.personal_home()
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        write_json(self.cli, profile)
+        with patch.object(agent_auth, "_personal_key", side_effect=AssertionError("配置读取不应加载密钥")):
+            cfg = configs(self.block)["agents"]
+        first, second, gemini = cfg["reviewer_models"]
+        # 主凭据不读取环境变量。两种密钥可以独立缺失，不能互相替代。
+        os.environ.update(OPENAI_API_KEY="unused-openai", PPAIBB_API_KEY="unused-ppaibb",
+                          HARNESS_API_KEY="unused-harness")
+        gemini_path = home / "gemini-api-key"
+        atomic_write(gemini_path, GEMINI_KEY)
+        for model in (None, first, second):
+            with self.assertRaises(ValueError):
+                agent_auth.credential(cfg, block=self.block, reviewer_model=model)
+        errors = agent_runner.preflight(cfg, agent=True, block=self.block)
+        self.assertTrue(any("ppaibb-api-key" in error for error in errors))
+        with patch.object(agent_auth, "_personal_key", wraps=agent_auth._personal_key) as reader:
+            self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=gemini), GEMINI_KEY)
+            reader.assert_called_once_with("gemini-api-key", "GEMINI_API_KEY")
+        gemini_path.unlink()
+        path = home / "ppaibb-api-key"
+        for suffix, mode in (("", 0o600), ("\n", 0o400), ("\r\n", 0o600)):
+            value = KEY + "-" + str(len(suffix))
+            atomic_write(path, value + suffix)
+            path.chmod(mode)
+            for model in (None, first, second):
+                self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=model), value)
+            with self.assertRaisesRegex(ValueError, "GEMINI_API_KEY"):
+                agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
+            self.assertEqual(configs(self.block)["agents"], cfg)
+            self.assertNotIn(KEY, json.dumps(cfg))
+        write_json(self.cli, self.inline_ppaibb_profile())
+        with self.assertRaisesRegex(ValueError, "基线"):
+            agent_auth.credential(cfg, block=self.block)
+        inline = configs(self.block)["agents"]
+        self.assertEqual(agent_auth.credential(inline, block=self.block), KEY)
+        write_json(self.cli, profile)
+        with self.assertRaisesRegex(ValueError, "基线"):
+            agent_auth.credential(inline, block=self.block)
+
+    def test_personal_ppaibb_source_rejects_other_destinations_and_unbound_models(self):
+        home = self.personal_home()
+        atomic_write(home / "ppaibb-api-key", KEY)
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        # 去掉 Gemini 绑定和模型前缀，单独验证主凭据的网关与模型限制。
+        ordinary = dict(profile, reviewer_models=["openai.a", "openai.b", "openai.c"])
+        del ordinary["reviewer_api_key_env"], ordinary["response_model_prefixes"]
+        write_json(self.cli, ordinary)
+        self.assertEqual(agent_auth.credential(configs(self.block)["agents"], block=self.block), KEY)
+        for change in (dict(api_key=KEY), dict(api_key=""), dict(api_key_source="other"),
+                       dict(api_key_source="/arbitrary/file"), dict(api_key_source=False),
+                       dict(api_base_url="https://ppaibb.space.example.invalid/v1"),
+                       dict(api_base_url="https://ppaibb.space/other/v1"),
+                       dict(model="gemini-4-neon"), dict(model="openai-fake"),
+                       dict(reviewer_models=["openai.a", "vendor/model", "openai.b"]),
+                       dict(reviewer_models=profile["reviewer_models"])):
+            with self.subTest(change=change), self.assertRaises(HarnessError) as err:
+                write_json(self.cli, dict(ordinary, **change))
+                configs(self.block)
+            self.assertNotIn(KEY, str(err.exception))
 
     def test_ppaibb_reviewer_credential_scope_rotation_and_failure(self):
-        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
-        private = dict(profile, api_key=KEY)
+        private = self.inline_ppaibb_profile()
         write_json(self.cli, private)
         cfg = configs(self.block)["agents"]
         first, second, gemini = cfg["reviewer_models"]
@@ -162,8 +244,7 @@ class RoutingTests(unittest.TestCase):
                 configs(self.block)
 
     def test_personal_gemini_key_is_scoped_and_reads_updates(self):
-        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
-        write_json(self.cli, dict(profile, api_key=KEY))
+        write_json(self.cli, self.inline_ppaibb_profile())
         cfg = configs(self.block)["agents"]
         first, second, gemini = cfg["reviewer_models"]
         with patch.dict(os.environ, HOME=str(self.block.parent), clear=True):
@@ -189,31 +270,31 @@ class RoutingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
 
-    def test_personal_gemini_key_rejects_unsafe_files_and_redacts_errors(self):
-        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
-        write_json(self.cli, dict(profile, api_key=KEY))
+    def test_personal_keys_reject_unsafe_files_and_redact_errors(self):
+        home = self.personal_home()
+        write_json(self.cli, read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example"))
         cfg = configs(self.block)["agents"]
 
         def rejected():
             with self.assertRaises(ValueError) as err:
-                agent_auth.credential(cfg, block=self.block, reviewer_model=cfg["reviewer_models"][2])
-            self.assertNotIn(GEMINI_KEY, str(err.exception))
+                agent_auth.credential(cfg, block=self.block, reviewer_model=model)
+            self.assertNotIn(secret, str(err.exception))
 
-        with patch.dict(os.environ, HOME=str(self.block.parent), clear=True):
-            path = Path.home() / ".config/auto-chip/gemini-api-key"
-            path.parent.mkdir(parents=True, mode=0o700)
-            for content in (b"", b"\xff", b"A" * 8193, (GEMINI_KEY + "\n\r\n").encode(),
-                            (GEMINI_KEY + "\nsecond").encode(), (" " + GEMINI_KEY).encode()):
+        for filename, model, secret in (("ppaibb-api-key", None, KEY),
+                                        ("gemini-api-key", cfg["reviewer_models"][2], GEMINI_KEY)):
+            path = home / filename
+            for content in (b"", b"\xff", b"A" * 8193, (secret + "\n\r\n").encode(),
+                            (secret + "\nsecond").encode(), (" " + secret).encode()):
                 atomic_write(path, content)
                 rejected()
-            atomic_write(path, GEMINI_KEY)
+            atomic_write(path, secret)
             path.chmod(0o640)
             rejected()
             path.chmod(0o600)
             # 单独测试个人文件的属主，避免先触发 cli.json 的属主检查。
             with patch("os.getuid", return_value=path.stat().st_uid + 1):
                 with self.assertRaises(ValueError):
-                    agent_auth._reviewer_key("GEMINI_API_KEY")
+                    agent_auth._personal_key(filename, "test")
             original = path.with_suffix(".orig")
             path.rename(original)
             os.link(original, path)
@@ -224,6 +305,7 @@ class RoutingTests(unittest.TestCase):
             path.unlink()
             os.mkfifo(path, mode=0o600)
             rejected()
+            path.unlink()
 
     def test_profile_cannot_replace_existing_private_file(self):
         block = self.block.parent / "existing"
@@ -289,6 +371,7 @@ class RoutingTests(unittest.TestCase):
             proof = agent_runner.probe(self.config, self.directory)
         self.assertEqual(executor.call_count, 2)
         self.assertNotIn(KEY, str(executor.call_args_list))
+        self.assertNotIn(GEMINI_KEY, str(executor.call_args_list))
         return proof
 
     def test_probe_is_bound_to_deployment_roles_and_jobs(self):
@@ -347,7 +430,8 @@ class RoutingTests(unittest.TestCase):
 
     def fake_agent(self, config, path, mounts, command, timeout, env, *, api_key):
         self.assertEqual(api_key, GEMINI_KEY if config["model"] == "gemini-4-neon" else KEY)
-        self.assertNotIn(api_key, repr((config, mounts, command, env)))
+        for secret in (KEY, GEMINI_KEY):
+            self.assertNotIn(secret, repr((config, mounts, command, env)))
         self.assertEqual(config["model"], command[command.index("--model")+1])
         paths = {dst: src for src, dst, ro in mounts}
         self.calls.append((paths["/codex"], command))

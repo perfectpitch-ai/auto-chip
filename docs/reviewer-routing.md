@@ -8,23 +8,28 @@
 python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cli-profile ppaibb-gemini
 ```
 
-在新建的私有 `config/cli.json` 中填入普通角色使用的 ppaibb `api_key`。Gemini 评审使用独立密钥。将能在 ppaibb 上调用 Gemini 的密钥单独保存到宿主机个人配置文件 `~/.config/auto-chip/gemini-api-key`。文件只写一行密钥，由当前用户持有，权限为 `0600` 或 `0400`，禁止使用软链接和硬链接。请将个人文件保留在 Git 仓库外，避免将密钥写入 JSON、命令行参数或 Agent 提示词。
+此模板在私有 `config/cli.json` 中指定 `"api_key_source": "ppaibb_personal"`，保持 `api_key` 为 `null`。两把密钥分别保存在宿主机仓库外的个人目录 `~/.config/auto-chip/` 下。
+
+- `ppaibb-api-key` 供普通角色、r1 和 r2 使用，仅允许 `https://ppaibb.space/v1` 下的 `openai.` 模型。
+- `gemini-api-key` 仅供该网关的 Gemini 评审使用。缺失时不会借用 GPT 密钥。
+
+目录权限设为 `0700`。每个文件只写一行密钥，由当前用户持有，权限为 `0600` 或 `0400`，禁止软链接和硬链接。避免将密钥写入 JSON、命令行参数或 Agent 提示词。
 
 若宿主进程已设置 `GEMINI_API_KEY`，框架优先使用该变量。只有未设置时才读取个人文件。显式设置为空或格式无效会报错。更新密钥后下一次检查或派发即生效。
 
 | 角色 | 请求模型 | 要求网关返回的模型 ID | 凭据 |
 | --- | --- | --- | --- |
-| 普通角色及 r1 | `openai.gpt-6.3-astra` | `global.openai.gpt-6.3-astra` | `api_key` |
-| r2 | `openai.gpt-6.2-sol` | `global.openai.gpt-6.2-sol` | `api_key` |
+| 普通角色及 r1 | `openai.gpt-6.3-astra` | `global.openai.gpt-6.3-astra` | 个人文件 `ppaibb-api-key` |
+| r2 | `openai.gpt-6.2-sol` | `global.openai.gpt-6.2-sol` | 个人文件 `ppaibb-api-key` |
 | r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` 或个人密钥文件 |
 
 模板按请求原名核对 Gemini。使用真实材料前，先用无敏感信息的任务确认该账号支持工具调用和结构化提交，并核对评审记录中的实际模型 ID。若收到 `model_not_found`，请核对该密钥所属分组和获准的模型 ID。身份不符时该席位暂停，不会自动改用其他模型或凭据。
 
-已有 Block 不要重新初始化。确认使用同一网关后，保留私有密钥，按模板更新 `reviewer_models`、`reviewer_api_key_env` 和 `response_model_prefixes`，移除原有的统一 `response_model_prefix`。修改前先结束或暂停已有运行，再按基线变更流程重新做隔离自测和复查。
+已有 Block 不要重新初始化。旧版内联 `api_key` 仍可用。若迁移到个人文件，先确认文件可读，将 `api_key` 改为 `null`，再设置 `api_key_source`。确认使用同一网关后，按模板更新 `reviewer_models`、`reviewer_api_key_env` 和 `response_model_prefixes`，移除原有的统一 `response_model_prefix`。修改前先结束或暂停已有运行，再按基线变更流程重新做隔离自测和复查。
 
 - `reviewer_api_key_env` 按评审请求模型 ID 绑定密钥变量。目前仅允许 `https://ppaibb.space/v1` 上的 `gemini-4-neon` 评审使用 `GEMINI_API_KEY`。变量名进入基线，值仅在宿主检查和派发时读取。缺失时 `doctor` 会报告错误，直接派发该席位也会失败。其他角色仍用原凭据。
 - `response_model_prefixes` 按完整请求 ID 指定固定前缀。未列出的模型须原名返回。只允许填写已配置的模型，不能同时使用统一的 `response_model_prefix`。三个席位的预期响应 ID 也必须互异。
-- 要换成其他同网关模型，可修改对应的 `reviewer_models` 项，并同步移除旧模型的前缀和独立凭据绑定。未单独绑定的模型使用 `api_key`。
+- 要换成其他同网关模型，可修改对应的 `reviewer_models` 项，并同步移除旧模型的前缀和独立凭据绑定。使用个人 GPT 文件时，其他供应商的模型须有单独获准的凭据绑定。
 
 ## 启用范围
 

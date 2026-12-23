@@ -47,7 +47,7 @@ python3 framework/harness.py --version
 python3 -B -m unittest discover -s framework/tests -v
 ```
 
-首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。配置模型只需填写 [`config/cli.json`](#agent-auth)，目前支持 Codex CLI。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
+首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。模型和凭据来源在 [`config/cli.json`](#agent-auth) 中选择，目前支持 Codex CLI。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
 
 公开提交前请检查暂存文件，避免将内部 SPEC、认证文件、运行状态或交付数据上传到仓库。
 
@@ -244,7 +244,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | 配置文件 | 这一步改什么 |
 | --- | --- |
 | `project.yaml` | 填好 `max_agent_calls`（最大 Agent 调用次数）和 `max_storage_bytes`（总存储上限）；`block_id`、版本号和默认 `inputs` 保持不变 |
-| `cli.json` | 用户填写 CLI、API 网关和 API Key。可选填模型 ID |
+| `cli.json` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
 | `workflow.yaml` | 新建 Block 最多同时运行 3 个 Agent。按机器资源和网关限额调整 `max_parallel_agents` |
@@ -253,7 +253,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 <a id="agent-auth"></a>
 #### 配置 CLI 和网关
 
-新建 Block 时，`init` 会生成权限为 `0600` 的 `blocks/<模块名>/config/cli.json`。模型接入只需编辑这个文件。下面是最小配置，请把示例地址和密钥换成自己的。
+新建 Block 时，`init` 会生成权限为 `0600` 的 `blocks/<模块名>/config/cli.json`。使用 ppaibb 双密钥模板时，两把密钥都在仓库外保存。下例为兼容的单密钥配置。
 
 ```json
 {
@@ -267,14 +267,15 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | --- | --- |
 | `cli` | 必填，当前只支持 `codex`。其他值会在启动前报错 |
 | `api_base_url` | 必填，使用支持 Bearer 认证和流式 Responses API 的 HTTPS 网关。可保留路径前缀，缺少 `/v1` 时自动补齐。不要加 `/responses`、查询参数或凭据 |
-| `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
+| `api_key` | 使用个人文件时设为 `null`。其他配置填写网关密钥正文，省去 `Bearer ` 前缀 |
+| `api_key_source` | `ppaibb_personal` 使 ppaibb 的 GPT 角色读取仓库外的 `~/.config/auto-chip/ppaibb-api-key`。不能同时填写密钥正文 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
 | `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
 | `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审绑定 `GEMINI_API_KEY`，未设置时读取宿主个人密钥文件 |
 | `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
 | `response_model_prefixes` | 可选。按请求模型 ID 单独设置响应前缀，与统一前缀二选一 |
 
-Fastone 新建 Block 时可给 `init` 加上 [`--cli-profile ppaibb-gemini`](docs/reviewer-routing.md)。设计方案、验证方案和结果评审的第三席使用 `gemini-4-neon`，前两席使用 Astra 和 Sol。Gemini 评审通过 Chat Completions 接口工作，优先使用宿主变量 `GEMINI_API_KEY`，未设置时读取仓库外的 `~/.config/auto-chip/gemini-api-key`（权限 `0600` 或 `0400`）。
+Fastone 新建 Block 时可给 `init` 加上 [`--cli-profile ppaibb-gemini`](docs/reviewer-routing.md)。设计方案、验证方案和结果评审的第三席使用 `gemini-4-neon`，前两席使用 Astra 和 Sol。前两席和普通角色读取 `~/.config/auto-chip/ppaibb-api-key`。Gemini 评审通过 Chat Completions 接口工作，优先使用宿主变量 `GEMINI_API_KEY`，未设置时读取 `~/.config/auto-chip/gemini-api-key`。两个文件均保存在仓库外，权限为 `0600` 或 `0400`。
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init` 或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 
@@ -287,7 +288,7 @@ test -e "$file" || install -m 600 framework/config-templates/cli.json.example "$
 
 **凭据保护。** `cli.json` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config-templates/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
 
-**优先级。** 填好的 `cli.json` 独立提供网关、密钥和模型选择。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
+**优先级。** 填好的 `cli.json` 指定网关、凭据来源和模型。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
 
 `doctor` 只进行静态检查，不请求网关。密钥有效期、网关可达性和模型权限还需通过真实任务验证。
 
@@ -594,7 +595,7 @@ PY
 1. **文件位置**：`blocks/<模块名>/config/` 包含本地 `cli.json` 和 5 份部署配置，初始内容来自 `framework/config-templates/`。
 2. **语法严格**：扩展名是 `.yaml`，但内容必须是**严格 JSON**（不能写注释、不能用 YAML 缩进、不能有尾随逗号），出现未知字段会被 `config.schema.json` 拒绝。
 3. **`null` 的两种含义**：在 `project.yaml` 的 `inputs` 里，`null` 表示“明确不提供这份可选文档”；在其他资源/预算字段里，`null` 表示“还没填”或“当前版本不支持”，**不是无限额度**。框架不会替你猜测模型名、镜像、许可证或预算。
-4. **密钥只填在本地 `cli.json`**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
+4. **优先使用仓库外的个人密钥文件**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
 
 ### 4.2 `project.yaml`：模块信息、输入与资源预算
 
@@ -749,7 +750,7 @@ docker logs "$HARNESS_JOB_CONTAINER"
 
 **2. 刷新 Agent 凭据**
 
-- **本地 CLI 配置**。直接更新 `config/cli.json` 的 `api_key`。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
+- **本地 CLI 配置**。使用 ppaibb 个人文件时，分别更新对应密钥文件。旧配置可直接更新私有 `config/cli.json` 的 `api_key`。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
 - **旧版环境变量或 aicli**。更新宿主机环境变量或重新运行 `aicli init`，在调度器的运行环境里执行 `doctor`。新作业会重新读取密钥。仅轮换密钥时无需修改基线，已结束的失败任务可用 `resume --retry`。切换认证方式、变量名、网关或模型时，按基线变更处理。已启动的作业不会收到新密钥。
 - **专用认证文件**。认证失效时，核对宿主机 `auth_file`、模型权限和出口网络。由于框架首次把认证复制到 `workspaces/<role>/session/auth.json` 后不会自动覆盖，更新宿主机认证文件后，必须在**该角色容器已停止**的前提下，由授权维护者同步更新对应角色的 `session/auth.json`（切勿把认证文件放进 `inputs/`、证据、反馈或交付目录）。如果改了 `auth_file` 路径、模型或镜像，按基线变更处理。
 
