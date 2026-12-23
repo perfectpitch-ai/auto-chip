@@ -133,7 +133,7 @@ class RoutingTests(unittest.TestCase):
         write_json(self.cli, private)
         cfg = configs(self.block)["agents"]
         first, second, gemini = cfg["reviewer_models"]
-        with patch.dict(os.environ, clear=True):
+        with patch.dict(os.environ, HOME=str(self.block.parent), clear=True):
             for model in (None, first, second):
                 self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=model), KEY)
             with self.assertRaisesRegex(ValueError, "GEMINI_API_KEY"):
@@ -160,6 +160,70 @@ class RoutingTests(unittest.TestCase):
             write_json(self.cli, dict(private, **change))
             with self.assertRaises(HarnessError):
                 configs(self.block)
+
+    def test_personal_gemini_key_is_scoped_and_reads_updates(self):
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        write_json(self.cli, dict(profile, api_key=KEY))
+        cfg = configs(self.block)["agents"]
+        first, second, gemini = cfg["reviewer_models"]
+        with patch.dict(os.environ, HOME=str(self.block.parent), clear=True):
+            path = Path.home() / ".config/auto-chip/gemini-api-key"
+            path.parent.mkdir(parents=True, mode=0o700)
+            for suffix, mode in (("", 0o600), ("\n", 0o400), ("\r\n", 0o600)):
+                value = GEMINI_KEY + "-" + str(len(suffix))
+                atomic_write(path, value + suffix)
+                path.chmod(mode)
+                self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=gemini), value)
+                for model in (None, first, second):
+                    self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=model), KEY)
+                self.assertEqual(configs(self.block)["agents"], cfg)
+                self.assertNotIn(GEMINI_KEY, json.dumps(cfg))
+                self.assertNotIn("GEMINI_API_KEY", os.environ)
+            errors = agent_runner.preflight(cfg, agent=True, block=self.block)
+            self.assertNotIn(GEMINI_KEY, str(errors))
+            self.assertFalse(any("GEMINI_API_KEY" in error for error in errors))
+            os.environ["GEMINI_API_KEY"] = GEMINI_KEY + "-override"
+            self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=gemini),
+                             GEMINI_KEY + "-override")
+            os.environ["GEMINI_API_KEY"] = ""
+            with self.assertRaises(ValueError):
+                agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
+
+    def test_personal_gemini_key_rejects_unsafe_files_and_redacts_errors(self):
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        write_json(self.cli, dict(profile, api_key=KEY))
+        cfg = configs(self.block)["agents"]
+
+        def rejected():
+            with self.assertRaises(ValueError) as err:
+                agent_auth.credential(cfg, block=self.block, reviewer_model=cfg["reviewer_models"][2])
+            self.assertNotIn(GEMINI_KEY, str(err.exception))
+
+        with patch.dict(os.environ, HOME=str(self.block.parent), clear=True):
+            path = Path.home() / ".config/auto-chip/gemini-api-key"
+            path.parent.mkdir(parents=True, mode=0o700)
+            for content in (b"", b"\xff", b"A" * 8193, (GEMINI_KEY + "\n\r\n").encode(),
+                            (GEMINI_KEY + "\nsecond").encode(), (" " + GEMINI_KEY).encode()):
+                atomic_write(path, content)
+                rejected()
+            atomic_write(path, GEMINI_KEY)
+            path.chmod(0o640)
+            rejected()
+            path.chmod(0o600)
+            # 单独测试个人文件的属主，避免先触发 cli.json 的属主检查。
+            with patch("os.getuid", return_value=path.stat().st_uid + 1):
+                with self.assertRaises(ValueError):
+                    agent_auth._reviewer_key("GEMINI_API_KEY")
+            original = path.with_suffix(".orig")
+            path.rename(original)
+            os.link(original, path)
+            rejected()
+            path.unlink()
+            path.symlink_to(original)
+            rejected()
+            path.unlink()
+            os.mkfifo(path, mode=0o600)
+            rejected()
 
     def test_profile_cannot_replace_existing_private_file(self):
         block = self.block.parent / "existing"
@@ -289,7 +353,8 @@ class RoutingTests(unittest.TestCase):
         self.calls.append((paths["/codex"], command))
         atomic_write(path.with_suffix(".stdout"), '{"type":"thread.started","thread_id":"thread-%d"}\n' % len(self.calls))
         write_json(paths["/outbox"] / "submission.json", dict(status="COMPLETE"))
-        return dict(exit_code=0, model_audit=dict(model_proxy.new_audit(config["model"]),
+        return dict(exit_code=0, model_audit=dict(model_proxy.new_audit(config["model"],
+                                                  wire_api=config.get("reviewer_wire_api", "responses")),
                                                   actual_model=config["model"], requests=2, completed=2))
 
     def dispatch(self, name, attempt=1, repair=False, backend=None):

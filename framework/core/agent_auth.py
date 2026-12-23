@@ -68,6 +68,30 @@ def _check_key(key):
     return key
 
 
+def _reviewer_key(name):
+    """仅在获准的评审绑定下读取个人凭据。显式设置的环境变量优先。"""
+    value = os.getenv(name)
+    if value is not None:
+        return _check_key(value)
+    if name != "GEMINI_API_KEY":
+        raise ValueError("未设置评审模型密钥环境变量 " + name)
+    error = ("未设置 GEMINI_API_KEY，请检查 ~/.config/auto-chip/gemini-api-key "
+             "是否为本人所有的独立单行密钥文件，权限为 0600 或 0400")
+    try:
+        path = Path.home() / ".config/auto-chip/gemini-api-key"
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)):
+                raise ValueError(error)
+            # 最长 8192 字节，允许一个 LF 或 CRLF。多读一字节以拒绝超长内容。
+            value = stream.read(8195).decode("ascii")
+    except (OSError, RuntimeError, UnicodeError):
+        raise ValueError(error) from None
+    return _check_key(re.sub(r"\r?\n\Z", "", value))
+
+
 def _unique_fields(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -241,10 +265,7 @@ def credential(config, *, block=None, reviewer_model=None):
                 raise ValueError("所选评审模型不在当前基线中")
             name = settings.get("reviewer_api_key_env", {}).get(reviewer_model)
             if name:
-                value = os.getenv(name)
-                if not value:
-                    raise ValueError("未设置评审模型密钥环境变量 " + name)
-                return _check_key(value)
+                return _reviewer_key(name)
         return key
     if not config.get("allow_secret_mount"):
         raise ValueError("尚未授权 Agent 使用凭据，请核对 allow_secret_mount")

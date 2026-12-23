@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr
 import http.client
 import io
+import json
 import os
 from pathlib import Path
 import socket
@@ -80,6 +81,37 @@ class ModelProxyTests(unittest.TestCase):
             writer.sendall(b"data: second\n\n")
             writer.shutdown(socket.SHUT_WR)
             self.assertEqual(reply.read(), b"\ndata: second\n\n")
+
+    def chat(self, completion):
+        raw = json.dumps(completion).encode()
+        self.upstream_response(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                               + str(len(raw)).encode() + b"\r\n\r\n" + raw)
+        audit = model_proxy.new_audit("test", wire_api="chat_completions")
+        with model_proxy.serve(self.path, URL, KEY, "test", 10, audit=audit):
+            reply = self.request(body=b'{"model":"test","stream":true,"input":"review fixture"}')
+            data = reply.read()
+        return reply.status, data, audit
+
+    def test_chat_audits_the_upstream_reply_before_sending_events(self):
+        choice = dict(finish_reason="stop", message=dict(role="assistant", content='{"ok":true}'))
+        completion = dict(id="chatcmpl-1", model="test", choices=[choice],
+                          usage=dict(prompt_tokens=109, completion_tokens=12, total_tokens=121))
+        status, data, audit = self.chat(completion)
+        self.assertEqual(status, 200)
+        self.assertEqual(audit["source"], "gateway_https_chat_completions")
+        self.assertEqual((audit["requests"], audit["completed"], audit["error"]), (1, 1, None))
+        self.assertEqual((audit["input_tokens"], audit["output_tokens"]), (109, 12))
+        self.assertEqual(self.upstream.request.call_args.args[:2], ("POST", "/team/v1/chat/completions"))
+        self.assertFalse(json.loads(self.upstream.request.call_args.args[2])["stream"])
+        self.assertIn(b"response.completed", data)
+        for bad in (dict(completion, model="other"), dict(completion, choices=[dict(choice, finish_reason="length")]),
+                    dict(completion, error={"message":KEY}), dict(completion, choices=[dict(
+                        finish_reason="tool_calls", message=dict(role="assistant", tool_calls=[
+                            dict(id="call_1", type="function", function=dict(name="exec_command", arguments="{}"))]))])):
+            status, data, audit = self.chat(bad)
+            self.assertEqual((status, data), (502, b""))
+            self.assertTrue(audit["error"])
+            self.assertNotIn(KEY, str(audit))
 
     def test_reject_before_connect(self):
         with model_proxy.serve(self.path, URL, KEY, "test", 10):

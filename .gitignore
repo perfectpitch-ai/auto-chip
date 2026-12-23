@@ -15,6 +15,9 @@ blocks/*/runs/
 blocks/*/objects/
 blocks/*/history/
 **/auth.json
+# 个人 Gemini 凭据保存在仓库外，也排除误复制进来的文件和备份。
+gemini-api-key*
+.gemini-api-key.*
 .env
 .env.local
 *.log

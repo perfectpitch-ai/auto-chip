@@ -1,4 +1,4 @@
-"""每个 Agent 独占一个 Unix socket。仅宿主向固定的 Responses 网关提供凭据。"""
+"""每个 Agent 独占一个 Unix socket。仅宿主向固定的 HTTPS 网关提供凭据。"""
 from contextlib import closing, contextmanager, suppress
 import http.client
 from http.server import BaseHTTPRequestHandler
@@ -19,9 +19,11 @@ _MAX_INPUT = 8 * 1024 * 1024
 _MAX_OUTPUT = 32 * 1024 * 1024
 
 
-def new_audit(model, *, prefix=""):
+def new_audit(model, *, prefix="", wire_api="responses"):
     """宿主独占。只保留规范 ID、次数和计量值，不记录响应正文、请求头或错误消息。"""
-    return dict(source="gateway_https_responses", requested_model=model, expected_model=prefix+model, actual_model=None,
+    if wire_api not in ("responses", "chat_completions"):
+        raise ValueError("不支持的模型网关协议")
+    return dict(source="gateway_https_" + wire_api, requested_model=model, expected_model=prefix+model, actual_model=None,
                 model_version=None, requests=0, completed=0, error=None,
                 input_tokens=None, output_tokens=None, cost=None)
 
@@ -49,6 +51,11 @@ def _completion(audit, payload, header_model, key, *, stream):
     if not isinstance(data, dict) or data.get("status") != "completed":
         audit["error"] = "incomplete_response"
         return
+    _identity(audit, data, data.get("usage"), header_model, key)
+
+
+def _identity(audit, data, usage, header_model, key):
+    """只使用 HTTPS 上游原始响应的身份字段。"""
     model, version = data.get("model"), data.get("model_version")
     if not agent_auth.model_id(model) or key in model:
         audit["error"] = "missing_model"
@@ -63,7 +70,6 @@ def _completion(audit, payload, header_model, key, *, stream):
     if model != audit["expected_model"]:
         audit["error"] = "unexpected_model"
     audit.update(actual_model=model, model_version=version, completed=audit["completed"] + 1)
-    usage = data.get("usage")
     for name in ("input_tokens", "output_tokens"):
         value = usage.get(name) if isinstance(usage, dict) else None
         total = 0 if audit["completed"] == 1 else audit[name]
@@ -151,7 +157,25 @@ class _Responses(BaseHTTPRequestHandler):
         previous = audit["completed"]
         target = server.target
         started = False
+        chat = audit["source"] == "gateway_https_chat_completions"
+        upstream_mime = "application/json" if chat else mime
+        endpoint = "/chat/completions" if chat else "/responses"
         try:
+            if chat:
+                if audit["error"]:
+                    return self.send_error(409)
+                from . import reviewer_chat
+                try:
+                    if mime != "text/event-stream":
+                        raise ValueError("Codex 评审只使用流式入口")
+                    request = reviewer_chat.request(json.loads(body, object_pairs_hook=agent_auth._unique_fields))
+                    offered = {t["function"]["name"] for t in request.get("tools", [])}
+                    body = json.dumps(request, ensure_ascii=False).encode()
+                    if len(body) > _MAX_INPUT:
+                        raise ValueError("请求过长")
+                except (ValueError, RecursionError):
+                    audit["error"] = "unsupported_chat_request"
+                    return self.send_error(400)
             # HTTPSConnection 直接连接配置的网关，不继承代理，也不跟随重定向。
             with closing(http.client.HTTPSConnection(
                     target.hostname, target.port, timeout=min(120, server.limit),
@@ -160,25 +184,43 @@ class _Responses(BaseHTTPRequestHandler):
                 server.outgoing = upstream.sock
                 if server.stopped.is_set():
                     return
-                upstream.request("POST", target.path + "/responses", body, {
+                upstream.request("POST", target.path + endpoint, body, {
                     "Authorization": "Bearer " + server.key,
-                    "Content-Type": "application/json", "Accept": mime,
+                    "Content-Type": "application/json", "Accept": upstream_mime,
                 })
                 with upstream.getresponse() as reply:
                     if reply.status != 200:
                         audit["error"] = "gateway_http_%d" % reply.status
                         return self.send_error(reply.status if 400 <= reply.status < 600 else 502)
-                    if (reply.headers.get_content_type() != mime
+                    if (reply.headers.get_content_type() != upstream_mime
                             or "Content-Encoding" in reply.headers
                             or (reply.length or 0) > _MAX_OUTPUT):
                         return self.send_error(502)
                     secret = server.key.encode("ascii")
                     header_model = reply.headers.get_all("OpenAI-Model", [])
-                    if mime == "application/json":
+                    if upstream_mime == "application/json":
                         payload = reply.read(_MAX_OUTPUT + 1)
                         if len(payload) > _MAX_OUTPUT or reply.length or secret in payload:
                             return self.send_error(502)
-                        _completion(audit, payload, header_model, server.key, stream=False)
+                        if chat:
+                            try:
+                                raw = json.loads(payload, object_pairs_hook=agent_auth._unique_fields)
+                                events, usage = reviewer_chat.response(raw)
+                                if any(item["name"] not in offered for item in events[-1]["response"]["output"]
+                                       if item["type"] == "function_call"):
+                                    raise ValueError("未提供该工具")
+                                _identity(audit, raw, usage, header_model, server.key)
+                                if audit["error"]:
+                                    return self.send_error(502)
+                                payload = b"".join(b"data: " + json.dumps(event, ensure_ascii=False).encode()
+                                                   + b"\n\n" for event in events)
+                                if len(payload) > _MAX_OUTPUT or secret in payload:
+                                    raise ValueError("无效的转换结果")
+                            except (ValueError, RecursionError):
+                                audit["error"] = "invalid_chat_response"
+                                return self.send_error(502)
+                        else:
+                            _completion(audit, payload, header_model, server.key, stream=False)
                         started = True
                         self._headers(200, mime, len(payload))
                         return self.wfile.write(payload)

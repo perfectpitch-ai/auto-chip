@@ -81,7 +81,11 @@ def task_config(config, task):
         return config
     if not match or task.get("kind") != "review" or task.get("review_group") != match[1]:
         raise NeedsHuman("未能确定独立评审位，拒绝改用默认模型")
-    return dict(config, model=config["reviewer_models"][int(match[2])-1])
+    selected = dict(config, model=config["reviewer_models"][int(match[2])-1])
+    # 仅在已核对的评审路由上转换协议，不改变其他角色或重试时自动切换。
+    if (config.get("api_base_url"), selected["model"]) == ("https://ppaibb.space/v1", "gemini-4-neon"):
+        selected["reviewer_wire_api"] = "chat_completions"
+    return selected
 
 
 def _check_workspace(block, state, task):
@@ -134,7 +138,8 @@ def _audit_job(state, task, config, record):
     if record["exit_code"]:
         audit["error"] = audit.get("error") or "agent_exit_" + str(record["exit_code"])
         raise NeedsHuman("Agent 执行失败，请核对私有作业日志及模型调用记录")
-    confirmed = (audit.get("source") == "gateway_https_responses" and not audit.get("error")
+    expected_source = "gateway_https_" + config.get("reviewer_wire_api", "responses")
+    confirmed = (audit.get("source") == expected_source and not audit.get("error")
                  and reported.get("requested_model") == config["model"]
                  and audit.get("actual_model") == agent_auth.expected_model(config)
                  and type(audit.get("requests")) is int and audit["requests"] > 0

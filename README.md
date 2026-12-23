@@ -270,11 +270,11 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
 | `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
-| `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审单独绑定宿主变量 `GEMINI_API_KEY` |
+| `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审绑定 `GEMINI_API_KEY`，未设置时读取宿主个人密钥文件 |
 | `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
 | `response_model_prefixes` | 可选。按请求模型 ID 单独设置响应前缀，与统一前缀二选一 |
 
-Fastone 新建 Block 时可给 `init` 加上 [`--cli-profile ppaibb-gemini`](docs/reviewer-routing.md)。设计方案、验证方案和结果评审的第三席使用 `gemini-4-neon`，前两席使用 Astra 和 Sol。该模板需要在启动 Harness 的宿主环境提供 `GEMINI_API_KEY`。
+Fastone 新建 Block 时可给 `init` 加上 [`--cli-profile ppaibb-gemini`](docs/reviewer-routing.md)。设计方案、验证方案和结果评审的第三席使用 `gemini-4-neon`，前两席使用 Astra 和 Sol。Gemini 评审通过 Chat Completions 接口工作，优先使用宿主变量 `GEMINI_API_KEY`，未设置时读取仓库外的 `~/.config/auto-chip/gemini-api-key`（权限 `0600` 或 `0400`）。
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init` 或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 

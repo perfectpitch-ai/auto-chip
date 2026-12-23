@@ -8,15 +8,17 @@
 python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cli-profile ppaibb-gemini
 ```
 
-在新建的私有 `config/cli.json` 中填入普通角色使用的 ppaibb `api_key`。在启动 Harness 的宿主进程中单独提供 `GEMINI_API_KEY`。这把密钥须能在 ppaibb 上调用 Gemini。不要把它填进 JSON、命令行参数或 Agent 提示词。
+在新建的私有 `config/cli.json` 中填入普通角色使用的 ppaibb `api_key`。Gemini 评审使用独立密钥。将能在 ppaibb 上调用 Gemini 的密钥单独保存到宿主机个人配置文件 `~/.config/auto-chip/gemini-api-key`。文件只写一行密钥，由当前用户持有，权限为 `0600` 或 `0400`，禁止使用软链接和硬链接。请将个人文件保留在 Git 仓库外，避免将密钥写入 JSON、命令行参数或 Agent 提示词。
+
+若宿主进程已设置 `GEMINI_API_KEY`，框架优先使用该变量。只有未设置时才读取个人文件。显式设置为空或格式无效会报错。更新密钥后下一次检查或派发即生效。
 
 | 角色 | 请求模型 | 要求网关返回的模型 ID | 凭据 |
 | --- | --- | --- | --- |
 | 普通角色及 r1 | `openai.gpt-6.3-astra` | `global.openai.gpt-6.3-astra` | `api_key` |
 | r2 | `openai.gpt-6.2-sol` | `global.openai.gpt-6.2-sol` | `api_key` |
-| r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` |
+| r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` 或个人密钥文件 |
 
-模板按请求原名核对 Gemini。使用真实材料前，先用无敏感信息的任务确认账号能调用流式 Responses、工具和结构化输出，并核对 `response.completed` 中的模型 ID。若收到 `model_not_found`，请核对该密钥所属分组和获准的模型 ID。身份不符时该席位暂停，不会自动改用其他模型或凭据。
+模板按请求原名核对 Gemini。使用真实材料前，先用无敏感信息的任务确认该账号支持工具调用和结构化提交，并核对评审记录中的实际模型 ID。若收到 `model_not_found`，请核对该密钥所属分组和获准的模型 ID。身份不符时该席位暂停，不会自动改用其他模型或凭据。
 
 已有 Block 不要重新初始化。确认使用同一网关后，保留私有密钥，按模板更新 `reviewer_models`、`reviewer_api_key_env` 和 `response_model_prefixes`，移除原有的统一 `response_model_prefix`。修改前先结束或暂停已有运行，再按基线变更流程重新做隔离自测和复查。
 
@@ -34,7 +36,7 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cl
 }
 ```
 
-- 由部署方核实三种模型的规范 ID、网关的模型映射、源码传输与留存授权、预算和 Responses 协议兼容性。不要在字段中填凭据或任意参数。保留 `cli.json` 的 0600 权限，禁止提交该文件。
+- 由部署方核实三种模型的规范 ID、网关的模型映射、源码传输与留存授权、预算和网关协议兼容性。不要在字段中填凭据或任意参数。保留 `cli.json` 的 0600 权限，禁止提交该文件。
 - 原 `model` 继续用于输入检查、方案、接口、实现和修复。2.4、2.5、3.5 的 `r1`、`r2`、`r3` 分别绑定上述数组的三项。复核或重试沿用相同评审位。所有角色仍用一个 Codex 启动器和现有 HTTPS 网关。
 - `config/workflow.yaml` 中的 `max_parallel_agents` 控制并发数，模型绑定只看席位编号，与启动或完成顺序无关。单模型配置也可以并行运行三个独立会话。严格三模型配置即使串行运行，也须核对三个不同的模型身份。
 - 配置此字段就会启用严格身份检查及隔离证明。多于或少于三项、空值、重复 ID（含大小写差异）均拒绝。仅更新密钥可沿用既有基线，模型或网关变更须重新核对配置与证明。
@@ -45,11 +47,16 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cl
 
 若网关的请求 ID 和响应 ID 只相差已核实的固定命名空间，可在私有 `config/cli.json` 额外设置 `"response_model_prefix": "global."`。例如请求 `vendor/model-a` 时必须收到 `global.vendor/model-a`。该前缀只允许一个由字母、数字、下划线或连字符组成的名称及一个末尾分隔符（点、斜线或冒号）。前缀进入基线和隔离指纹，修改后必须重新核验。省略时请求 ID 和响应 ID 须完全一致。运行时不会根据响应自动猜测前缀。审计记录保留请求值、预期响应值和实收值。
 
-Fastone 代理向已配置的网关转发请求。它校验请求中的 `model`，并从 HTTPS 上游读取 JSON 响应或 SSE 的 `response.completed`。每次请求必须有且仅有一个状态为 `completed` 的完整响应，`model` 必须等于该席位预先固定的完整响应 ID。网关若提供 `OpenAI-Model` 响应头，应与正文一致。多个调用的实际模型与可选的 `model_version` 必须保持一致。各席位的模型 ID 还须互异。严格模式会拒绝只有 CLI 日志、自报模型、模型别名被改写、上游失败、缺失终止事件或响应身份冲突的评审。
+Fastone 代理检查每一次请求的 `model`。模型身份取自 HTTPS 网关的原始响应，按席位使用以下协议。
+
+- 常规席位走 Responses 接口。代理从 JSON 响应或 SSE 的 `response.completed` 读取模型，每次请求须收到唯一一份状态为 `completed` 的响应。
+- `https://ppaibb.space/v1` 的 `gemini-4-neon` 评审走 Chat Completions。代理将 Codex 请求中的消息、所需提交格式、可用终端工具及其调用历史转为 Chat 格式。每次上游请求须返回唯一一条正常结束的消息或完整工具调用。代理先检查原始模型和用量，再向容器返回 Codex 事件。审计来源为 `gateway_https_chat_completions`，用量来自 `prompt_tokens` 和 `completion_tokens`。最终 JSON 仍由框架检查结构、证据、来源和有效票。此路径只向模型提供终端工具，不提供专用图片查看工具。大型工程及依赖附图的评审需另行验证。
+
+网关返回的 `model` 必须等于该席位预先固定的完整响应 ID。网关若提供 `OpenAI-Model` 响应头，应与正文一致。多个调用的实际模型与可选的 `model_version` 必须保持一致。各席位的模型 ID 还须互异。严格模式会拒绝只有 CLI 日志、自报模型、模型别名被改写、上游失败、缺失终止事件或响应身份冲突的评审。
 
 **这些记录能核对网关报告的身份。** 若网关只是回显请求别名、隐藏路由或把多个别名映射到同一后端，响应本身无法证明实际后端独立。部署方需要核对网关的真实映射和版本记录，缺少依据时不得宣称完成了三个独立后端的实测。探针和 `doctor` 均不请求模型，也不验证账号权限或模型可用性。
 
-`state/jobs/agent/` 中保存私有作业记录。评审的 `model_audit` 随独立提交和评审报告保存，包含请求与响应模型、版本、请求数、完成数、状态、耗时和隔离证明摘要等。仅当上游每次都明示相应字段时才累计 `usage.input_tokens`、`usage.output_tokens` 和 `usage.cost_usd`。无法取得的计量值记录为 `null`，不据此估价。`confirmed` 表示本次作业的网关身份核对成功，评审内容与有效票还由后续规则判断。单模型直连时标为 `unverified`。
+`state/jobs/agent/` 中保存私有作业记录。评审的 `model_audit` 随独立提交和评审报告保存，包含请求与响应模型、版本、请求数、完成数、状态、耗时和隔离证明摘要等。仅当上游每次都明示相应字段时才累计输入和输出用量及 `usage.cost_usd`。无法取得的计量值记录为 `null`，不据此估价。`confirmed` 表示本次作业的网关身份核对成功，评审内容与有效票还由后续规则判断。单模型直连时标为 `unverified`。
 
 评审模型不可用或身份不一致时，调度器保存同批成功席位的独立记录并暂停评审。任务保留 `model_audit` 和等待原因，失败席位没有有效票。修复网关或权限后，使用 `resume --resolution ... --retry` 重试同批失败席位。修改模型等基线内容时，按基线更新流程重新探测、复查。
 
