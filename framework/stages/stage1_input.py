@@ -7,7 +7,7 @@ ORIGINALS = ['?input:requirements', 'input:spec', '?input:design_constraints', '
 def task(task_id, kind, role, role_type, deps, sources, outputs, purpose, **extra):
     """任务定义属于阶段；runner 只执行此处给出的授权合同。"""
     return dict(id=task_id, kind=kind, role=role, role_base=role, role_type=role_type,
-                deps=deps, sources=sources, outputs=outputs, purpose=purpose,
+                deps=list(deps), sources=list(sources), outputs=list(outputs), purpose=purpose,
                 status='PENDING', attempt=1, **extra)
 
 

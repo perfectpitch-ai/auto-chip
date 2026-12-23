@@ -12,7 +12,10 @@ from core.controller import Controller
 
 
 class ParallelAgents(unittest.TestCase):
-    setUp = votes.IssueReviewFlow.setUp
+    def setUp(self):
+        votes.IssueReviewFlow.setUp(self)
+        self.configure(6)
+
     tearDown = votes.IssueReviewFlow.tearDown
     enhanced = votes.IssueReviewFlow.enhanced
 
@@ -27,7 +30,8 @@ class ParallelAgents(unittest.TestCase):
 
     def test_independent_authors_and_reviewers_overlap_with_single_writer(self):
         groups = [('2.1', '2.2'), ('3.1', '3.2')]
-        groups.extend(tuple(f'{g}.r{i}' for i in range(1, 4)) for g in ('2.4', '2.5', '3.5'))
+        groups.append(tuple(f'{g}.r{i}' for i in range(1,4) for g in ('2.4','2.5')))
+        groups.append(tuple(f'3.5.r{i}' for i in range(1,4)))
         barriers = {ids: threading.Barrier(len(ids), timeout=10) for ids in groups}
         owner = threading.get_ident()
         save = self.s.save
@@ -58,24 +62,28 @@ class ParallelAgents(unittest.TestCase):
         with patch.object(self.s, 'save', side_effect=checkpoint):
             result = self.s.run(100)
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
-        self.assertEqual(result['counters'], dict(steps=23, agent_calls=17, sequence=23))
+        self.assertEqual(result['counters'], dict(steps=25, agent_calls=19, sequence=25))
         self.assertEqual(len(self.s.state['sessions']), 4)
         for ids in groups:
             order = [self.s.state['tasks'][k]['completed_order'] for k in ids]
-            self.assertEqual(order, sorted(order))
+            self.assertEqual(len(set(order)),len(ids))
+            if len(ids) < 6:
+                self.assertEqual(order, sorted(order))
 
     def test_config_and_step_bounds(self):
-        for value in (0, 4, True, '2'):
+        for value in (0, 7, True, '2'):
             self.configure(value)
             with self.assertRaisesRegex(a.HarnessError, 'max_parallel_agents'):
                 a.configs(self.block)
         self.configure(2)
-        self.s.run(6)
+        self.s.run(7)
         self.assertEqual(len(self.s.next_batch(10)), 2)
         self.assertEqual(len(self.s.next_batch(1)), 1)
         self.s.run(2)
         self.assertEqual(self.backend.agent_calls.count('2.4.r3'), 0)
-        self.assertEqual(self.s.state['counters']['steps'], 8)
+        self.assertEqual(self.s.state['counters']['steps'], 9)
+        self.assertIn('2.5.r1',self.backend.agent_calls)
+        self.s.run(2)
         self.s.run(1)
         self.assertEqual(self.s.state['tasks']['2.4']['status'], 'PENDING')
         self.assertEqual(self.backend.agent_calls.count('2.4.r3'), 1)
@@ -87,12 +95,12 @@ class ParallelAgents(unittest.TestCase):
 
     def test_calls_reserved_before_launch_cannot_overspend(self):
         path = self.block / 'config/project.yaml'
-        a.write_json(path, dict(a.read_json(path), max_agent_calls=7))
+        a.write_json(path, dict(a.read_json(path), max_agent_calls=8))
         result = self.s.run(100)
         self.assertEqual(result['status'], 'NEEDS_HUMAN')
-        self.assertEqual(result['wait']['failed_tasks'], ['2.4.r2', '2.4.r3'])
-        self.assertEqual(result['counters']['agent_calls'], 7)
-        self.assertEqual(len(self.backend.agent_calls), 7)
+        self.assertEqual(result['wait']['failed_tasks'], ['2.4.r2','2.4.r3','2.5.r1','2.5.r2','2.5.r3'])
+        self.assertEqual(result['counters']['agent_calls'], 8)
+        self.assertEqual(len(self.backend.agent_calls), 8)
         self.assertEqual(result['tasks']['2.4.r1'], 'DONE')
 
     def test_pause_mid_batch_keeps_all_started_results(self):
@@ -127,7 +135,7 @@ class ParallelAgents(unittest.TestCase):
         self.s.resume('retry failed reviewers', retry=True)
         result = self.s.run(100)
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
-        self.assertEqual(result['counters']['agent_calls'], 19)
+        self.assertEqual(result['counters']['agent_calls'], 21)
         self.assertEqual([self.backend.agent_calls.count('2.4.r'+str(i)) for i in (1, 2, 3)], [2, 1, 2])
         self.assertEqual(self.s.state['tasks']['2.4.r2']['submission_hash'], locked)
 
@@ -144,11 +152,12 @@ class ParallelAgents(unittest.TestCase):
                 data['issue_votes'] = [votes.answer(q, data, 'reject') for q in plan['questions']]
 
         self.enhanced(inject)
-        result = self.s.run(10)
+        self.s.run(13)
+        result = self.s.run(1)
         self.assertEqual(result['tasks']['2.4'], 'AWAITING_PEER')
-        self.assertFalse(any(k.startswith('feedback/') for k in self.s.state['artifacts']))
+        self.assertTrue(any(k.startswith('feedback/2.1-') for k in self.s.state['artifacts']))
         self.s = Controller(self.block, votes.F, self.s.agent_backend, self.backend.eda)
-        self.s.run(4)
+        self.s.run(1)
         for key in ('2.1', '2.2', '2.3.request', '2.3.offer', '2.3.confirm'):
             self.assertEqual(self.s.state['tasks'][key]['attempt'], 2)
         self.assertEqual(len(self.s.state['tasks']['2.3.request']['issue_ids']), 2)
@@ -175,7 +184,8 @@ class ParallelAgents(unittest.TestCase):
                 data['issue_votes'] = [votes.answer(q, data, 'reject') for q in plan['questions']]
 
         self.enhanced(inject)
-        result = self.s.run(14)
+        self.s.run(13)
+        result = self.s.run(2)
         self.assertEqual(result['tasks']['2.4'], 'AWAITING_PEER')
         self.assertEqual(self.s.state['tasks']['2.5']['challenge']['attempt'], 2)
         self.assertTrue(all(i['repairs'] == 0 for i in result['issues'].values()))
@@ -188,6 +198,54 @@ class ParallelAgents(unittest.TestCase):
         self.assertEqual(self.backend.agent_calls.count('2.4.r1'), 2)
         self.assertEqual(self.backend.agent_calls.count('2.5.r1'), 3)
 
+    def test_blocked_sides_keep_both_errors_and_prioritize_spec(self):
+        def run(block,framework,state,task):
+            packet,box=self.backend.agent(block,framework,state,task)
+            if task['id'] in ('2.1','2.2') and task['attempt']==1:
+                packet.update(status='BLOCKED',artifacts=[],
+                              notes='SPEC 优先级冲突' if task['id']=='2.1' else '验证执行异常')
+            return packet,box
+        self.s.agent_backend=run
+        result=self.s.run(100)
+        self.assertEqual(result['wait']['category'],'spec')
+        self.assertEqual(result['wait']['failed_tasks'],['2.1','2.2'])
+        with self.assertRaises(a.HarnessError):
+            self.s.resume('仅设计',route='replan-design')
+        self.s.resume('维持原要求',route='replan-both')
+        self.assertEqual(self.s.run(100)['status'],'COMPLETE')
+
+    def test_early_author_can_finish_but_alignment_waits_for_peer_revision(self):
+        def inject(task,data,plan):
+            if task['review_group']=='3.5':
+                return
+            if task['attempt']==1:
+                route = 'revise_design_plan' if task['review_group']=='2.4' else 'revise_verification_plan'
+                data.update(verdict=route,findings=[votes.finding(data,route)])
+            else:
+                data['issue_votes']=[votes.answer(q,data,'reject') for q in plan['questions']]
+
+        self.enhanced(inject)
+        delegate = self.s.agent_backend
+        early = threading.Event()
+        def run(block,framework,state,task):
+            if task['attempt']==1 and task['id']=='2.5.r3':
+                self.assertTrue(early.wait(10), '设计返修被未结束的验证评审阻塞')
+            packet,outbox = delegate(block,framework,state,task)
+            if task['id']=='2.1' and task['attempt']==2:
+                early.set()
+            if task['id']=='2.3.request' and task['attempt']==2:
+                for key in ('2.1','2.2'):
+                    self.assertEqual(state['tasks'][key]['attempt'],2)
+                    self.assertEqual(state['tasks'][key]['status'],'DONE')
+            return packet,outbox
+        self.s.agent_backend=run
+        result=self.s.run(100,until_stage='2')
+        self.assertEqual(result['tasks']['2.6'],'DONE',result['wait'])
+        self.assertEqual(result['tasks']['3.1'],'PENDING')
+        self.assertEqual(self.backend.agent_calls.count('2.3.request'),2)
+        self.s.run(100,until_stage='2')
+        self.assertNotIn('3.1',self.backend.agent_calls)
+
     def test_restart_after_reservation_counts_each_issue_once(self):
         def inject(task, data, plan):
             if task['review_group'] != '3.5':
@@ -199,7 +257,7 @@ class ParallelAgents(unittest.TestCase):
                 data['issue_votes'] = [votes.answer(q, data, 'reject') for q in plan['questions']]
 
         self.enhanced(inject)
-        self.s.run(22)
+        self.s.run(24)
         with patch('core.agent_runner.ThreadPoolExecutor', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.s.run(2)

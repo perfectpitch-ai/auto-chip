@@ -16,6 +16,8 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 **v0.3.0** 支持在单机上并行运行多个独立 Agent。评审先汇总意见、逐项计票，再把同一任务要处理的问题合并派发。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
+运行时可打开[执行监控网页](#monitor)，查看四阶段流程、并行任务和已生成的文件。
+
 ### RTL 编码规范
 
 设计 Agent 默认使用框架内的 [RTL 编码规范](framework/guidelines/rtl-coding-guidelines.md)。这份执行版按 [YouTheFreedom1999 的上游规范 b893e84](https://github.com/YouTheFreedom1999/verilog-asic-rtl-guidelines/blob/b893e84e87a9b449f63c5621281f0ae59f39a78d/docs/rtl-coding-guidelines.md) 整理，保留 37 条有效规则的 LE 编号、适用条件和建议项。无需联网或另设开关。
@@ -62,11 +64,13 @@ python3 -B -m unittest discover -s framework/tests -v
 | 阶段 | 步骤编号 | 做什么事 | 谁执行 |
 | --- | --- | --- | --- |
 | **阶段 1：输入检查** | `1` | 检查规格说明书及已启用的可选文档是否完整、无冲突，锁定本轮基线 | 输入检查 Agent |
-| **阶段 2：方案与接口** | `2.1` | 编写详细设计方案（不看独立验证约束） | 设计方案 Agent |
-| | `2.2` | 编写验证方案与机器验收矩阵 | 验证方案 Agent |
-| | `2.3` | 双方对接观测接口：验证提最小观测需求 → 设计给导出约定 → 验证确认 | 设计/验证方案 Agent |
-| | `2.4` | 3 位独立评审员给设计方案打分投票（汇总决定通过还是打回） | 方案评审 Agent × 3 |
-| | `2.5` | 3 位独立评审员给验证方案打分投票（与 `2.4` 都通过才进入阶段 3） | 方案评审 Agent × 3 |
+| **阶段 2：方案与接口** | `2.1` | 编写或增量修改详细设计方案，不读取独立验证约束 | 设计方案 Agent |
+| | `2.2` | 编写或增量修改验证方案和机器验收矩阵 | 验证方案 Agent |
+| | `2.3` | 收齐本轮方案后，验证提出功能与观测需求，设计回应，验证确认。有分歧就返修并重新对齐 | 设计、验证方案 Agent |
+| | `2.3.judge` | 判断是否仍需修改，决定评审设计、验证或双方，涉及 SPEC 决策时转人工 | 独立判断 Agent |
+| | `2.4` | 设计侧独立评审、计票和反馈 | 方案评审 Agent × 3 |
+| | `2.5` | 验证侧独立评审、计票和反馈，可与 `2.4` 并行 | 方案评审 Agent × 3 |
+| | `2.6` | 对照原始输入逐条核对双方终稿、接口和验收矩阵，通过后才进入阶段 3 | 独立一致性检查 Agent |
 | **阶段 3：实现与验证** | `3.1` | 编写或修复硬件设计代码（RTL） | 设计实现 Agent |
 | | `3.2` | 编写或修复验证环境（Testbench、参考模型、检查器等） | 验证实现 Agent |
 | | `3.3` | 编译工程、检查接口连接，并运行验证环境自检（含错误注入） | EDA 工具（容器内） |
@@ -247,7 +251,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `cli.json` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
-| `workflow.yaml` | 新建 Block 最多同时运行 3 个 Agent。按机器资源和网关限额调整 `max_parallel_agents` |
+| `workflow.yaml` | 新建 Block 默认最多同时运行 3 个 Agent。按机器资源和网关限额调整 `max_parallel_agents` |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
 
 <a id="agent-auth"></a>
@@ -415,18 +419,28 @@ python3 framework/harness.py status --block blocks/dma_demo
 
 ### 2.9 第 9 步：连续推进设计、验证与评审
 
-确认状态为 `READY` 后，放开步数上限继续推进：
+确认状态为 `READY` 后，可先运行到阶段 2 结束，检查两份方案后再启动实现。
 
 ```sh
-python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
+python3 framework/harness.py run --block blocks/dma_demo --until-stage 2 --max-steps 100
 python3 framework/harness.py status --block blocks/dma_demo
 ```
 
-**并行推理。** 设计与验证可并行编写方案（`2.1`、`2.2`），也可并行实现或修复工程（`3.1`、`3.2`）。在 `2.4`、`2.5`、`3.5` 各自的评审组内，三位评审员可同时审阅同一版材料，互相看不到对方的票。接口对接、评审裁决和 EDA 步骤仍按依赖顺序执行。
+`--until-stage 2` 只对这一次命令生效。若用尽步数时 `2.6` 尚未完成，继续运行上面的命令。确认 `2.6` 为 `DONE` 后，去掉阶段限制即可推进实现与验证。
 
-**方案评审。** `2.4` 和 `2.5` 分别审查本侧材料。先确认修改的一组显示 `AWAITING_PEER`，等另一组完成评审和必要的复核。调度器按设计方案、验证方案和接口请求汇总问题，两侧各改一次，再统一对接接口。需要人工处理或补充证据时，先处理阻塞。
+```sh
+python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
+```
 
-**实现修复。** 调度器收齐独立提交后，逐项核对事实与归因。若有争议，先复核再派发。例如 `3.5` 确认两项 RTL 问题和一项验证问题后，`3.1` 一次收到两项，`3.2` 只收到本侧一项。两侧提交完整快照后统一构建、自检、回归和复评。三个问题各计一次修复，分别核对进展与关闭依据。
+**方案修改与评审**
+
+1. 设计和验证可以同时修改。框架在同一基线下沿用各自的作者会话，提供本侧上一版完整稿和可编辑副本。作者只改受影响的章节，提交完整文件。
+2. 收齐本轮的完整稿后再对齐功能与接口。单侧返修时，另一侧沿用最近的完整稿。若设计重新组合了功能，即使端口不变，验证也要核对组合场景并按需更新方案和验收矩阵。
+3. `2.3.judge` 独立读取双方材料，发现遗漏就发回对应侧。对齐后首轮两组都评。复评时，只有本侧材料、共享功能和接口仍匹配有效的通过记录，且判断 Agent 确认不受影响，才可沿用该组结论。
+4. `2.4`、`2.5` 可并行评审，各组三人独立投票。复评时每组收到本侧完整材料和自该组上次送审以来的累计差异。先收到修改意见的一侧可先改。`AWAITING_PEER` 表示还在等待另一组结论，下一轮对齐仍要等双方交齐。
+5. 两组结论都有效后，`2.6` 对照全部原始输入进行一致性检查。偏差发回 `2.1`、`2.2` 或双方。需要改变 SPEC 时等待用户决定，见第 5.4 节。
+
+**实现修复。** `3.1` 与 `3.2` 可并行，`3.5` 的三位评审员也可同时审阅同一版材料。调度器收齐独立提交后，逐项核对事实与归因。若有争议，先复核再派发。例如 `3.5` 确认两项 RTL 问题和一项验证问题后，`3.1` 一次收到两项，`3.2` 只收到本侧一项。两侧提交完整快照后统一构建、自检、回归和复评。三个问题各计一次修复，分别核对进展与关闭依据。
 
 `--max-steps` 按任务计数，三位评审员各占一步，汇总裁决另占一步。省略该参数或设为 `1` 时只跑一个任务。连续运行时，`config/workflow.yaml` 中的 `max_parallel_agents` 限制同时运行的 Agent 数量。
 
@@ -434,10 +448,55 @@ python3 framework/harness.py status --block blocks/dma_demo
 
 | 返回状态 | 下一步怎么做 |
 | --- | --- |
-| `READY` | 只是达到了本次 `--max-steps 100` 上限，直接重跑同一条 `run` 命令即可继续（**不要再跑 `init`**） |
+| `READY` | 检查是否已到 `--until-stage` 指定的阶段或步数上限，按目标继续 `run`，无需重新初始化 |
 | `NEEDS_HUMAN` | 遇到需要人工拍板或修环境的问题，按 [第 5 章](#5-人工介入与故障排查) 处理后先 `resume` 再 `run` |
 | `PAUSED` | 之前触发了暂停，先 `resume` 再 `run` |
 | `COMPLETE` | 流程全部跑完，去第 10 步查看验收结果 |
+
+<a id="monitor"></a>
+#### 打开执行监控网页
+
+在能读取 Block 目录的机器上另开终端，从仓库根目录启动服务。只需 Python 3.9+，端口可改，默认 8765。
+
+```sh
+python3 monitor/server.py --block blocks/dma_demo --port 8088
+```
+
+打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/)。每个服务查看一个 Block。可以在 `init` 后启动，按 Ctrl+C 关闭网页服务不会中断调度。要看第 2.11 节的模拟结果，将路径换成 `blocks/demo_synthetic`。
+
+- 执行时前台页面每秒刷新，其他时候约每 3 秒刷新。进度按 12 个步骤统计，接口协商和多人评审分别合并显示。返工时进度可能回退，流程结束后单独显示验收结论。
+- 蓝色波形表示正在处理，紫色跳点表示思考，绿色对勾表示完成。金色光点沿流程线表示任务交接，流向右侧时表示发布了新文件。点评审节点可以看各个在执行席位的状态。
+- 紫色虚线从评审指向退回的步骤。出现回路后，流程图顶部显示轮次和本轮实际走过的路径。用左右箭头切换轮次，点「回放路径」逐步点亮卡片。回放时进度和文件保持当前版本，悬停卡片可查看所选轮次的路径。
+- 回路依据裁决和目标任务的启动事件识别。同批退回两侧记为一轮，未启动的决定不画线。复核和追加种子显示为自环，人工回退需要原等待检查点可读。这里的轮次统计回退过程，各问题的整改次数由调度器单独计算。「已复评」表示再次作出裁决，仍可能继续返工。
+- 每张卡片第二行显示本轮进度。方案阶段显示材料、需求和评审收件数，工程阶段显示文件和自检数。3.4 的“已测”按验收矩阵中的必测检查点去重统计，失败也算已测。点开卡片可查看通过数。功能覆盖率和代码覆盖率来自覆盖率工具，缺数据时显示 `—`。
+- 多配置、多种子运行中，“上报”统计各组合的检查记录。一个检查点在全部组合都有结果才算已测。覆盖率取各目标和组合中的最低值。追加种子时先显示增量，结束后显示合并结果。
+- 执行中的数量仅供观察。监控读取当前尝试的工具结果和 VCS 日志里完整的 `HARNESS_CHECK` 行。每次每步最多采样前 128 个组合、共 4 MiB，大日志仅读取开头和末尾。工具尚未写出、日志缓冲或超出采样范围时，进度可能滞后。结束后改用完整检查点中的执行报告。
+- Fastone 上只按本次作业状态和 CLI 输出中已写完的事件类型细分活动。只有明确的推理开始事件才会显示“思考中”，缺少事件时显示“处理中”。页面不返回 Agent 日志、推理内容或工具参数。交接动效依据检查点变化，不能用来判断网络请求何时发出。
+- 运行完成的合成示例可以点击“播放动效”，或在网址后加 `?replay=1` 自动播放。对包含修复的合成示例，加 `?replay=loop` 可直接从首次退回前的结果评审开始。演示按预设节奏展示各类活动，真实 Block 不提供模拟播放。
+- 将鼠标悬停在卡片上，或用 Tab 键聚焦，可查看当前步骤的职责、运行摘要和关键文件。摘要随进度更新，移开鼠标或按 Esc 收起。
+- 点击顶部 [Agent 交互](http://127.0.0.1:8088/#agents) 查看交接时间线，也可点流程卡片后选「查看交互」。按收发阶段、评审或反馈筛选，点记录查看各方提供的材料、任务摘要和需提交的成果。右侧「+N」表示还有 N 个来源，评审席位使用相同材料时合并显示。新记录到达时保留手动选中的交接。
+- 交接按任务启动时间排列。服务核对本次任务包与启动检查点，用材料名和版本匹配当时的提供方。记录反映调度器下发的授权材料，不能证明 Agent 何时读取。只展示可公开给监控人员的材料名、受控反馈摘要和裁决结果。历史文件保留名称，带箭头的当前版本可预览。缺失或无法核实的任务包会提示并略过。合成示例可以用 `?replay=loop#agents` 查看返工时的交接。
+- 点击顶部 [用量与耗时](http://127.0.0.1:8088/#metrics) 查看本次运行的 Token 总量、各模型的输入与输出、调用次数和占比。悬停流程卡片也能看到该步骤的累计用量和耗时。展开时间轴中的步骤，可查看每轮任务、评审席位、模型、起止时间和作业耗时。
+- Token 按网关上报的输入和输出累计，通常在作业结束后更新。同一作业的副本只计一次，返工和重试分别计入。缺失值显示为 `—`，`≥` 表示只统计到部分用量。模型身份无法核实时单独归类。直连 CLI 的单次自报值只在步骤详情中供参考，不计入总量。
+- 总历时从运行启动算起，包含等待。暂停、等待人工或分步停止时，计时停在最近检查点，恢复后计入中间间隔。阶段和步骤的执行耗时按调度记录合并重叠区间，含同批任务等待收件的时间。单个作业的起止时间由执行环境记录，两者可能不同。
+- 点流程节点筛选右侧文件，点文件预览方案、RTL、验证代码、报告或交付清单。只展示当前轮已发布的选定文本，单份预览最多 256 KiB。原始日志、波形、私有配置和工作区不通过网页提供。
+- 页面供获准同时查看设计与验证材料的人员使用。服务只监听本机，不提供调度操作。若 Block 在远程服务器上，在服务器启动上述命令，然后在本机执行 `ssh -N -L 8088:127.0.0.1:8088 user@server`，把 `user@server` 换成实际 SSH 地址，再打开同一网址。
+
+在 Fastone 等多人共享的主机上，建议用私有 Unix 套接字。先在远端创建仅本人可用的目录，然后启动服务。
+
+```sh
+runtime=$(mktemp -d /tmp/auto-chip.XXXXXXXX)
+echo "$runtime/monitor.sock"
+python3.12 -B monitor/server.py --block blocks/dma_demo --socket "$runtime/monitor.sock"
+```
+
+将下方示例中的套接字路径替换为上一步输出的绝对路径，在本地执行转发命令并访问 [本地监控](http://127.0.0.1:8877/)。
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/monitor.sock fastone
+```
+
+网页服务独立放在 `monitor/`，不会改变 `framework/` 的版本哈希。已有部署可以单独复制该目录。运行监控测试用 `python3 -B -m unittest discover -s monitor -v`。
 
 ### 2.10 第 10 步：查看报告、代码与最终交付包
 
@@ -449,6 +508,7 @@ python3 framework/harness.py status --block blocks/dma_demo
 | **Block 验收报告（人读）** | `blocks/dma_demo/delivery/<run_id>/Block验收报告.md` |
 | **完整冻结交付包与复现入口** | `blocks/dma_demo/delivery/<run_id>/` |
 | 方案、接口约定、执行与覆盖率、修复记录 | `blocks/dma_demo/runs/<run_id>/documents/` |
+| 对齐、评审范围和一致性检查记录 | `blocks/dma_demo/runs/<run_id>/interface/` 下的 `alignment.json`、`plan-judge.json`、`plan-audit.json` |
 | 正式设计与验证工程代码 | `blocks/dma_demo/runs/<run_id>/engineering/` |
 | 三人评审原始打分与投票记录 | `blocks/dma_demo/runs/<run_id>/reviews/` |
 | 工具日志、波形与冻结证据 | `blocks/dma_demo/runs/<run_id>/evidence/` |
@@ -544,6 +604,7 @@ PY
 | `isolation-probe` | 实际拉起容器探测读写隔离边界（`--target` 可选 `agent` / `eda` / `both`） | `python3 framework/harness.py isolation-probe --block blocks/dma_demo --target both` |
 | `run` | 从当前状态继续推进，默认只跑 1 个内部任务 | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 1` |
 | `run --max-steps N` | 在预算内连续推进最多 N 个任务（每位评审员也算 1 个任务） | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 100` |
+| `run --until-stage N` | 在阶段 `1` 或 `2` 通过后返回，仍受单次步数上限约束 | `python3 framework/harness.py run --block blocks/dma_demo --until-stage 2 --max-steps 100` |
 | `status` | 只读查看当前 `run_id`、全局状态、各步骤进度、问题计数和验收结论 | `python3 framework/harness.py status --block blocks/dma_demo` |
 | `pause` | 等当前一批任务结束并保存结果后暂停，不强杀工具 | `python3 framework/harness.py pause --block blocks/dma_demo` |
 | `resume` | 解除暂停或提交人工处理决定，把状态切回 `READY`（不会自动启动 `run`） | `python3 framework/harness.py resume --block blocks/dma_demo` |
@@ -557,9 +618,10 @@ PY
 | `--resolution '说明'` | 记录人工处理原因与依据（写进审计历史） | 处于 `NEEDS_HUMAN`、指定路由或追加修复次数时**必填** |
 | `--accept-changes` | 承认输入文档、配置或框架代码已修改，锁定新基线 | 修改了 `inputs/`、`config/` 或 `framework/` 后使用；当前版本会从阶段 1 重新检查，但保留旧问题计数和历史 |
 | `--retry` | 给当前卡住的任务开新尝试。同批多席执行失败时重试这些席位，卡在汇总裁决时重跑整组评审 | Agent 认证、超时或格式问题已修好时用。**不会重跑 EDA 仿真** |
-| `--route replan-design` | 退回 `2.1`（设计方案）重做并重评 | 设计方案本身有缺陷 |
-| `--route replan-verification` | 退回 `2.2`（验证方案）重做并重评 | 验证方案本身有缺陷 |
-| `--route replan-interface` | 退回 `2.3`（接口对接）重新提出最小观测请求 | 观测信号或采样语义约定有问题 |
+| `--route replan-design` | 退回 `2.1` 修改设计方案 | 设计方案有缺陷 |
+| `--route replan-verification` | 退回 `2.2` 修改验证方案和验收矩阵 | 验证方案有缺陷 |
+| `--route replan-both` | 退回 `2.1` 和 `2.2`，收齐改稿后重新对齐 | 双方都需要修订 |
+| `--route replan-interface` | 从 `2.3.request` 重新对齐功能与接口 | 功能组合、观测信号或采样约定有问题 |
 | `--route retest` | 退回 `3.3`（编译自检），随后按结果跑 `3.4`（回归）和 `3.5`（结果评审） | EDA 许可证、构建环境或证据采集恢复后重跑工具 |
 | `--route repair-design` | 退回 `3.1`（设计实现）做设计修复 | 仅可在 `3.5`（结果评审）等待点使用 |
 | `--route repair-verification` | 退回 `3.2`（验证实现）做验证修复 | 仅可在 `3.5`（结果评审）等待点使用 |
@@ -575,7 +637,7 @@ PY
 | 状态 | 含义 | 下一步 |
 | --- | --- | --- |
 | `NOT_STARTED` | 刚初始化，尚未跑过第一次 `run` | 准备好输入和配置后执行 `run` |
-| `READY` | 一切正常、可以继续（上次可能只是到了 `--max-steps`） | 直接继续 `run`，不需要 `resume` |
+| `READY` | 可以继续，可能已达到 `--max-steps` 或 `--until-stage` 限制 | 直接继续 `run`，不需要 `resume` |
 | `RUNNING` | 记录了任务进行中（CLI 意外崩溃也可能残留此状态） | 先确认没有另一个调度进程在跑，再执行 `run` 接续原任务 |
 | `PAUSED` | 已在两批任务之间安全暂停 | 先 `resume`，再 `run` |
 | `NEEDS_HUMAN` | 遇到必须人工处理的卡点 | 按 [第 5 章](#5-人工介入与故障排查) 排查并带 `--resolution` 执行 `resume`，再 `run` |
@@ -642,9 +704,9 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `api_base_url` | `null` | `api_key` 模式默认 `https://api.openai.com/v1`。`aicli` 模式必须显式指定与凭据绑定的网关 |
 | `allow_secret_mount` | `false` | 明确授权 Agent 使用所选凭据，仅使用旧版认证方式时设置为 `true` |
 | `timeout_seconds` | `null` | 单次 Agent 任务超时秒数（正整数） |
-| `role_files` | 7 类角色路径映射 | 对应 `input_check`、`design_plan`、`verification_plan`、`design_impl`、`verification_impl`、`plan_reviewer`、`result_reviewer`，路径相对 `framework/` |
+| `role_files` | 7 类可配置角色的路径映射 | 对应 `input_check`、`design_plan`、`verification_plan`、`design_impl`、`verification_impl`、`plan_reviewer`、`result_reviewer`，路径相对 `framework/`。另有 `plan_judge` 与 `plan_auditor` 固定使用内置角色文件 |
 
-> **文件模式的认证刷新提醒**  认证文件首次复制到角色会话目录（`workspaces/<role>/session/auth.json`）后会保留下来；以后更换宿主机认证内容时不会自动覆盖已有会话副本，更新方式见 [5.3 节](#53-容器异常与认证失效排查方法)。
+> **文件模式的认证刷新提醒**　专用认证文件首次复制到角色会话目录（`workspaces/<role>/session*/auth.json`）后会保留。更换宿主机认证内容时不会自动覆盖已有会话副本，更新方式见 [5.3 节](#53-容器异常与认证失效排查方法)。
 
 ### 4.5 `tools.yaml` 专有字段与工具适配接口
 
@@ -681,7 +743,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `stagnant_repair_limit` | `2` | 同一问题连续 2 次修复没有目标进展时停止 |
 | `total_repair_limit` | `3` | 同一问题累计 3 次修复仍未解决时停止 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
-| `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `3`。设为 `1` 或沿用缺少该字段的旧配置时串行执行 |
+| `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `6`。设为 `1` 或沿用缺少该字段的旧配置时串行执行 |
 
 可按需调整 `max_auto_steps` 和 `max_parallel_agents`。并发数与评审人数独立，设为 `1` 仍须收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
 
@@ -703,7 +765,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 ### 5.1 每次卡住时，先按这个顺序查
 
-先跑 `python3 framework/harness.py status --block blocks/<模块名>`，记下 `run_id`、`wait.task_id`、`wait.category` 和 `wait.reason`。并行评审遇到执行故障时，`wait.task_id` 指向首个失败席位，`wait.failed_tasks` 列出本批全部失败席位。建议按下表顺序排查。
+先跑 `python3 framework/harness.py status --block blocks/<模块名>`，记下 `run_id`、`wait.task_id`、`wait.category` 和 `wait.reason`。并行任务遇到执行故障时，查看 `wait.failed_tasks` 中的失败任务，区分评审席位和返修作者。建议按下表顺序排查。
 
 | 排查顺序 | 查看位置 | 看什么 |
 | --- | --- | --- |
@@ -722,9 +784,10 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | 遇到什么情况 | 重点看哪里 | 怎么处理 | 怎么恢复继续 |
 | --- | --- | --- | --- |
 | **输入读不到、为空、还是占位符或版本冲突** | CLI 报错、`inputs/` 文件、`project.yaml` 路径 | 修正原文或路径 | 还没首次 `run`：修好直接 `run`；已运行过：用 `--accept-changes`（见 5.4A） |
-| **SPEC 有歧义、漏需求或约束冲突**（阶段 1 或评审打回） | 输入/方案问题清单里的原文位置与条款号 | **必须直接改 `inputs/` 原文**，别只在 `--resolution` 里口头回答 | `resume --accept-changes --resolution ...` 后 `run`（从阶段 1 重查） |
-| **设计方案有缺陷**（卡在 `2.4`） | 详细设计方案、问题清单、接口约定、三人评分 | 退回设计方案 Agent 修改（若涉及改需求，先改原文） | 原文未变：`--route replan-design`；改了原文：`--accept-changes` |
-| **验证方案或观测接口有缺陷**（卡在 `2.5` 或 `3.5`） | 验证方案问题、验收矩阵、自检/覆盖计划、接口问题清单 | 退回验证方案 Agent 或接口对接重做 | `--route replan-verification` 或 `--route replan-interface` |
+| **原始输入有误**（`wait.category=input`） | 输入问题清单、原文位置与条款号 | 修改 `inputs/` 原文 | `resume --accept-changes --resolution ...` 后 `run`，从阶段 1 重查 |
+| **需要用户决定是否更改 SPEC**（`wait.category=spec`） | `wait.reason`、相关原文与建议变更 | 决定维持原要求或修改原文，见 5.4A | 维持原要求时指定一侧或双方返修，改原文时用 `--accept-changes` |
+| **设计或验证方案有缺陷** | 双方方案、验收矩阵、对应的评审或一致性检查意见 | 按责任范围返修 | `--route replan-design`、`replan-verification` 或 `replan-both` |
+| **观测接口有缺陷** | 观测请求、导出约定与接口问题清单 | 从验证请求开始重新对齐 | `--route replan-interface` |
 | **Agent 报错退出、认证失败、超时或提交格式不对**（常卡在 `.rN` 评审点） | `state/jobs/agent/` 日志、`task.json`、`submission.json` 与 Schema 报错 | 先修外部环境；若要改超时/镜像/角色说明，属于基线变更 | 未改配置/框架：`--retry`；改了配置/框架：`--accept-changes` |
 | **设计或验证代码实现受阻**（已转入 `3.5`） | 本侧实现问题清单、工程清单、修复记录 | 退回对应实现 Agent 修复；需改需求则先改原文 | `--route repair-design` 或 `repair-verification`（可配受控 `--feedback`） |
 | **编译、连接、自检或采样语义出错**（卡在 `3.5`） | 构建与接口检查记录、自检记录、编译日志、预期/实际 checker、波形 | 代码错交对应实现侧；接口约定错退回接口；工具适配错修适配器 | 分别用 `repair-design`、`repair-verification`、`replan-interface` 或 `retest` |
@@ -752,7 +815,7 @@ docker logs "$HARNESS_JOB_CONTAINER"
 
 - **本地 CLI 配置**。使用 ppaibb 个人文件时，分别更新对应密钥文件。旧配置可直接更新私有 `config/cli.json` 的 `api_key`。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
 - **旧版环境变量或 aicli**。更新宿主机环境变量或重新运行 `aicli init`，在调度器的运行环境里执行 `doctor`。新作业会重新读取密钥。仅轮换密钥时无需修改基线，已结束的失败任务可用 `resume --retry`。切换认证方式、变量名、网关或模型时，按基线变更处理。已启动的作业不会收到新密钥。
-- **专用认证文件**。认证失效时，核对宿主机 `auth_file`、模型权限和出口网络。由于框架首次把认证复制到 `workspaces/<role>/session/auth.json` 后不会自动覆盖，更新宿主机认证文件后，必须在**该角色容器已停止**的前提下，由授权维护者同步更新对应角色的 `session/auth.json`（切勿把认证文件放进 `inputs/`、证据、反馈或交付目录）。如果改了 `auth_file` 路径、模型或镜像，按基线变更处理。
+- **专用认证文件**。认证失效时，核对宿主机 `auth_file`、模型权限和出口网络。更新宿主机认证文件后，须在**该角色容器已停止**的前提下，由授权维护者同步更新对应会话的 `workspaces/<role>/session*/auth.json`。切勿把认证文件放进 `inputs/`、证据、反馈或交付目录。更改 `auth_file` 路径、模型或镜像时，按基线变更处理。
 
 **3. 重跑隔离探针**：修改环境后想重跑 `isolation-probe`，先确认旧探针容器已退出，把旧的 `state/probes/<target>/` 移走留存后再重跑，避免把旧日志误当成本次结果。
 
@@ -770,6 +833,16 @@ python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 
 > 任何对 `inputs/`、`config/` 或 `framework/` 内容的改动都会改变基线哈希，系统会保守地从阶段 1 重新检查并使下游旧结论失效。
 
+**阶段 2 等待 SPEC 决策时**，先看 `status` 的 `wait.category` 和 `wait.reason`。若类别为 `spec`，决定批准新机制时，先修改原文并同步受影响的必验范围，再按上例接受变更。若决定维持现有要求，例如不增加仲裁机制，可把双方方案都退回修改。
+
+```sh
+python3 framework/harness.py resume --block blocks/dma_demo \
+  --route replan-both --resolution '维持原 SPEC，不增加仲裁机制，双方按原条款修改'
+python3 framework/harness.py run --block blocks/dma_demo --until-stage 2 --max-steps 100
+```
+
+只需一侧修改时可选 `replan-design` 或 `replan-verification`，返修范围须覆盖所有仍在等待的方案作者。`--retry` 无法代替 SPEC 决策。若类别为 `input`，必须修改原文。
+
 #### 场景 B：环境恢复后重跑 / 评审任务故障后重试 / 取消暂停
 
 - **EDA 许可证恢复，卡在 `3.5`，配置没改**（用 `--route retest` 从 `3.3` 重跑工具；只用 `--retry` 只会拿旧证据再评一次，不会重跑仿真）：
@@ -780,7 +853,7 @@ python3 framework/harness.py resume --block blocks/dma_demo \
 python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 ```
 
-- **某位评审 Agent 认证失败或超时（例如卡在 `2.4.r1`），环境已修好且配置没改**。单席重试会保留同组已成功锁定的提交。若卡在汇总裁决任务 `2.4`，使用 `--retry` 会重跑整组评审。
+- **某位评审 Agent 认证失败或超时（例如卡在 `2.4.r1`），环境已修好且配置没改**。单席重试会保留同组已成功锁定的提交。若汇总裁决任务 `2.4` 执行失败，使用 `--retry` 会重跑整组评审。若等待的是 SPEC 决策，请按场景 A 处理。
 
 ```sh
 python3 framework/harness.py resume --block blocks/dma_demo \
@@ -885,8 +958,8 @@ harness-project/
 │   ├── adapters/                     # 内置 VCS/URG 适配器和工程格式说明
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
 │   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
-│   ├── roles/                        # 7 类 Agent 角色说明
-│   ├── schemas/                      # 11 份 JSON Schema 校验合同
+│   ├── roles/                        # 9 类 Agent 角色说明
+│   ├── schemas/                      # 13 份 JSON Schema 校验合同
 │   ├── templates/                    # 21 份过程文档模板与 sections.json
 │   ├── tests/                        # 单元测试与隔离测试
 │   ├── AGENTS.md                     # 给 Agent 看的任务执行约束
@@ -928,7 +1001,7 @@ runs/<run_id>/                          # [本轮正式产物]
   manifest.json                         #   有效产物与版本清单
   tasks/<task_id>-a<attempt>/           #   task.json、submission.json、tool-result.json、decision.json
   issues/                               #   各阶段问题清单及跨轮次账本 ledger.json
-  interface/                            #   observation-request.json 与 observation.json
+  interface/                            #   请求、导出、确认、对齐、评审范围和一致性检查记录
   reviews/<group>-a<attempt>/           #   三位评审员独立锁定记录与汇总 decision.json
   feedback/<task_or_round>.json         #   过滤后的受控反馈
   documents/                            #   正式 Markdown 文档与机器验收矩阵 acceptance.json
@@ -952,13 +1025,13 @@ history/                                # [不可变历史库]
 
 ### 6.2 正式文档与模板去向表
 
-框架内置的 21 份文档模板和 11 份 JSON Schema 都不需要用户手工填写，全部由 Agent 或调度器在运行中自动生成和校验：
+框架内置 21 份过程文档模板和 13 份 JSON Schema。运行时由 Agent 或调度器生成产物并自动校验。
 
 | 生成的正式文档 | 保存位置与用途 |
 | --- | --- |
 | 共同输入基线、输入问题清单 | `runs/<run_id>/documents/`；记录本轮输入范围、缺项与原文修改点 |
-| 详细设计方案、验证方案 | 同上；评审通过后作为阶段 3 实现的依据 |
-| 设计方案问题清单、验证方案问题清单、接口对接问题清单 | 同上；按权限独立记录阶段 2 问题，交方案评审裁决 |
+| 详细设计方案、验证方案 | 同上。两组评审结论有效且 `2.6` 通过后，作为阶段 3 实现的依据 |
+| 设计方案问题清单、验证方案问题清单、接口对接问题清单 | 同上。按权限独立记录阶段 2 问题及本轮对齐结果 |
 | 验证观测接口约定 | 同上；记录双方采样和事件语义约定（机器可读版在 `interface/`） |
 | 设计方案评审报告、验证方案评审报告 | 同上；三人独立评分的汇总报告（原始评分在 `reviews/`） |
 | 设计实现问题清单、验证实现问题清单 | 同上；记录 `3.1`/`3.2` 遇到的阻塞问题，交 `3.5` 裁决 |

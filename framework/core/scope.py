@@ -126,7 +126,7 @@ def view(baseline, task):
     group=task.get('review_group', '')
     if task['id'] in ('2.1','2.3.offer') or group=='2.4':
         return {'scope/design.json':baseline['design_scope_sha']}
-    if task['id'] in ('1','2.2','2.3.confirm') or group in ('2.5','3.5'):
+    if task['id'] in ('1','2.2','2.3.confirm','2.3.judge','2.6') or group in ('2.5','3.5'):
         return {'scope/approved.json':baseline['scope_sha']}
     return {}
 

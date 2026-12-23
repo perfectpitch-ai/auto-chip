@@ -1,0 +1,17 @@
+{
+  "type":"object",
+  "properties":{
+    "offer_hash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "action":{"enum":["accept","revise_design","revise_verification","revise_both"]},
+    "issues":{"type":"array","items":{"type":"object",
+      "properties":{
+        "id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+        "field":{"enum":["behavior","requirement_ids","requirement_id","fields","sample","clock","edge","reset","ordering","transaction_identity","concurrency","cancellation","retry","valid_field","meaning","missing"]},
+        "problem":{"enum":["missing_binding","wrong_binding","width_mismatch","timing_mismatch","encoding_mismatch","behavior_mismatch","missing_item","requirement_mismatch"]},
+        "signals":{"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}}
+      },
+      "required":["id","field"],"additionalProperties":false
+    }}
+  },
+  "required":["offer_hash","action","issues"],"additionalProperties":false
+}

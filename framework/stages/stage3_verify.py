@@ -14,9 +14,9 @@ VERIFICATION_ISSUES = 'docs/验证实现问题清单.md'
 
 def definitions():
     items = [
-        task('3.1','agent','design-impl','design_impl',['2.4','2.5'],[DP],
+        task('3.1','agent','design-impl','design_impl',['2.6'],[DP],
              ['engineering/design/*',DESIGN_ISSUES], '依据已批准方案和 AGENTS.md 中的 RTL 编码规范实现并自查 RTL 与观测适配，阻塞记录后进入 3.5。'),
-        task('3.2','agent','verification-impl','verification_impl',['2.4','2.5'],[VP],
+        task('3.2','agent','verification-impl','verification_impl',['2.6'],[VP],
              ['engineering/verification/*',VERIFICATION_ISSUES], '按已评审验证方案实现参考模型、激励、检查器、自检与覆盖采集；阻塞送 3.5。'),
         task('3.3','eda','executor','',['3.1','3.2'],['engineering:*',VP,ACC],[],
              '构建、连接与观测语义检查、验证环境自检；通过才进入 3.4，其余送 3.5。'),

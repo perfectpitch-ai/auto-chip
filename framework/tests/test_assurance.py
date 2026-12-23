@@ -208,7 +208,7 @@ class ScopeTests(unittest.TestCase):
         c=self.controller
         c.start()
         with self.assertRaises(a.HarnessError):schedule(c,'default',[7])
-        c.run(18)
+        c.run(20)
         state=c.state
         self.assertEqual(state['tasks']['3.4']['status'],'DONE')
         with self.assertRaises(a.HarnessError):schedule(c,'default',[7])

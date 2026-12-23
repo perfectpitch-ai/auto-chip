@@ -72,12 +72,14 @@ def main(argv=None):
         if name=='add-seeds':
             command.add_argument('--config',required=True)
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
-        if name=='run':command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
+        if name=='run':
+            command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
+            command.add_argument('--until-stage',choices=['1','2'],help='在指定阶段通过时返回，不派发下一阶段')
         if name=='resume':
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
             command.add_argument('--retry',action='store_true',help='创建新尝试；不使用同一个已结束外部作业')
-            command.add_argument('--route',choices=['replan-design','replan-verification','replan-interface','retest','repair-design','repair-verification'])
+            command.add_argument('--route',choices=['replan-design','replan-verification','replan-both','replan-interface','retest','repair-design','repair-verification'])
             command.add_argument('--issue',help='人工追加轮次所针对的问题 ID')
             command.add_argument('--extra-repairs',type=int,default=0,help='人类明确批准的额外修复次数；保留历史计数')
             command.add_argument('--feedback',type=Path,help='人工指定修复方时可提供严格格式的受控反馈 JSON')
@@ -105,7 +107,7 @@ def main(argv=None):
                     result=schedule(scheduler,args.config,args.seed)
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
-                    result=scheduler.run(args.max_steps)
+                    result=scheduler.run(args.max_steps, until_stage=args.until_stage)
                 elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None)
                 elif args.command=='archive':
                     if not scheduler.state:raise HarnessError('尚未启动')

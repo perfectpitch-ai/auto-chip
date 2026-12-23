@@ -76,11 +76,21 @@ class SyntheticBackend:
                 content='# '+Path(name).stem+'\n\n'+'\n'.join('## '+h+'\n\n合成测试内容，引用 REQ-001；此文件不用于真实设计。\n' for h in headings)
             elif name.endswith('acceptance.json'):
                 content=json.dumps(acceptance_spec(state['baseline']['inputs']))
-            elif name.endswith('observation-request.json'):
-                content=json.dumps(observation(reference))
-            elif name.endswith('observation.json'):
-                value=observation(reference);value['request_hash']=state['artifacts']['contracts/observation-request.json']['sha256']
+            elif name.endswith(('observation-request.json','observation.json')):
+                value=observation(reference)
+                value['features']=[dict(id='F1',requirement_ids=[reference],behavior='按条件提交事务')]
+                if name.endswith('observation.json'):
+                    value['request_hash']=state['artifacts']['contracts/observation-request.json']['sha256']
                 content=json.dumps(value)
+            elif name.endswith('confirmation.json'):
+                content=json.dumps(dict(offer_hash=state['artifacts']['contracts/observation.json']['sha256'],
+                                        action='accept',issues=[]))
+            elif name.endswith('plan-judge.json'):
+                content=json.dumps(dict(action='review',scope='both',reason='初版或双方受影响，需并行评审',findings=[]))
+            elif name.endswith('plan-audit.json'):
+                matrix=json.loads(Store(block).get(state['artifacts']['contracts/acceptance.json']['sha256']))
+                content=json.dumps(dict(action='approve',scope='none',reason='已核对完整输入与双方终稿无偏离',
+                                        findings=[],checked_ids=[r['id'] for r in matrix['requirements']]))
             else:raise AssertionError(name)
             path=outbox/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(content)
             packet['artifacts'].append({'path':name,'name':name,'kind':'document' if name.startswith('docs') else 'engineering' if name.startswith('engineering') else 'contract'})
@@ -362,7 +372,7 @@ class HarnessTests(unittest.TestCase):
             with self.assertRaises(HarnessError):
                 with lock(self.block):pass
 
-    def test_plan_blocker_reaches_plan_review_without_local_exit(self):
+    def test_plan_blocker_stops_before_alignment(self):
         original=self.backend.agent
         def blocked(block,framework,state,task):
             packet,outbox=original(block,framework,state,task)
@@ -372,7 +382,8 @@ class HarnessTests(unittest.TestCase):
         self.s.agent_backend=blocked
         result=self.run_all()
         self.assertEqual(result['status'],'NEEDS_HUMAN',result)
-        self.assertEqual(result['wait']['task_id'],'2.4')
+        self.assertEqual(result['wait']['task_id'],'2.1')
+        self.assertNotIn('2.3.request',self.backend.agent_calls)
         self.assertEqual(self.s.state['tasks']['2.1']['attempt'],1)
 
     def test_invalid_review_submission_waits_on_first_failure(self):
@@ -529,7 +540,7 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue(all((F/'templates'/(n+'.md')).is_file() for n in sections))
         self.assertFalse((F/'core/isolation.py').exists())
 
-    def test_interface_partial_output_reaches_both_plan_reviews(self):
+    def test_interface_partial_output_cannot_launch_review(self):
         original=self.backend.agent
         def blocked(block,framework,state,task):
             if task['id']=='2.3.offer':raise HarnessError('接口事件缺失')
@@ -538,9 +549,10 @@ class HarnessTests(unittest.TestCase):
             return packet,outbox
         self.s.agent_backend=blocked
         result=self.run_all()
-        self.assertEqual(result['wait']['task_id'],'2.4',result)
-        self.assertEqual(self.s.state['tasks']['2.3.offer']['status'],'DONE')
-        self.assertIn('docs/接口对接问题清单.md',allowed_sources(self.s.state,self.s.state['tasks']['2.5.r1']))
+        self.assertEqual(result['wait']['task_id'],'2.3.offer',result)
+        self.assertEqual(self.s.state['tasks']['2.3.offer']['status'],'WAITING')
+        self.assertNotIn('2.3.confirm',self.backend.agent_calls)
+        self.assertFalse(any(t.startswith(('2.4','2.5')) for t in self.backend.agent_calls))
 
 
 

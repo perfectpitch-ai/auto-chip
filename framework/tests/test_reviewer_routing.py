@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -416,6 +417,8 @@ class RoutingTests(unittest.TestCase):
         atomic_write(guide, "guide 1")
         role = framework / "roles/design.md"
         atomic_write(role, "scope 1")
+        for name in ("plan_judge", "plan_auditor"):
+            atomic_write(framework / ("roles/" + name + ".md"), name)
         config = dict(self.config, role_files={"design_plan": "roles/design.md"})
         with patch.object(agent_runner, "execute", side_effect=fake_probe):
             agent_runner.probe(config, self.directory, framework=framework)
@@ -517,6 +520,15 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_gate_retries_only_failed_seat_and_locks_gateway_evidence(self):
+        # 六席全发，保证 r3 已启动，核实它不会因同组 r2 失败而重发。
+        workflow=self.block/'config/workflow.yaml'
+        write_json(workflow,dict(read_json(workflow),max_parallel_agents=6))
+        self._check_retry(all_started=True)
+
+    def test_interleaved_retry_keeps_all_returned_ballots(self):
+        self._check_retry(all_started=False)
+
+    def _check_retry(self, all_started):
         project = self.block / "config/project.yaml"
         write_json(project, dict(read_json(project), max_agent_calls=60, max_storage_bytes=100_000_000,
                                  assurance=dict(multi_model=True)))
@@ -524,9 +536,19 @@ class RoutingTests(unittest.TestCase):
         write_json(agents, dict(read_json(agents), runtime="singularity", timeout_seconds=30))
         backend = SyntheticBackend()
         self.controller.eda_backend = backend.eda
+        local = threading.local()
+        runner = agent_runner.run
+
+        def run_with_context(block, framework, state, task):
+            # 模拟容器只能读取本次派发副本，不能在调度线程收票时遍历全局成果。
+            local.state = state
+            try:
+                return runner(block, framework, state, task)
+            finally:
+                del local.state
 
         def execute(config, path, mounts, command, timeout, env, *, api_key):
-            state = self.controller.state
+            state = local.state
             inputs = next(src for src, dst, _ in mounts if dst == "/input")
             task = state["tasks"][read_json(inputs / "task.json")["id"]]
             result = self.fake_agent(config, path, mounts, command, timeout, env, api_key=api_key)
@@ -537,13 +559,18 @@ class RoutingTests(unittest.TestCase):
             return result
 
         self.prove()
-        with patch.object(agent_runner, "_preflight", return_value=([], KEY)), \
+        with patch.object(agent_runner, "run", run_with_context), \
+                patch.object(agent_runner, "_preflight", return_value=([], KEY)), \
                 patch.object(agent_runner, "execute", side_effect=execute):
             result = self.controller.run(100)
             self.assertEqual(result["status"], "NEEDS_HUMAN", result)
             self.assertEqual(result["wait"]["task_id"], "2.4.r2", result)
-            self.assertEqual(backend.agent_calls.count("2.4.r3"), 1)
-            third = self.controller.state["tasks"]["2.4.r3"]["submission_hash"]
+            locked_seats={k:t["submission_hash"] for k,t in self.controller.state["tasks"].items()
+                          if t["kind"]=="review" and t["status"]=="DONE"}
+            self.assertTrue({"2.4.r1","2.5.r1"} <= set(locked_seats))
+            if all_started:
+                self.assertEqual(len(locked_seats),5)
+                self.assertIn("2.4.r3",locked_seats)
             self.assertFalse((self.controller.run_dir / "tasks/2.4.r2-a1/submission.json").exists())
             self.controller.resume("gateway restored in fixture", retry=True)
             result = self.controller.run(100)
@@ -552,7 +579,9 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(backend.agent_calls.count("2.4.r1"), 1)
         self.assertEqual(backend.agent_calls.count("2.4.r2"), 2)
         self.assertEqual(backend.agent_calls.count("2.4.r3"), 1)
-        self.assertEqual(self.controller.state["tasks"]["2.4.r3"]["submission_hash"], third)
+        for seat, digest in locked_seats.items():
+            self.assertEqual(backend.agent_calls.count(seat),1)
+            self.assertEqual(self.controller.state["tasks"][seat]["submission_hash"], digest)
         for seat in ("2.4.r2", "2.5.r2", "3.5.r2"):
             key = task_key(self.controller.state["tasks"][seat])
             locked = read_json(self.controller.run_dir / "tasks" / key / "submission.json")

@@ -29,3 +29,5 @@ traceability、evidence、reasoning 各 0～2 分；总分至少 5 且无 0 分�
 2. findings 每项描述一个新问题，填写 check_ids、feedback、config、location、attribution 和 rationale。config 无对应配置时填 unspecified。location 用顶层 evidence_refs 中的路径 path 及从 1 开始的 line、column 精确定位事实。feedback 只含原始条款号、非 none 的现象和授权事件数值。没有新问题填空数组。
 3. 对 questions 里的每个 issue_id 独立复核一次，写入 issue_votes，不在 findings 重复提议。以本轮材料为准，先判事实，再判归因。position 为 confirm 时 attribution 选本任务允许的归因，责任不明确填 inconclusive。position 为 reject 或 uncertain 时 attribution 填 none。每项都给出本轮 evidence_refs 和独立 rationale，驳回时说明反证或已修复依据。没有问题填空数组。
 4. 不因其他检查通过而认定某个疑点已消失。存在已确认问题时 verdict 选其中一项归因，只有未决疑点时选 inconclusive。顶层 feedback 只作兼容摘要，逐问题反馈和归因以各项独立记录为准。不得在编号、配置、路径等结构化字段中编码身份或意见。
+
+按原始输入核对共享 features 及组合行为。只对有实际影响的差异提出问题。docs/接口对接问题清单.md 是调度器在双方交稿后生成的本轮确认回执，作者在交稿时无须预先宣称对方已接受。请批量读取，列全有证据的偏差，避免将无语义变化的格式、文风或历史状态重复立项。涉及原始 SPEC 必须增改或澄清时用 input，并在 rationale 中给出原条款、场景、建议与维持现状的影响。

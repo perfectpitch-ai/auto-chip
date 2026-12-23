@@ -168,7 +168,9 @@ class IssueReviewFlow(unittest.TestCase):
         self.assertEqual(self.s.state['tasks']['3.4']['result']['error_kind'],'LICENSE_ERROR')
 
     def test_changed_material_after_last_vote_rejected(self):
-        self.s.run(9)
+        workflow=self.block/'config/workflow.yaml'
+        a.write_json(workflow,dict(a.read_json(workflow),max_parallel_agents=6))
+        self.s.run(13)
         entry=self.s.state['artifacts']['docs/详细设计方案.md']
         entry['sha256']=a.Store(self.block).put('changed')
         result=self.s.run(1)
@@ -281,6 +283,75 @@ class IssueReviewFlow(unittest.TestCase):
         decisions=[d for d in self.s.state['decisions'] if d['stage']=='3.5']
         self.assertEqual([d['action'] for d in decisions],['supplement','human'])
         self.assertEqual(sum(bool(r.get('carried')) for r in decisions[-1]['issue_decisions']),1)
+
+    def test_spec_reason_from_mixed_individual_findings(self):
+        def inject(task,data,plan):
+            if task['review_group']=='2.4':
+                issue = dict(finding(data,'input','illegal_order'),rationale='写入与复位同拍时优先级待定')
+                data.update(verdict='revise_design_plan',findings=[finding(data,'revise_design_plan'),issue])
+        self.enhanced(inject)
+        wait = self.s.run(100)['wait']
+        self.assertEqual(wait['category'],'spec',wait)
+        self.assertEqual(wait['reason'].count('写入与复位同拍时优先级待定'),1)
+        self.s.resume('维持原文并逐项核查',route='replan-both')
+        t=self.s.state['tasks']['2.1']
+        self.assertEqual(len(t['issue_ids']),2)
+        packet=a.read_json(self.s.run_dir/t['sources'][-1])
+        self.assertEqual(len(packet['issues']),2)
+        self.assertNotIn('private finding',str(packet))
+        self.assertNotIn('写入与复位同拍',str(packet))
+        self.assertFalse(any(x.startswith('feedback/') for x in self.s.state['tasks']['2.2']['sources']))
+
+    def test_author_retry_charges_one_repair_with_identical_feedback(self):
+        def inject(task,data,plan):
+            if task['review_group']!='2.4':
+                return
+            if task['attempt']==1:
+                data.update(verdict='revise_design_plan',findings=[finding(data,'revise_design_plan')])
+            else:
+                data.update(issue_votes=[answer(q,data,'reject') for q in plan['questions']])
+        self.enhanced(inject)
+        run=self.s.agent_backend
+        def fail(block,framework,state,task):
+            if task['id']=='2.1' and task['attempt']==2:
+                raise a.HarnessError('合成作者中断')
+            return run(block,framework,state,task)
+        self.s.agent_backend=fail
+        wait=self.s.run(100)['wait']
+        self.assertEqual(wait['task_id'],'2.1',wait)
+        before=list(self.s.state['tasks']['2.1']['sources'])
+        self.s.resume('重试设计',retry=True)
+        self.assertEqual(before,self.s.state['tasks']['2.1']['sources'])
+        result=self.s.run(100,until_stage='2')
+        self.assertEqual(result['tasks']['2.6'],'DONE',result['wait'])
+        self.assertEqual([i['repairs'] for i in result['issues'].values()],[1])
+
+    def test_simultaneous_recheck_failures_keep_majority_in_both_groups(self):
+        workflow=self.block/'config/workflow.yaml'
+        a.write_json(workflow,dict(a.read_json(workflow),max_parallel_agents=6))
+        def inject(task,data,plan):
+            if task['attempt']==1:
+                cause = 'revise_design_plan' if task['review_group']=='2.4' else 'revise_verification_plan'
+                data.update(verdict=cause,findings=[finding(data,cause)])
+                if task['id'].endswith('r2'):
+                    data['findings'].append(finding(data,cause,'illegal_order'))
+            else:
+                if task['attempt']==2 and task['id'].endswith('r1'):
+                    raise a.HarnessError('合成双组补评失败')
+                data.update(issue_votes=[answer(q,data,'reject') for q in plan['questions']])
+        self.enhanced(inject)
+        for steps in (13,1,1,6):
+            result = self.s.run(steps)
+        self.assertEqual(set(result['wait']['failed_tasks']),{'2.4.r1','2.5.r1'})
+        self.s.resume('重试两席',retry=True)
+        for group in ('2.4','2.5'):
+            task = self.s.state['tasks'][group]
+            self.assertEqual(task['challenge']['attempt'],task['attempt'])
+            self.assertEqual(len(task['challenge']['locked']),1)
+        result = self.s.run(100,until_stage='2')
+        self.assertEqual(result['tasks']['2.6'],'DONE',result['wait'])
+        for key in ('2.1','2.2'):
+            self.assertEqual(self.backend.agent_calls.count(key),2)
 
     def test_missing_public_check_identified(self):
         def inject(task,data,plan):

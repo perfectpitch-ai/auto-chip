@@ -1,11 +1,9 @@
-"""阶段 2：方案与接口产出 → 三人独立评审 → 修改回环。
-
-2.1/2.2/2.3 即使阻塞也提交现有记录，只有 2.4/2.5 可以等待人工。
-接口问题清单由本阶段单写者汇总；双方不得直接写同一个文件。
-"""
+"""阶段二。每轮两侧交稿后对齐，独立分派评审，核对输入全文后冻结。"""
 import json
+
 from core import artifacts as a, agent_runner, review
 from .stage1_input import ORIGINALS, task
+from . import plan_checks as checks
 
 DP = 'docs/详细设计方案.md'
 VP = 'docs/验证方案.md'
@@ -15,162 +13,335 @@ ACC = 'contracts/acceptance.json'
 DI = 'docs/设计方案问题清单.md'
 VI = 'docs/验证方案问题清单.md'
 II = 'docs/接口对接问题清单.md'
+ACK = 'contracts/confirmation.json'
+GROUPS = {'2.4': 'design', '2.5': 'verification'}
+AUTHORS = {'design': '2.1', 'verification': '2.2'}
+ROUTES = {'revise_design_plan': ('2.1', 'design'),
+          'revise_verification_plan': ('2.2', 'verification'),
+          'revise_interface': ('2.3.request', 'verification')}
 
 
 def definitions():
+    judge, audit = checks.definitions()
     tasks = [
         task('2.1','agent','design-plan','design_plan',['1'],ORIGINALS[:3],[DP, DI],
-             '制定自包含详细设计方案；发现问题记录设计方案问题清单，交 2.4 评审，不在此退出。'),
+             '制定自包含详细设计方案；有底稿则逐项增量修改，更新设计方案问题清单。'),
         task('2.2','agent','verification-plan','verification_plan',['1'],ORIGINALS,[VP, ACC, VI],
-             '制定自包含验证方案及机器验收矩阵；问题提交 2.5，不在此退出。'),
-        task('2.3.request','agent','verification-plan','verification_plan',['2.2'],['?'+VP,'?'+ACC], [REQ],
-             '提交最小观测需求，不含测试计划、参考模型或验证源码。缺失依据时提交 BLOCKED。'),
+             '制定验证方案及验收矩阵；有底稿则逐项增量修改，更新验证方案问题清单。'),
+        task('2.3.request','agent','verification-plan','verification_plan',['2.1','2.2'],['?'+VP,'?'+ACC], [REQ],
+             '两侧本轮交稿已收齐。提交共享功能行为、组合场景和最小观测请求，不含测试策略、参考模型或源码。'),
         task('2.3.offer','agent','design-plan','design_plan',['2.1','2.3.request'],['?'+DP,'?'+REQ], [OBS, DP],
-             '对接事件与导出接口；绑定 request_hash，完整回补设计方案。不能对接时提交 BLOCKED。'),
-        task('2.3.confirm','agent','verification-plan','verification_plan',['2.3.offer','2.2'],['?'+VP,'?'+ACC,'?'+REQ,'?'+OBS], [VP, ACC],
-             '检查约定、更新验证方案，确保事务身份、采样、并发、复位、取消、重试有明确语义。'),
+             '逐项回应 Feature、组合行为和事件。绑定 request_hash，必要时增量修改设计稿并提交全文。'),
+        task('2.3.confirm','agent','verification-plan','verification_plan',['2.3.offer','2.2'],['?'+VP,'?'+ACC,'?'+REQ,'?'+OBS], [VP, ACC, ACK],
+             '逐项核对功能与接口。更新验证稿和验收矩阵。按 confirmation.schema.json 绑定 offer_hash，未对齐须指明返修方。'),
+        judge,
     ]
-    for group, side, plan, issues, originals, source in (
-        ('2.4','design',DP,DI,ORIGINALS[:3],'2.1'),
-        ('2.5','verification',VP,VI,ORIGINALS,'2.2')):
-        sources = originals + ['?'+plan, '?'+issues, '?'+OBS, '?'+II,
-                               '?issues/'+side+'-plan.json', '?issues/interface.json']
+    for group, side in GROUPS.items():
+        plan, issues, originals = (DP, DI, ORIGINALS[:3]) if group=='2.4' else (VP, VI, ORIGINALS)
+        sources = originals + ['?'+n for n in (plan,issues,REQ,OBS,II,'issues/'+side+'-plan.json','issues/interface.json')]
         if side == 'verification':
             sources += ['?'+ACC]
         options = ['approve', 'revise_'+side+'_plan', 'revise_interface', 'input', 'inconclusive', 'human']
         for i in range(1,4):
             tasks.append(task(group+'.r'+str(i),'review','plan-'+side+'-'+str(i),'plan_reviewer',
-                              ['2.3.confirm'],sources,[],
-                              '独立审查本侧方案、问题清单和接口；缺失材料也是评审对象，不将部分成果当通过。',
+                              [checks.JUDGE],sources,[],
+                              '独立核对本侧完整方案、问题、功能和接口。复评重点查累计差异和相关条款。',
                               review_options=options,review_group=group))
         tasks.append(task(group,'decision','scheduler','',[group+'.r'+str(i) for i in range(1,4)],[],[],
                           '校验有效多数并执行方案修改或人工决定',review_group=group))
-    return tasks
+    return tasks + [audit]
 
 
 def require_quiet(ctx):
     agent_runner.require_quiet_jobs(ctx.block, ctx.state['run_id'])
 
 
-def problem_record(ctx, item, reason):
-    """本侧问题单独存；接口只交换经 schema 校验的合同，不交换私有 notes。"""
-    side = 'design' if item['id']=='2.1' else 'verification'
-    if item['id'].startswith('2.3'):
-        # Interface diagnostics are scheduler-generated codes. Private free text
-        # remains in the task submission and is not forwarded across the wall.
-        records = [{ 'task_id':t['id'], 'status':t.get('outcome','NOT_RUN'),
-                     'problem':'interface_incomplete' if t.get('outcome')!='COMPLETE' else 'none'}
-                   for t in ctx.state['tasks'].values() if t['id'].startswith('2.3')]
-        ctx.artifact('issues/interface.json', a.canonical(records))
-        ctx.artifact(II, a.issue_document('接口对接问题清单',item,a.canonical(records)))
+def _hashes(state, names):
+    return {n:a.require_artifact(state,n)['sha256'] for n in names}
+
+
+def _read(ctx, name):
+    return json.loads(a.Store(ctx.block).get(a.require_artifact(ctx.state,name)['sha256']))
+
+
+def _check_files(ctx, names):
+    for name, sha in _hashes(ctx.state, names).items():
+        path = a.artifact_path(ctx.run_dir, name)
+        if not path.is_file() or path.is_symlink() or a.digest(path.read_bytes()) != sha:
+            raise a.HarnessError('方案材料被修改或丢失: '+name)
+
+
+def carry_plans(state, affected):
+    """撤销对齐任务前保留未改侧的最终全文。原始提交和提交摘要始终只读。"""
+    tasks = state['tasks']
+    for key, names in (('2.1',(DP,)), ('2.2',(VP,ACC))):
+        if key in affected or tasks[key]['status']!='DONE':
+            continue
+        for name in names:
+            entry = state['artifacts'].get(name)
+            if entry and tasks[entry['task_id']].get('outcome')=='COMPLETE':
+                tasks[key]['output_map'][name] = entry
+
+
+def _check_pair(ctx):
+    state=ctx.state
+    for key,names in (('2.1',(DP,DI)),('2.2',(VP,VI,ACC))):
+        item=state['tasks'][key]
+        if (item.get('outcome')!='COMPLETE' or item['status']!='DONE'
+                or item.get('basis_hash')!=a.task_basis(state,item)):
+            raise a.HarnessError('等待本轮完整有效稿: '+key)
+        for name in names:
+            entry=a.require_artifact(state,name)
+            if entry != item['output_map'].get(name):
+                raise a.HarnessError('本轮方案版本不一致: '+name)
+    _check_files(ctx,(DP,VP,ACC,DI,VI))
+
+
+def _binding(state,group):
+    # 只绑定该侧实际依赖的正式材料。跨侧正文行为变化由独立判断再次核实。
+    names = (DP,DI) if group=='2.4' else (VP,VI,ACC)
+    return a.digest([state['baseline']['hash'],_hashes(state,names+(OBS,REQ,II))])
+
+
+def _eligible(state,group):
+    prior = state['tasks'][group].get('approval')
+    return bool(prior and prior['binding']==_binding(state,group)
+                and not any(i.get('group')==group and not i['resolved'] for i in state['issues'].values()))
+
+
+def _verify_approvals(ctx):
+    for group in GROUPS:
+        if ctx.state['tasks'][group]['status']!='DONE' or not _eligible(ctx.state,group):
+            raise a.HarnessError('终检缺少同版有效评审通过结论: '+group)
+        checks.verify_votes(ctx,group)
+
+
+def _alignment(ctx,item):
+    state=ctx.state
+    request,offer,ack=(_read(ctx,n) for n in (REQ,OBS,ACK))
+    action=ack['action']
+    issues=list(ack['issues'])
+    if (action=='accept') != (not issues):
+        raise a.HarnessError('确认状态和待修改项不一致')
+    known,deltas=checks.alignment_issues(request,offer)
+    for author in AUTHORS.values():
+        state['tasks'][author].get('plan_history',{}).pop('alignment_feedback',None)
+    issues.extend(deltas)
+    if any(i['id'] not in known for i in issues):
+        raise a.HarnessError('对齐修改意见引用未知的事件或功能')
+    if issues:
+        scope = action.removeprefix('revise_') if action!='accept' else 'both'
+        payloads = {side:dict(recipient=side,alignment_issues=issues) for side in AUTHORS
+                    if scope in (side,'both')}
+        _return(ctx,item,payloads,'功能或观测约定未一致 '+a.canonical(issues))
+        return
+    hashes=_hashes(state,(REQ,OBS,DP,VP,ACC))
+    receipt=dict(inputs=state['baseline']['hash'], request=hashes[REQ],offer=hashes[OBS],
+                 design=hashes[DP],verification=hashes[VP],acceptance=hashes[ACC],
+                 events=[e['id'] for e in offer['events']],features=[f['id'] for f in offer['features']])
+    ctx.artifact(checks.ALIGNMENT,a.canonical(receipt),item)
+    public={k:receipt[k] for k in ('request','offer','events','features')}
+    ctx.artifact('issues/interface.json',a.canonical(public),item)
+    ctx.artifact(II,a.render('接口对接问题清单',{
+        '版本与检查范围':'请求 '+receipt['request']+'，提案 '+receipt['offer'],
+        '问题编号与位置':'本轮双方已确认共享功能和观测约定，未遗留接口争议。',
+        '现有成果与未完成项':a.json_block(public),
+        '问题及影响':'已核对请求与提案中的功能、事件及采样等字段。该记录不代表实现或仿真已通过。',
+        '处理状态与评审请求':'设计已提供，验证已逐项确认。评审按本轮实际约定核查方案。'}),item)
+    approvals={}
+    for group,side in GROUPS.items():
+        pending=[dict(issue_id=i['id'],target=i['target']) for i in state['issues'].values()
+                 if i.get('group')==group and not i['resolved']]
+        approvals[side]=dict(eligible=_eligible(state,group),pending=pending,
+                             snapshot=state['tasks'][group].get('approval',{}).get('snapshot'))
+    ctx.artifact(checks.APPROVALS,a.canonical(approvals),item)
+
+
+def _return(ctx,item,payloads,reason):
+    """每个检查点独立限次，所有需改侧共同进入下一轮。"""
+    cycles=ctx.state['review_cycles']
+    key=item['id']
+    count=cycles.get(key,0)
+    scope='both' if len(payloads)==2 else next(iter(payloads))
+    ctx.decision_record(item,dict(action='revise',verdict=scope,reason=reason))
+    for group,side in GROUPS.items():
+        if side in payloads:
+            ctx.state['tasks'][group].pop('approval',None)
+    policy=ctx.state['baseline']['configs']['workflow']
+    signatures=cycles.setdefault(key+'.returns',[])
+    signature=a.digest([payloads,_hashes(ctx.state,(REQ,OBS,DP,VP,ACC))])
+    if count>=policy['total_repair_limit'] or signatures.count(signature)>=policy['stagnant_repair_limit']:
+        ctx.wait(item,'连续返修仍未收敛，请核对原因：'+reason,'iteration')
+        return
+    signatures.append(signature)
+    cycles[key]=count+1
+    ctx.invalidate([AUTHORS[s] for s in payloads])
+    for side,data in payloads.items():
+        target=ctx.state['tasks'][AUTHORS[side]]
+        name='feedback/'+a.task_key(target)+'-revision.json'
+        ctx.artifact(name,a.canonical(data))
+        target['sources'].append(name)
+        target.setdefault('plan_history',{})['last_feedback']=ctx.state['artifacts'][name]['sha256']
+        if 'alignment_issues' in data:
+            target['plan_history']['alignment_feedback']=target['plan_history']['last_feedback']
+
+
+def _choose(ctx,item,result):
+    state=ctx.state
+    selected=result['scope']
+    orders=[side for group,side in GROUPS.items() if selected in (side,'both') or not _eligible(state,group)]
+    for group,side in GROUPS.items():
+        if side not in orders:
+            checks.verify_votes(ctx,group)
+    for group,side in GROUPS.items():
+        decision=state['tasks'][group]
+        if side in orders:
+            decision.pop('approval',None)
+            continue
+        prior=decision['approval']
+        for seat in decision['deps']:
+            state['tasks'][seat].update(status='SKIPPED',outcome='REUSED')
+        ctx.artifact(prior['report']['name'],a.Store(ctx.block).get(prior['report']['sha256']),decision)
+        decision['outcome']='REUSED'
+        ctx.complete(decision,prior['snapshot'])
+        ctx.decision_record(decision,dict(action='reuse',verdict='approve',snapshot=prior['snapshot'],
+                                          reason='本侧材料和功能接口未变，判断 Agent 确认不受影响'))
+    ctx.decision_record(item,dict(action='review',verdict='both' if len(orders)==2 else orders[0],
+                                  reason=result['reason']))
+
+
+def _finish_check(ctx,item):
+    result=checks.read(ctx,item)
+    if item['id']==checks.AUDIT:
+        _verify_approvals(ctx)
+    action=result['action']
+    if action=='input':
+        ctx.wait(item,result['reason']+' '+a.canonical(result['spec']),'spec')
+        return
+    if action=='revise':
+        payloads={s:checks.feedback(ctx,item,result,s) for s in AUTHORS if result['scope'] in (s,'both')}
+        _return(ctx,item,payloads,result['reason'])
+        return
+    ctx.state['review_cycles'].pop(item['id'],None)
+    ctx.state['review_cycles'].pop(item['id']+'.returns',None)
+    if action=='review':
+        _choose(ctx,item,result)
     else:
-        value = {'task_id':item['id'],'outcome':item.get('outcome'), 'reason':reason,
-                 'attempt':item['attempt'],'basis_hash':item['basis_hash']}
-        ctx.artifact('issues/'+side+'-plan.json', a.canonical(value), item)
-        name = DI if side=='design' else VI
-        if name not in item.get('output_map',{}):
-            ctx.artifact(name, a.issue_document(name[5:-3],item,reason or '未报告阻塞问题'), item)
+        item['frozen']=_hashes(ctx.state,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT,checks.OUTPUTS[checks.AUDIT]))
+        ctx.decision_record(item,dict(action='advance',verdict='approve',reason=result['reason']))
+    ctx.complete(item,item['record']['sha256'])
 
 
-def plan_gate(ctx, group):
-    """结构硬门槛：有效多数不能批准尚未回补的接口或缺失方案。"""
-    plan = DP if group=='2.4' else VP
-    source = '2.1' if group=='2.4' else '2.2'
-    needed = [plan, OBS, II] + ([ACC] if group=='2.5' else [])
-    failures = ['missing:'+n for n in needed if n not in ctx.state['artifacts']]
-    for key in (source,'2.3.request','2.3.offer','2.3.confirm'):
-        if ctx.state['tasks'][key].get('outcome')!='COMPLETE':
-            failures.append('blocked:'+key)
+def preflight(ctx,key):
+    if key=='2.3.request':
+        _check_pair(ctx)
+    if key in (checks.JUDGE,checks.AUDIT):
+        _check_files(ctx,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
+    if key in (checks.AUDIT,'3.1','3.2'):
+        _verify_approvals(ctx)
+    if key in ('3.1','3.2'):
+        audit=ctx.state['tasks'][checks.AUDIT]
+        frozen=audit.get('frozen')
+        if not frozen or audit['status']!='DONE' or frozen!=_hashes(ctx.state,frozen):
+            raise a.HarnessError('终检批准版本已失效，需要重新评审')
+        _check_files(ctx,frozen)
+
+
+def plan_gate(ctx,group):
+    failures=[]
+    for k in (AUTHORS[GROUPS[group]],'2.3.request','2.3.offer','2.3.confirm',checks.JUDGE):
+        if ctx.state['tasks'][k].get('outcome')!='COMPLETE':
+            failures.append('blocked:'+k)
     return {'passed':not failures,'failures':failures,'measures':{}}
 
 
 def revise(ctx, task_id, decision, gate=None):
-    """方案和接口各收本任务的受控反馈，修改后按依赖顺序重新对接。"""
-    recipients = {'revise_design_plan': ('2.1', 'design'),
-                  'revise_verification_plan': ('2.2', 'verification'),
-                  'revise_interface': ('2.3.request', 'verification')}
-    return review.dispatch_batches(ctx, task_id, decision['batches'], recipients, 'revision', gate=gate)
+    return review.dispatch_batches(ctx,task_id,decision['batches'],ROUTES,'revision',gate=gate)
 
 
-def finish_plan_review(ctx, item, decision):
-    """先收齐两侧针对本版方案的结论，避免先完成的一侧修改方案而作废另一侧评审。"""
-    tasks = ctx.state['tasks']
-    peer = tasks['2.5' if item['id'] == '2.4' else '2.4']
-    if decision['action'] == 'advance' and peer['status'] != 'AWAITING_PEER':
+def finish_plan_review(ctx,item,decision,report):
+    """本组有结论即可返工。保留另一组本轮依据，等两组都结束再重置对齐链。"""
+    tasks=ctx.state['tasks']
+    group=item['id']
+    peer=tasks['2.5' if group=='2.4' else '2.4']
+    if decision['action']=='advance':
+        item['approval']=dict(binding=_binding(ctx.state,group),snapshot=decision['snapshot'],report=report,
+                              votes=checks.freeze_votes(ctx,item))
         ctx.complete(item)
+    else:
+        item.pop('approval',None)
+        own={k:v for k,v in decision['batches'].items() if k!='revise_interface'}
+        if own and not review.dispatch_batches(ctx,group,own,ROUTES,'revision',local_only=True):
+            return
+        item.update(status='AWAITING_PEER',pending_revision=decision['batches'].get('revise_interface',[]))
+    if peer['status'] not in ('DONE','AWAITING_PEER'):
         return
-    if peer['status'] not in ('DONE', 'AWAITING_PEER'):
-        item.update(status='AWAITING_PEER', pending_revision={
-            'batches': decision['batches'], 'snapshot': decision['snapshot']})
-        return
-
-    batches = {}
-    if peer['status'] == 'AWAITING_PEER':
-        held = peer['pending_revision']
-        records = [tasks[k]['record'] for k in peer['deps']]
-        if review.locked_snapshot(ctx, peer, records) != held['snapshot']:
-            raise a.HarnessError('等待另一侧评审期间，已确认修改意见所依据的方案发生变化')
-        for route, ids in held['batches'].items():
-            batches[route] = list(ids)
-    for route, ids in decision.get('batches', {}).items():
-        batches.setdefault(route, []).extend(ids)
-    revise(ctx, item['id'], {'batches': batches})
+    waiting=[t for t in (item,peer) if t['status']=='AWAITING_PEER']
+    if waiting:
+        ids=[key for t in waiting for key in t['pending_revision']]
+        if ids:
+            revise(ctx,group,{'batches':{'revise_interface':ids}})
+        else:
+            ctx.invalidate(['2.3.request'])
 
 
-def review_step(ctx, item):
-    group = item['review_group']
-    records = [ctx.state['tasks'][d]['record'] for d in item['deps']]
-    gate = plan_gate(ctx,group)
-    cycle = ctx.state['review_cycles'].get(group,0)
-    decision = review.adjudicate(ctx,item,records,gate)
-    record = ctx.decision_record(item,decision)
-    name, report = a.review_report(group,records,record,gate)
-    ctx.artifact('docs/'+name+'.md',report,item)
-    action = decision['action']
-    if action in ('advance', 'revise'):
-        finish_plan_review(ctx,item,decision)
-    elif action=='human':
-        ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
-    elif action=='supplement' and decision.get('recheck'):
+def review_step(ctx,item):
+    group=item['id']
+    records=[ctx.state['tasks'][d]['record'] for d in item['deps']]
+    gate=plan_gate(ctx,group)
+    decision=review.adjudicate(ctx,item,records,gate)
+    record=ctx.decision_record(item,decision)
+    name,body=a.review_report(group,records,record,gate)
+    report=ctx.artifact('docs/'+name+'.md',body,item)
+    if decision['action'] in ('advance','revise'):
+        finish_plan_review(ctx,item,decision,report)
+    elif decision['action']=='human':
+        if decision['verdict']=='input':
+            reasons = [vote['rationale'] for row in decision['issue_decisions']
+                       if row['status']=='confirmed' and row['verdict']=='input'
+                       for vote in row['votes'] if vote['attribution']=='input']
+            ctx.wait(item,decision['reason']+' '+a.canonical(list(dict.fromkeys(reasons))),'spec')
+        else:
+            ctx.wait(item,decision['reason'],'decision')
+    elif decision.get('recheck'):
         review.recheck(ctx,item,decision)
-    elif action=='supplement':
-        ctx.state['review_cycles'][group]=cycle+1
-        source='2.1' if group=='2.4' else '2.2'
-        ctx.invalidate([source])
-        ctx.state['tasks'][source]['purpose']+=' 本轮定向补证：补全缺失依据和接口内容后重新独立评审。'
+    else:
+        ctx.wait(item,decision['reason'],'decision')
 
 
-def execute(ctx, item):
+def execute(ctx,item):
     if item['kind']=='decision':
         review_step(ctx,item)
-        return
-    record=agent_runner.execute_task(ctx,item)
-    finish_agent(ctx,item,record)
+    else:
+        finish_agent(ctx,item,agent_runner.execute_task(ctx,item))
 
 
 def finish_agent(ctx,item,record):
+    key=item['id']
     if item['kind']=='review':
         ctx.complete(item,record['sha256'])
         return
-    problem_record(ctx,item,record['packet']['notes'])
+    if item.get('outcome')!='COMPLETE':
+        notes=record['packet']['notes']
+        ctx.wait(item,notes or '本轮方案未完成', 'spec' if notes.lstrip().startswith('SPEC') else 'plan_execution')
+        return
+    if key in checks.OUTPUTS:
+        _finish_check(ctx,item)
+        return
     ctx.complete(item,record['sha256'])
     item.pop('issue_id',None)
     item.pop('issue_ids',None)
-    if item['id']=='2.3.offer' and item.get('outcome')=='COMPLETE':
-        observation=json.loads(a.Store(ctx.block).get(ctx.state['artifacts'][OBS]['sha256']))
-        ctx.artifact('docs/验证观测接口约定.md',a.observation_report(observation),item)
-    ctx.decision_record(item,{'action':'review' if item.get('outcome')!='COMPLETE' else 'advance',
-                             'verdict':None,'reason':'现有方案与问题记录已交接；人工介入由 2.4/2.5 判断'})
+    if key=='2.3.offer':
+        ctx.artifact('docs/验证观测接口约定.md',a.observation_report(_read(ctx,OBS)),item)
+    if key=='2.3.confirm':
+        _alignment(ctx,item)
+        if item['status']!='DONE':
+            return
+        ctx.state['review_cycles'].pop(key,None)
+        ctx.state['review_cycles'].pop(key+'.returns',None)
+    ctx.decision_record(item,dict(action='advance',verdict=None,reason='本轮提交已收齐并通过版本检查'))
 
 
-def on_error(ctx, item, reason):
-    if item['kind'] in ('review','decision'):
-        # First execution/format failure of a reviewer stops at its review gate.
-        ctx.wait(item,reason,'review_execution')
-        return
-    item.update(outcome='BLOCKED',error=reason)
-    problem_record(ctx,item,reason)
-    ctx.complete(item)
-    item.pop('issue_id',None)
-    item.pop('issue_ids',None)
-    ctx.decision_record(item,{'action':'review','verdict':None,'reason':'方案或接口任务受阻，保存记录后提交方案评审'})
+def on_error(ctx,item,reason):
+    category='review_execution' if item['kind'] in ('review','decision') else 'plan_execution'
+    ctx.wait(item,reason,category)

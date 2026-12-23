@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "plan-check",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "scope", "reason", "findings"],
+  "properties": {
+    "action": {"enum": ["review", "approve", "revise", "input"]},
+    "scope": {"enum": ["design", "verification", "both", "none"]},
+    "reason": {"type": "string", "pattern": "\\S", "maxLength": 2400},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["side", "requirement_id", "symptom", "path", "line", "detail"],
+        "properties": {
+          "side": {"enum": ["design", "verification"]},
+          "requirement_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+          "symptom": {"enum": ["mismatch", "timeout", "illegal_order", "missing_coverage", "reset_error", "interface_error", "missing_requirement", "missing_evidence", "implementation_error"]},
+          "path": {"enum": ["docs/详细设计方案.md", "docs/验证方案.md", "contracts/acceptance.json", "contracts/observation-request.json", "contracts/observation.json"]},
+          "line": {"type": "integer", "minimum": 1},
+          "detail": {"type": "string", "pattern": "\\S", "maxLength": 1800}
+        }
+      }
+    },
+    "checked_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+      "minItems": 1
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clause", "scenario", "proposal", "keep", "impact"],
+      "properties": {
+        "clause": {"type": "string", "pattern": "\\S", "maxLength": 1200},
+        "scenario": {"type": "string", "pattern": "\\S", "maxLength": 1200},
+        "proposal": {"type": "string", "pattern": "\\S", "maxLength": 1200},
+        "keep": {"type": "string", "pattern": "\\S", "maxLength": 1200},
+        "impact": {"type": "string", "pattern": "\\S", "maxLength": 1200}
+      }
+    }
+  }
+}

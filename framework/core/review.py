@@ -190,7 +190,7 @@ def controlled(block, state, raw, issue_id, side):
     return sanitize(raw, scope, observation, issue_id, side)
 
 
-def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, manual_feedback=None):
+def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, manual_feedback=None, local_only=False):
     """所有反馈在原快照上逐项校验。每个任务只收一份本侧反馈，各下游依赖只失效一次。"""
     tasks = ctx.state['tasks']
     prepared = {}
@@ -212,6 +212,10 @@ def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, ma
                 return False
             raw = manual_feedback if manual_feedback is not None else issue['target']['feedback']
             entry = controlled(ctx.block, ctx.state, raw, key, side)
+            if local_only:
+                loc = issue['target'].get('location')
+                if loc and loc['path'] in a.allowed_sources(ctx.state,tasks[task_id+'.r1']):
+                    entry['location'] = loc
             # 仅回传本侧 RTL 违例的固定条款号。原票、源码路径和任意检查名留在评审域。
             if route == 'design' and manual_feedback is None:
                 loc = issue['target'].get('location') or {}
@@ -232,7 +236,7 @@ def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, ma
 
     for name, payload, _ in prepared.values():
         ctx.artifact(name, a.canonical(payload))
-    ctx.invalidate(list(prepared))
+    ctx.invalidate(list(prepared), local_only=local_only)
     measures = (gate or {}).get('measures', {})
     for source, (name, _, ids) in prepared.items():
         task = tasks[source]

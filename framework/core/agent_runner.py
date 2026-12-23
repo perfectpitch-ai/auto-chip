@@ -1,6 +1,6 @@
 """Codex CLI 容器适配器；显式会话 ID，禁止 --last 跨角色恢复。"""
 import copy
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from datetime import datetime
 import os
@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import time
-from . import agent_auth, agent_probe
+from . import agent_auth, agent_probe, plan_history
 from .agent_probe import require_probe
 from .artifacts import prepare, task_workspace, task_basis, task_key, collect, safe_file
 from .artifacts import HarnessError, NeedsHuman, atomic_write, digest, now, read_json, write_json
@@ -95,7 +95,7 @@ def _check_workspace(block, state, task):
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
     expected = original["role_base"] + "-e" + str(state["epoch"])
-    if task["kind"] == "review":
+    if task["kind"] == "review" or task["id"] in plan_history.INDEPENDENT:
         expected += "-a" + str(task["attempt"])
     if task["role"] != expected:
         raise NeedsHuman("任务角色、基线或评审尝试不一致")
@@ -191,16 +191,19 @@ def run(block, framework, state, task):
                 raise NeedsHuman("未启动的任务已有工作文件或提交，拒绝混用")
         base, outbox = prepare(block, framework, state, task)
     # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
-    fresh = reviewer or (isolated and task.get("mode") == "repair")
+    fresh = reviewer or task['id'] in plan_history.INDEPENDENT or (isolated and task.get("mode") == "repair")
     scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
     if fresh:
         scope.extend([task["id"], task["attempt"]])
-    suffix = "" if key is None and not (isolated or fresh) else "-" + digest(scope)[:24]
+    author = task['id'] in plan_history.AUTHORS
+    suffix = "" if key is None and not (isolated or fresh or author) else "-" + digest(scope)[:24]
     session_id = task["role"] + suffix
     session_home = Path(block)/"workspaces"/task["role"]/("session" + suffix)
     if session_home.is_symlink() or (fresh and not record_path.exists()
                                      and session_home.exists() and any(session_home.iterdir())):
         raise NeedsHuman("会话目录不可信或已有独立评审历史")
+    # 角色会话目录丢失时，依赖已固定的完整底稿和本轮反馈冷启动。接续旧作业时不改变命令。
+    lost_session = author and not record_path.exists() and not session_home.exists()
     session_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     auth_target = safe_file(session_home, "auth.json", must_exist=False)
     if key is None:
@@ -211,7 +214,7 @@ def run(block, framework, state, task):
             atomic_write(auth_target, auth.read_bytes())
     elif auth_target.exists() or auth_target.is_symlink():
         raise NeedsHuman("API 会话目录内存在 auth.json，请核对该角色的认证文件")
-    session = None if fresh else state["sessions"].get(session_id)
+    session = None if fresh or lost_session else state["sessions"].get(session_id)
     if session and (not isinstance(session, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", session)
                     or any(k != session_id and v == session for k, v in state["sessions"].items())):
         raise NeedsHuman("会话标识非法或被其他角色复用")
@@ -492,7 +495,7 @@ def _reserve(ctx, task, *, checked_groups=None):
         issue_ids = task.get('issue_ids') or ([task['issue_id']] if task.get('issue_id') else [])
         for key in issue_ids:
             issue = ctx.state['issues'][key]
-            token = task_key(task)
+            token = task.get('repair_origin', task_key(task))
             if token not in issue.setdefault('dispatches', []):
                 issue['dispatches'].append(token)
                 issue['repairs'] += 1
@@ -507,6 +510,7 @@ def _collect(ctx, task, packet, outbox):
     task['record']=record
     task['outcome']=packet['status']
     ctx.publish(task,record['artifacts'])
+    plan_history.received(ctx, task, record)
     return record
 
 
@@ -521,7 +525,7 @@ def _merge_session(current, original, worker, task):
     changes = {k: v for k, v in worker.items() if original.get(k) != v}
     if not changes:
         return
-    if task['kind'] == 'review' or len(changes) != 1:
+    if task['kind'] == 'review' or task['id'] in plan_history.INDEPENDENT or len(changes) != 1:
         raise NeedsHuman('本次任务不能更新其他角色的会话')
     name, value = next(iter(changes.items()))
     if (not (name == task['role'] or name.startswith(task['role']+'-'))
@@ -531,39 +535,52 @@ def _merge_session(current, original, worker, task):
     current[name] = value
 
 
-def execute_parallel(ctx, tasks):
-    """并行部分仅调用后端。每个角色使用私有状态副本，按派发顺序收件、锁票。"""
+def execute_parallel(ctx, tasks, refill=None):
+    """工作线程只执行后端。两组并评按完成顺序收件，调度线程可利用空位派发返修。"""
     checked_groups = set()
-    errors = {}
-    for task in tasks:
-        try:
-            _reserve(ctx, task, checked_groups=checked_groups)
-        except (HarnessError, OSError, ValueError) as exc:
-            errors[task['id']] = exc
-
-    sessions = ctx.state['sessions'].copy()
     jobs = {}
+    def reserve(batch):
+        failures = []
+        reserved = []
+        for task in batch:
+            try:
+                _reserve(ctx, task, checked_groups=checked_groups)
+                reserved.append(task)
+            except (HarnessError, OSError, ValueError) as exc:
+                failures.append((task,None,str(exc)))
+        return reserved, failures
+
+    def launch(pool, reserved):
+        for task in reserved:
+            state = copy.deepcopy(ctx.state)
+            future = pool.submit(ctx.agent_backend or run, ctx.block, ctx.framework,
+                                 state, state['tasks'][task['id']])
+            jobs[future] = task, state, ctx.state['sessions'].copy()
+    reserved, failures = reserve(tasks)
     with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix='agent') as pool:
-        for task in tasks:
-            key = task['id']
-            if key not in errors:
-                state = copy.deepcopy(ctx.state)
-                jobs[key] = state, pool.submit(ctx.agent_backend or run, ctx.block, ctx.framework,
-                                               state, state['tasks'][key])
-    # 所有工作区均已停止写入。只有本次任务的审计信息和本角色会话可回传。
-    for task in tasks:
-        key = task['id']
-        try:
-            if key in errors:
-                raise errors[key]
-            state, future = jobs[key]
-            worker = state['tasks'][key]
-            if 'model_audit' in worker:
-                task['model_audit'] = worker['model_audit']
-            packet, outbox = future.result()
-            _merge_session(ctx.state['sessions'], sessions, state['sessions'], task)
-            record = _collect(ctx, task, packet, outbox)
-        except (HarnessError, OSError, ValueError) as exc:
-            yield task, None, str(exc)
-        else:
-            yield task, record, None
+        launch(pool,reserved)
+        yield from failures
+        while jobs:
+            future = next(as_completed(jobs)) if refill else next(iter(jobs))
+            task,state,sessions = jobs.pop(future)
+            worker = state['tasks'][task['id']]
+            try:
+                try:
+                    packet, outbox = future.result()
+                finally:
+                    if 'model_audit' in worker:
+                        task['model_audit'] = worker['model_audit']
+                if worker['basis_hash'] != task.get('basis_hash'):
+                    raise HarnessError('执行期间任务已失效')
+                _merge_session(ctx.state['sessions'], sessions, state['sessions'], task)
+                record = _collect(ctx, task, packet, outbox)
+            except (HarnessError, OSError, ValueError) as exc:
+                yield task, None, str(exc)
+            else:
+                yield task, record, None
+            if refill and jobs:
+                extra = refill({t['id'] for t,_,_ in jobs.values()})
+                if extra:
+                    reserved, failures = reserve(extra)
+                    launch(pool,reserved)
+                    yield from failures
