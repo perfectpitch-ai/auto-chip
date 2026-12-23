@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto-Chip · 执行监控</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/metrics.js"></script>
+  <script defer src="/interactions.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></symbol>
+    <symbol id="run" viewBox="0 0 24 24"><path d="M6 7v10m12-10v2q0 4-4 4h-4q-4 0-4 4"/><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2"/></symbol>
+    <symbol id="flow" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1.3"/><rect x="2" y="16" width="6" height="5" rx="1.3"/><rect x="16" y="16" width="6" height="5" rx="1.3"/><path d="M12 8v4M5 16v-4h14v4"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6q0-2 2-2h5l2.5 3H19q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M6 2.5h8l5.5 5.6V20q0 1.5-1.5 1.5H6q-1.5 0-1.5-1.5V4Q4.5 2.5 6 2.5ZM14 3v5.5h5M9 12.5h6M9 16h4"/></symbol>
+    <symbol id="report" viewBox="0 0 24 24"><path d="M6 2.5h8l5.5 5.6V20q0 1.5-1.5 1.5H6q-1.5 0-1.5-1.5V4Q4.5 2.5 6 2.5ZM14 3v5.5h5M8.5 17v-3M12 17v-6M15.5 17v-4"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m7.5 7-5 5 5 5m9-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="braces" viewBox="0 0 24 24"><path d="M9 3H8Q6 3 6 5v4q0 3-3 3 3 0 3 3v4q0 2 2 2h1M15 3h1q2 0 2 2v4q0 3 3 3-3 0-3 3v4q0 2-2 2h-1"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="exchange" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></symbol>
+    <symbol id="tokens" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4l13 8L6 20z"/></symbol>
+    <symbol id="cycle" viewBox="0 0 24 24"><path d="M4 10V4m0 6h6M4 10a8.3 8.3 0 1 1 1.8 8"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap nav">
+      <svg class="mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+        <path fill="#6ef3e2" d="M1 27 14.6 3.5h7.1L8 27z"/>
+        <path fill="#44c7fb" d="m22.8 6 12.4 21h-7.4l-8.6-14.8z"/>
+        <path fill="#789aff" d="m18 15 7 12H11z"/>
+        <path stroke="#65e4fa" stroke-width="2.8" d="M8 32h20"/>
+      </svg>
+      <strong>Auto-Chip</strong><span class="product">Block Harness</span>
+      <nav id="views" aria-label="监控视图" hidden>
+        <a href="#overview"><svg><use href="#flow"/></svg>执行流程</a>
+        <a href="#agents"><svg><use href="#exchange"/></svg>Agent 交互</a>
+        <a id="metrics-tab" href="#metrics" hidden><svg><use href="#chart"/></svg>用量与耗时</a>
+      </nav>
+      <div class="sync"><i></i><span id="connection" role="status">正在连接</span></div>
+      <button class="square" id="reload" title="立即刷新" aria-label="立即刷新"><svg><use href="#refresh"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="summary">
+      <div class="identity">
+        <div class="headline">
+          <h1 id="block">执行监控</h1>
+          <span class="badge" id="status" aria-live="polite" hidden></span>
+          <span class="badge demo" id="demo" hidden>模拟数据</span>
+          <button id="replay" hidden title="用合成数据演示状态变化和文件传递"></button>
+        </div>
+        <div class="metadata">
+          <span><svg><use href="#run"/></svg><span id="run-id"></span></span>
+          <span id="time-box" hidden><svg><use href="#clock"/></svg><span id="time"></span></span>
+          <a id="quick-stats" href="#metrics" hidden><svg><use href="#tokens"/></svg><span id="quick-tokens"></span><svg><use href="#clock"/></svg><span id="quick-time"></span></a>
+        </div>
+      </div>
+      <div class="progress">
+        <div><span id="detail"></span><span class="ratio"><b id="done">0</b> / 12</span></div>
+        <div id="segments" aria-label="步骤进度"></div>
+      </div>
+    </section>
+    <div id="warning" role="alert" hidden></div>
+    <div class="layout" id="workflow">
+      <section class="panel">
+        <div class="panel-head">
+          <svg><use href="#flow"/></svg><h2>执行流程</h2>
+          <div class="legend"><span>已完成</span><span>处理</span><span>思考</span><span>传递</span><span>待执行</span></div>
+        </div>
+        <div id="loop" hidden>
+          <svg><use href="#cycle"/></svg>
+          <button id="earlier" aria-label="上一轮"><svg><use href="#arrow"/></svg></button>
+          <strong id="round"></strong>
+          <button id="later" aria-label="下一轮"><svg><use href="#arrow"/></svg></button>
+          <span id="loop-kind"></span>
+          <div id="route"></div>
+          <span id="loop-status"></span>
+          <button id="trace" title="沿本轮实际经过的节点播放，不改变当前状态"><svg><use href="#play"/></svg>回放路径</button>
+        </div>
+        <div class="board">
+          <div class="stages" aria-hidden="true">
+            <div><small>STAGE 01</small>输入检查</div>
+            <div><small>STAGE 02</small>方案与接口</div>
+            <div><small>STAGE 03</small>实现与验证</div>
+            <div><small>STAGE 04</small>冻结交付</div>
+          </div>
+          <div id="graph"><svg id="edges" aria-hidden="true"></svg></div>
+        </div>
+      </section>
+      <section class="panel files" id="files">
+        <div class="panel-head">
+          <svg><use href="#folder"/></svg><h2>文件与报告</h2><span class="count" id="count">0</span>
+          <div class="tabs" role="group" aria-label="筛选文件">
+            <button data-kind="all" aria-pressed="true">全部</button>
+            <button data-kind="report" aria-pressed="false">报告</button>
+            <button data-kind="code" aria-pressed="false">代码</button>
+          </div>
+        </div>
+        <div id="scope" hidden>
+          <div><strong id="focus-name"></strong><p id="focus-info"></p><p id="focus-progress"></p></div>
+          <div class="scope-actions"><button id="related" hidden>查看交互</button><button id="reset">查看全部</button></div>
+        </div>
+        <div id="list"></div>
+      </section>
+    </div>
+    <div id="inbox" class="layout" hidden>
+      <section class="panel journal">
+        <div class="panel-head">
+          <svg><use href="#exchange"/></svg><h2>交互记录</h2><span class="count" id="message-count">0</span>
+          <select id="stage-filter" aria-label="按收发阶段筛选"><option value="">全部阶段</option></select>
+          <div class="tabs" role="group" aria-label="交互类型">
+            <button data-filter="all" aria-pressed="true">全部</button>
+            <button data-filter="review" aria-pressed="false">评审</button>
+            <button data-filter="feedback" aria-pressed="false">反馈</button>
+          </div>
+        </div>
+        <p id="inbox-note" role="status" hidden></p>
+        <div id="messages" aria-label="按任务启动时间倒序排列"></div>
+      </section>
+      <section class="panel receipt" id="receipt">
+        <div class="panel-head">
+          <svg><use href="#file"/></svg><h2>交接详情</h2>
+          <span id="dispatch-state" class="badge" hidden></span>
+          <button id="back-feed">返回记录</button>
+        </div>
+        <div id="dispatch"></div>
+      </section>
+    </div>
+    <div id="statistics" hidden>
+      <p id="stats-notice" role="status" hidden></p>
+      <div class="layout">
+        <section class="panel timing">
+          <div class="panel-head"><svg><use href="#clock"/></svg><h2>阶段耗时</h2>
+            <span id="timing-hint">点击步骤查看单次执行</span>
+          </div>
+          <div id="durations"></div>
+          <div id="timeline"></div>
+          <p class="stats-note" id="timing-note"></p>
+        </section>
+        <section class="panel consumption">
+          <div class="panel-head"><svg><use href="#tokens"/></svg><h2>Token 用量</h2>
+            <span id="metering"></span>
+          </div>
+          <div id="token-summary"></div>
+          <div id="model-usage"></div>
+          <p class="stats-note" id="usage-note"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <svg id="transfers" aria-hidden="true"></svg>
+  <aside id="step-tip" role="tooltip" hidden>
+    <div class="tip-heading"><strong id="tip-title"></strong><span id="tip-status" class="badge"></span></div>
+    <p id="tip-purpose"></p>
+    <p id="tip-result"></p>
+    <p id="tip-stats" hidden></p>
+    <p id="tip-loop" hidden></p>
+    <div id="tip-files"><svg><use href="#folder"/></svg><span id="tip-names"></span></div>
+  </aside>
+  <dialog id="preview" aria-labelledby="filename">
+    <div class="dialog-head">
+      <div><h2 id="filename"></h2><div id="filepath"></div></div>
+      <button id="toggle" class="toggle" hidden>原文</button>
+      <button id="dismiss" class="square" aria-label="关闭预览"><svg><use href="#close"/></svg></button>
+    </div>
+    <p id="notice" hidden>仅预览文件开头的 256 KiB</p>
+    <div id="content" tabindex="0"></div>
+  </dialog>
+</body>
+</html>
