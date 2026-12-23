@@ -21,6 +21,39 @@ class ReviewBatches(unittest.TestCase):
         self.assertEqual(len(paths), 1)
         return a.read_json(self.s.run_dir / paths[0])
 
+    def test_rtl_rule_ids_reach_only_design_repairs_without_leaking_review_text(self):
+        def inject(task, data, plan):
+            if task['review_group'] != '3.5':
+                return
+            if plan['questions']:
+                data['issue_votes'] = [votes.answer(q, data, 'reject') for q in plan['questions']]
+                return
+            data['verdict'] = 'design'
+            for side, rule in (('design', 'LE-021'), ('design', 'LE-052'), ('verification', 'LE-055')):
+                path = 'engineering/' + side + '/dut.sv'
+                if path not in data['evidence_refs']:
+                    data['evidence_refs'].append(path)
+                finding = votes.finding(data, side, 'implementation_error')
+                finding['location']['path'] = path
+                finding['check_ids'] = ['RTL:' + rule, 'RTL:LE-028', 'RTL:LE-003', 'private_check']
+                finding['feedback'].update(observations=[], requirement_ids=[])
+                data['findings'].append(finding)
+
+        self.enhanced(inject)
+        result = self.s.run(100)
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        issues = self.feedback('3.1')['issues']
+        self.assertEqual([row['rtl_rule_ids'] for row in issues], [['LE-021'], ['LE-052']])
+        self.assertNotIn('rtl_rule_ids', self.feedback('3.2'))
+        self.assertNotIn('private', str(issues))
+        self.assertNotIn('engineering/', str(issues))
+        task = self.s.state['tasks']['3.1']
+        for attempt in ('3.1-a1', '3.1-a2'):
+            packet = self.block/'workspaces'/task['role']/attempt/'input'
+            self.assertIn(a.rtl_guide(votes.F)[0], (packet/'AGENTS.md').read_text())
+            self.assertIn('RTL 编码规范', a.read_json(packet/'task.json')['purpose'])
+        self.assertEqual(self.backend.regressions, 2)
+
     def test_two_sides_one_regression_with_restart_between_authors(self):
         def inject(task, data, plan):
             if task['review_group'] != '3.5':

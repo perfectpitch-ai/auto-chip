@@ -159,6 +159,8 @@ class RoutingTests(unittest.TestCase):
     def test_changing_role_contents_invalidates_same_path(self):
         framework = self.block.parent / "framework"
         atomic_write(framework / "AGENTS.md", "common")
+        guide = framework / agent_probe.RTL_GUIDE
+        atomic_write(guide, "guide 1")
         role = framework / "roles/design.md"
         atomic_write(role, "scope 1")
         config = dict(self.config, role_files={"design_plan": "roles/design.md"})
@@ -166,6 +168,10 @@ class RoutingTests(unittest.TestCase):
             agent_runner.probe(config, self.directory, framework=framework)
         agent_runner.require_probe(self.block, framework, config)
         atomic_write(role, "scope 2")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, framework, config)
+        atomic_write(role, "scope 1")
+        atomic_write(guide, "guide 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
 

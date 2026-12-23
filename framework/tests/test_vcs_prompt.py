@@ -51,7 +51,8 @@ class VcsPromptTests(unittest.TestCase):
         for name in ("2.1", "2.3.offer", "2.4.r1", "3.1"):
             with self.subTest(name=name):
                 text, inputs = self.packet(name)
-                self.assertIn("engineering/design/dut.sv", text)
+                self.assertIn("engineering/design/<模块名>.sv", text)
+                self.assertNotIn("合并为 engineering/design/dut.sv", text)
                 self.assertNotIn("HARNESS_INJECT", text)
                 self.assertNotIn("verification-only", text)
                 if name == "3.1":
@@ -73,12 +74,36 @@ class VcsPromptTests(unittest.TestCase):
         text, _ = self.packet("3.2")
         manifest = json.loads(next(line for line in text.splitlines() if line.startswith('{"top"')))
         root = self.block / "source"
-        for path in ("design/dut.sv", "verification/tb.sv"):
+        self.assertEqual(manifest["sources"], ["design/*.sv", "verification/tb.sv"])
+        for path in ("design/dut.sv", "design/child.sv", "verification/tb.sv"):
             file = root / "engineering" / path
-            file.parent.mkdir(parents=True)
+            file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("module " + file.stem + "; endmodule\n")
         artifacts.write_json(root / "engineering/verification/vcs.json", manifest)
-        self.assertEqual(vcs_adapter.project(root, None)[0], manifest)
+        config = vcs_adapter.project(root, None)[0]
+        self.assertEqual(config["sources"], ["design/child.sv", "design/dut.sv", "verification/tb.sv"])
+        self.assertEqual(config["dut_modules"], ["dut", "child"])
+
+    def test_rtl_guide_is_scoped_to_design_and_its_reviewers(self):
+        guide, mandatory = artifacts.rtl_guide(FRAMEWORK)
+        self.assertEqual(len(mandatory), 36)
+        self.assertNotIn('LE-028', mandatory)
+        for name in ('2.1', '2.3.offer', '2.4.r1', '3.1', '3.5.r1', '3.5.r2', '3.5.r3'):
+            text, inputs = self.packet(name)
+            self.assertEqual(text.count(guide), 1, name)
+            self.assertNotIn(artifacts.RTL_GUIDE, inputs)
+        for name in ('1', '2.2', '2.3.request', '2.3.confirm', '2.5.r1', '3.2'):
+            self.assertNotIn('LE-021', self.packet(name)[0], name)
+
+    def test_rtl_guide_survives_role_override_and_non_vcs_backend(self):
+        cfg = self.ctl.state['baseline']['configs']
+        cfg['agents']['role_files']['design_impl'] = 'AGENTS.md'
+        cfg['tools']['tools']['coverage']['enabled'] = False
+        text, inputs = self.packet('3.1')
+        self.assertNotIn(HEADER, text)
+        self.assertIn('首次编码和每轮修复', text)
+        self.assertIn('LE-055', text)
+        self.assertEqual(set(inputs), {'docs/详细设计方案.md'})
 
     def test_disabled_or_different_adapter_preserves_original_instructions(self):
         tools = self.ctl.state["baseline"]["configs"]["tools"]["tools"]

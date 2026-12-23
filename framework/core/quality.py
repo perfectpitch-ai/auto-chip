@@ -2,6 +2,7 @@
 import json
 import re
 
+from adapters.vcs_adapter import expand_design
 from . import artifacts as a
 from .scope import KEY, policy
 
@@ -89,7 +90,7 @@ def static_report(block,state,spec):
         return store.get(items[name]['sha256']).decode()
     plan=read('docs/详细设计方案.md')
     config='engineering/verification/vcs.json'
-    project=json.loads(read(config)) if config in items else {}
+    project=expand_design(json.loads(read(config)),items) if config in items else {}
     files=project.get('sources') or [key[len('engineering/'):] for key in items if key.startswith('engineering/') and key.endswith(('.v','.sv'))]
     def hdl(role):
         return '\n'.join(read('engineering/'+key) for key in files if key.startswith(role+'/'))

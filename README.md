@@ -16,6 +16,14 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 **v0.3.0** 支持在单机上并行运行多个独立 Agent。评审先汇总意见、逐项计票，再把同一任务要处理的问题合并派发。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
+### RTL 编码规范
+
+设计 Agent 默认使用框架内的 [RTL 编码规范](framework/guidelines/rtl-coding-guidelines.md)。这份执行版按 [YouTheFreedom1999 的上游规范 b893e84](https://github.com/YouTheFreedom1999/verilog-asic-rtl-guidelines/blob/b893e84e87a9b449f63c5621281f0ae59f39a78d/docs/rtl-coding-guidelines.md) 整理，保留 37 条有效规则的 LE 编号、适用条件和建议项。无需联网或另设开关。
+
+框架把规范写入相关任务的只读 `AGENTS.md`。设计侧在方案阶段核对接口和参数，首次编码和每轮修复都要自查完整 RTL。结果评审按条款复核，确认的设计问题可携带 LE 编号一起发回修复。建议项不单独阻塞，编码自查不代替 lint 或仿真。
+
+按 LE-035，每个自研模块使用独立的同名源文件。内置 VCS 适配器支持用 `design/*.sv` 引用本轮全部设计模块，也兼容已有显式文件清单，详见[多文件 RTL 约定](framework/adapters/README.md#设计和验证独立编写时的多文件-rtl)。
+
 ### 启用严格验收
 
 在新建 Block 时加 `--assured`，按[严格验收操作说明](docs/assurance.md)确认必验条款与覆盖门槛，配置[三模型评审和隔离探针](docs/reviewer-routing.md)。只有 2.4、2.5、3.5 使用三个不同的评审模型。框架按具体问题归因和复核，在 3.3 核对接口，在 3.4 按[配置和种子](framework/adapters/README.md)保存执行证据。原有四个阶段和单模型初始化方式保留。
@@ -82,7 +90,7 @@ python3 -B -m unittest discover -s framework/tests -v
 | **基线（baseline）** | 本轮运行锁定下来的“原始输入 + 配置文件 + 框架代码”快照。运行中途改动其中任何一项，都算基线变更。 |
 | **硬门槛** | 连评审多数票都不能绕过的死标准，包括：必要工具已执行、验证自检（含错误注入）命中、代码与功能覆盖率达标、无未解决失败项。 |
 | **有效多数** | 3 人独立评分，每维 0～2 分，总分 ≥ 5 且各维均非零才计票。自动归因要求同一问题至少两张有效票确认相同责任方。单人发现的具体疑点需要复核。 |
-| **受控反馈** | 经过脱敏和格式限制的报错摘要——只包含原始条款号、现象分类和约定的信号数值，**严禁**把验证源码、参考模型或完整测试计划传给设计侧。 |
+| **受控反馈** | 按问题传回原始条款号、现象分类和约定的信号数值。RTL 实现问题可附有效的编码条款号。验证源码、参考模型和完整测试计划不得传给设计侧。 |
 
 ### 1.3 使用前先记这 5 条铁律
 

@@ -400,6 +400,40 @@ def allowed_sources(state, task):
     return result
 
 
+RTL_GUIDE = "guidelines/rtl-coding-guidelines.md"
+
+
+def rtl_guide(framework):
+    """从同一份框架规则生成角色说明和可回传的条款白名单。"""
+    body = safe_file(framework, RTL_GUIDE).read_text(encoding="utf-8")
+    clauses = re.findall(r"^- \*\*(LE-[0-9]{3})\*\* (.+)$", body, re.M)
+    if len(clauses) != 37 or len(dict(clauses)) != len(clauses):
+        raise HarnessError("RTL 编码规范缺少有效条款或条款编号重复")
+    mandatory = {code for code, text in clauses if not text.startswith("【建议】")}
+    return body, mandatory
+
+
+def _rtl_instructions(framework, task):
+    """RTL 编码规则属于框架提示，不扩大任何角色的业务材料读取权限。"""
+    role = task['role_type']
+    if role == 'design_impl':
+        instruction = ('首次编码和每轮修复都按以下规范编写 RTL。提交前对照适用条款自查完整快照，'
+                       '发现偏差先修正。反馈有 rtl_rule_ids 时，按编号逐项核对本侧实现。')
+    elif role == 'result_reviewer':
+        instruction = ('在 implementation 检查中逐项核对适用的 RTL 条款。对确有依据的违例，'
+                       '在 findings 中定位到本轮 engineering/design/ 下的 RTL 源码，'
+                       'check_ids 使用 RTL:LE-021 这样的条款标识，顶层 check_ids 也须涵盖。'
+                       '用 implementation_error 表示编码违例。requirement_ids 只填实际相关的原始条款，'
+                       '无对应业务条款时填空数组。建议项不单独阻塞。不把规范当作已执行的工具证据。')
+    elif role == 'design_plan' or task.get('review_group') == '2.4':
+        instruction = ('制定或审查方案时，核对适用的端口命名、参数边界、握手、流水与模块划分约定。'
+                       '尊重冻结接口，方案阶段无需提交 RTL，也不提前声明代码合规。')
+    else:
+        return ""
+    body, _ = rtl_guide(framework)
+    return "\n\n" + body + "\n### 本任务如何使用规范\n\n" + instruction + "\n"
+
+
 def _vcs_instructions(state, task):
     """只发固定的编译与回报格式，部署的命令、路径和环境变量不进入角色输入。"""
     role = task["role_type"]
@@ -417,7 +451,7 @@ def _vcs_instructions(state, task):
 ## VCS / URG 工程约定
 
 本轮使用内置适配器。方案须把本侧实现需要的模块名、端口、位宽、时钟、复位与观测约定写全。首次实现的业务依据只来自本侧方案。修复和评审仍限于任务授权范围。
-设计侧将完整 RTL 与观测适配合并为 engineering/design/dut.sv。DUT 顶层模块名沿用原始输入，未指定时统一用 dut。接口和行为不得猜测。
+设计侧将 RTL 与观测适配按一文件一模块平铺在 engineering/design/<模块名>.sv，文件基本名必须与模块一致。DUT 顶层名沿用原始输入，未指定时统一用 dut（对应 engineering/design/dut.sv）。子模块各用独立的同名 .sv 文件。设计目录不含子目录、其他 HDL 格式或额外构建脚本。接口和行为不得猜测。
 每个源文件都显式声明时间尺度，避免部分模块未指定时 VCS 报 ITSFM。没有其他指定时统一采用 `timescale 1ns/1ps。单个文件的注释也不得包含被禁用的预处理指令或系统调用。
 使用可直接编译的独立 SystemVerilog 源码，不依赖 include、宏定义、DPI、$system、$fopen、脚本、外部库或额外编译选项。若原始要求无法用这套工具满足，按角色规则报告冲突，保留原标准。
 """
@@ -430,8 +464,8 @@ def _vcs_instructions(state, task):
 - required_tools 先列 simulate 再列 coverage，构建与自检由前序阶段执行。每个配置须有一对 coverage_targets，code 取 URG LINE，functional 取 GROUP。未另行约定时 config 用 default，门槛须有原文依据。用真实 covergroup 采集功能覆盖。required_selftests 必须包括 positive、negative、end_to_end。
 - 仅在明确要求组合回归时写 regression_matrix，例如 [{"config":"default","seeds":[1,2]}]。每种配置执行全部检查，多个配置在 vcs.json 中用 config_tops 映射不同顶层。方案必须写明全部配置、种子和真实激励控制方式。
 - 组合回归的 simulate 读取 +HARNESS_SEED=<十进制> 和 +HARNESS_CONFIG=<配置>，用该种子驱动实际激励。单独打印一行 HARNESS_RUN <配置> <种子>，每次采样打印 HARNESS_STIMULUS <纯十六进制 DUT 输入序列>，不拼入配置、种子或时间。无组合回归不要输出这两类标记。
-- 验证侧实现交付 engineering/verification/tb.sv（顶层 tb，含独立参考模型和检查器）和 engineering/verification/vcs.json。下例中 dut_modules 改为实际 DUT 模块名。sources 相对 engineering/，只引用设计侧约定文件，不提交或复制设计代码。
-{"top":"tb","sources":["design/dut.sv","verification/tb.sv"],"dut_modules":["dut"],"seed":1,"config":"default"}
+- 验证侧实现交付 engineering/verification/tb.sv（顶层 tb，含独立参考模型和检查器）和 engineering/verification/vcs.json。下例 dut_modules 第一项改为实际 DUT 顶层名。sources 相对 engineering/，用固定标记 design/*.sv 一次引用冻结的设计源文件，由适配器展开并补入子模块。保持标记原样，不混入显式设计文件名，不推测或复制设计源码。
+{"top":"tb","sources":["design/*.sv","verification/tb.sv"],"dut_modules":["dut"],"seed":1,"config":"default"}
 
 ### 仿真标记
 
@@ -470,6 +504,7 @@ def prepare(block, framework, state, task):
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
     instructions = (Path(framework) / "AGENTS.md").read_text() + "\n" + (
         safe_file(framework, state["baseline"]["configs"]["agents"]["role_files"][task["role_type"]])).read_text()
+    instructions += _rtl_instructions(framework, task)
     instructions += _vcs_instructions(state, task)
     from .scope import instructions as scope_instructions
     instructions += scope_instructions(state, task)

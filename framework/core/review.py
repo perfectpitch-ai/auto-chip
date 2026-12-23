@@ -109,7 +109,7 @@ COMMON = {
     '3.5': {'evidence': '逐项核对当前版本、必验项、配置、种子和原始证据',
             'checker': '检查 Checker、覆盖、自检与真实判据的有效性',
             'reproduction': '核查复现、失败归因、反证与工具异常',
-            'implementation': '对照原始要求、批准方案与实际 RTL/TB，检查复位优先级、并发和采样语义'},
+            'implementation': '对照原始要求、批准方案与实际 RTL/TB，检查复位优先级、并发和采样语义，并按 AGENTS.md 中适用的 LE 条款复核自研 RTL'},
 }
 FOCUS = {
     '2.4': ('requirements', 'feasibility', 'boundary'),
@@ -195,6 +195,7 @@ def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, ma
     tasks = ctx.state['tasks']
     prepared = {}
     seen = set()
+    rtl_rules = None
     for route, ids in batches.items():
         if route not in recipients or not ids:
             raise HarnessError('不支持的修改归因或空问题批次')
@@ -210,7 +211,19 @@ def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, ma
                 ctx.wait(tasks[task_id], key + ' ' + reason, 'iteration')
                 return False
             raw = manual_feedback if manual_feedback is not None else issue['target']['feedback']
-            entries.append(controlled(ctx.block, ctx.state, raw, key, side))
+            entry = controlled(ctx.block, ctx.state, raw, key, side)
+            # 仅回传本侧 RTL 违例的固定条款号。原票、源码路径和任意检查名留在评审域。
+            if route == 'design' and manual_feedback is None:
+                loc = issue['target'].get('location') or {}
+                path = loc.get('path', '')
+                if (path.startswith('engineering/design/') and path.endswith(('.sv', '.v'))
+                        and path in ctx.state['artifacts']):
+                    if rtl_rules is None:
+                        _, rtl_rules = a.rtl_guide(ctx.framework)
+                    codes = sorted(code for code in rtl_rules if 'RTL:' + code in issue['check_ids'])
+                    if codes:
+                        entry['rtl_rule_ids'] = codes
+            entries.append(entry)
         payload = entries[0] if len(entries) == 1 else dict(recipient=side, issues=entries)
         name = 'feedback/' + a.task_key(tasks[source]) + '-' + suffix + '.json'
         prepared[source] = (name, payload, ids)

@@ -248,6 +248,35 @@ class ScopeTests(unittest.TestCase):
 
 
 class StaticAndBenchmarkTests(unittest.TestCase):
+    def test_design_set_used_for_static_check_and_child_mutation(self):
+        spec=test_harness.acceptance_spec({'spec'})
+        files={'contracts/acceptance.json':json.dumps(spec).encode(),
+               'docs/详细设计方案.md':PLAN.encode(), 'docs/验证方案.md':b'CHK-001',
+               'engineering/design/dut.sv':DUT.encode(),
+               'engineering/design/accum.sv':b'module accum; wire active = 1\'b0; endmodule',
+               'engineering/verification/tb.sv':TB.encode(),
+               'engineering/verification/vcs.json':json.dumps(dict(
+                   top='tb',dut_modules=['dut'],sources=['design/*.sv','verification/tb.sv'])).encode()}
+        snap=dict(run='first',inputs={},images={},digest='sha',tools={},semantics='events',scope=None,files=files)
+        case=dict(id='child',file='accum.sv',checker='CHK-001',requirement_id='SPEC-001',
+                  before="1'b0",after="1'b1")
+        def execute(cfg, record, mounts, command, timeout):
+            job, work = mounts[0][0], mounts[1][0]
+            self.assertIn('/job/src_0000.sv', command)
+            changed = "1'b1" in (job/'src_0000.sv').read_text()
+            status = 'FAIL' if changed else 'PASS'
+            (work/'simulate.log').write_text('HARNESS_CHECK CHK-001 '+status+'\nHARNESS_DONE simulate\n')
+            return {'exit_code':0}
+        with tempfile.TemporaryDirectory() as directory, patch.object(eda_runner,'preflight',return_value=[]), \
+                patch.object(eda_runner,'execute',side_effect=execute):
+            root=Path(directory).resolve()
+            store=a.Store(root)
+            state={'artifacts':{name:dict(sha256=store.put(raw)) for name,raw in files.items()}}
+            report=quality.static_report(root,state,spec)
+            self.assertEqual((report['top'],report['actual_ports'],report['failures']),('dut',2,[]))
+            result=benchmark.run([snap],[case],root)
+            self.assertEqual(result['detected'],1)
+
     def test_equivalent_and_duplicate_mutants_cannot_inflate_score(self):
         spec=test_harness.acceptance_spec({'spec'})
         files={'contracts/acceptance.json':json.dumps(spec).encode(),

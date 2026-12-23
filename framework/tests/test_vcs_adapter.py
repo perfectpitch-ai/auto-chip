@@ -108,6 +108,55 @@ class VcsAdapterTests(unittest.TestCase):
         self.assertEqual({c["kind"]: c["value"] for c in result["coverage"]}, {"code": 96.43, "functional": 100})
         self.assertEqual(logs["vcs/urgReport/dashboard.txt"], SUMMARY.encode())
 
+    def test_flat_design_set_includes_children_in_build_coverage_and_binding(self):
+        self.config["sources"][0] = "design/*.sv"
+        self.manifest.write_text(json.dumps(self.config))
+        design = self.engineering / "design"
+        child = design / "accum.sv"
+        child.write_text("`default_nettype none\nmodule accum; endmodule\n`default_nettype wire\n")
+        (design / "notes.md").write_text("Not HDL")
+        (design / "metadata.json").write_text("{}")
+        config, staged, _ = vcs_adapter.project(self.source.resolve(), None)
+        self.assertEqual(config["sources"], ["design/accum.sv", "design/dut.sv", "verification/tb.sv"])
+        self.assertEqual(staged, ["src_0000.sv", "src_0001.sv", "src_0002.sv"])
+        self.assertEqual(config["dut_modules"], ["dut", "accum"])
+        _, logs = self.invoke("simulate")
+        self.assertEqual(logs["vcs/coverage.hier"], b"-module tb\n+module dut\n+module accum\n")
+        self.invoke("coverage")
+        child.write_text("module accum; endmodule\n")
+        self.invoke("coverage", status="INFRA_ERROR")
+        child.write_text('module accum; initial $system("blocked"); endmodule')
+        with self.assertRaisesRegex(ValueError, "unsupported HDL"):
+            vcs_adapter.project(self.source.resolve(), None)
+
+    def test_design_set_is_a_single_restricted_token(self):
+        token, tb = "design/*.sv", "verification/tb.sv"
+        manifest = dict(self.config, sources=[token, tb])
+        for edit in (dict(dut_modules=[]), dict(dut_modules=["missing"]),
+                     dict(sources=[token, token, tb]), dict(sources=[token, "design/dut.sv", tb]),
+                     dict(sources=["design/**/*.sv", tb]), dict(sources=[token, "verification/*.sv"])):
+            self.manifest.write_text(json.dumps(dict(manifest, **edit)))
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                vcs_adapter.project(self.source.resolve(), None)
+        self.manifest.write_text(json.dumps(manifest))
+        design = self.engineering / "design"
+        for name in ("bad-name.sv", "other.v", "tb.sv", "extra.svh", "sub/child.sv"):
+            path = design / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("module child; endmodule")
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                vcs_adapter.project(self.source.resolve(), None)
+            path.unlink()
+            if path.parent != design:
+                path.parent.rmdir()
+        (design / "child.sv").symlink_to(design / "dut.sv")
+        with self.assertRaises(ValueError):
+            vcs_adapter.project(self.source.resolve(), None)
+        (design / "child.sv").unlink()
+        (design / "dut.sv").unlink()
+        with self.assertRaises(ValueError):
+            vcs_adapter.project(self.source.resolve(), None)
+
     def test_nonzero_tool_exit_even_with_success_markers_or_report(self):
         self.invoke("simulate")
         for tool, case in (("build", "vcs-failure"), ("coverage", "urg-failure"), ("simulate", "simv-failure")):

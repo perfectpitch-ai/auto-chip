@@ -149,7 +149,8 @@ def run(snapshots,mutations,folder):
             raise a.HarnessError('标为等价时需要说明理由')
         changed=mutate(pair(base,base),json.loads(base['files']['contracts/acceptance.json']),case)
         key='engineering/design/'+case['file']
-        sources=json.loads(base['files']['engineering/verification/vcs.json'])['sources']
+        config=json.loads(base['files']['engineering/verification/vcs.json'])
+        sources=vcs_adapter.expand_design(config,base['files'])['sources']
         if case['file'] and 'design/'+case['file'] not in sources:
             raise a.HarnessError('变异目标未进入 VCS 文件清单')
         signature=(key,a.digest(changed[key]))

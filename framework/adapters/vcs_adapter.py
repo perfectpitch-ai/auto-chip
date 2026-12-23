@@ -15,6 +15,7 @@ TOOLS = ("build", "verification_selftest", "simulate", "coverage")
 MODES = ("positive", "negative", "end_to_end")
 ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}"
 MODULE = r"[A-Za-z_][A-Za-z0-9_]*"
+DESIGN_SET = "design/*.sv"
 CM = ["-cm", "line+cond+branch+tgl", "-cm_dir", "simv.vdb"]
 DIAGNOSTIC = re.compile(r"^\s*(?:Error[-:]|Fatal[-:]|UVM_(?:ERROR|FATAL)\b)", re.I)
 LICENSE_ERROR = re.compile(
@@ -88,6 +89,41 @@ def identifier(value):
     return value
 
 
+def expand_design(config, files):
+    """Resolve the one reserved source token from frozen engineering paths. No shell or glob."""
+    if not isinstance(config, dict):
+        raise ValueError("expected a VCS configuration object")
+    names = config.get("sources", [])
+    if not isinstance(names, list) or DESIGN_SET not in names:
+        return config
+    if (names.count(DESIGN_SET) != 1
+            or any(not isinstance(n, str) or (n != DESIGN_SET and n.startswith("design/")) for n in names)):
+        raise ValueError("design/*.sv cannot be repeated or mixed with explicit design sources")
+    rtl = []
+    for path in files:
+        if not path.startswith("engineering/design/"):
+            continue
+        name = path[len("engineering/design/"):]
+        if "/" not in name and name.endswith((".md", ".json")):
+            continue
+        if not re.fullmatch(MODULE + r"\.sv", name):
+            raise ValueError("design/*.sv requires flat <module>.sv files: " + name)
+        rtl.append("design/" + name)
+    rtl.sort()
+    modules = [Path(name).stem for name in rtl]
+    requested = config.get("dut_modules")
+    if not isinstance(requested, list) or not requested or any(m not in modules for m in requested):
+        raise ValueError("design/*.sv requires dut_modules with the DUT top first and matching .sv files")
+    if not isinstance(config.get("config_tops", {}), dict):
+        raise ValueError("invalid config_tops")
+    testbenches = {config["top"], *config.get("config_tops", {}).values()}
+    if testbenches.intersection(modules):
+        raise ValueError("design module conflicts with a testbench top")
+    pos = names.index(DESIGN_SET)
+    return dict(config, sources=names[:pos] + rtl + names[pos+1:],
+                dut_modules=requested + [m for m in modules if m not in requested])
+
+
 def project(source, dest):
     """Stage plain HDL under generated names. No project shell, make, flags or filelists."""
     root = source / "engineering"
@@ -117,6 +153,13 @@ def project(source, dest):
     names = config["sources"]
     if not isinstance(names, list) or not names or len(set(names)) != len(names):
         raise ValueError("expected a nonempty list of unique sources")
+    original = config
+    if DESIGN_SET in names:
+        design = root / "design"
+        if design.is_symlink() or not design.is_dir():
+            raise ValueError("invalid design directory")
+        config = expand_design(config, ("engineering/design/" + regular(p).name for p in design.iterdir()))
+        names = config["sources"]
     hashes, staged = {}, []
     for index, name in enumerate(names):
         if not re.fullmatch(r"(?:design|verification)/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*"
@@ -139,7 +182,7 @@ def project(source, dest):
         staged.append(local)
     if {name.split("/")[0] for name in names} != {"design", "verification"}:
         raise ValueError("both design and verification sources are required")
-    return config, staged, digest([config, hashes])
+    return config, staged, digest([original, hashes])
 
 
 def markers(log, mode):

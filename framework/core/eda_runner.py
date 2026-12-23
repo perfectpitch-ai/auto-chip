@@ -94,8 +94,14 @@ def run(block, framework, state, task, *, combinations=None):
                    == ['python3','/adapters/vcs_adapter.py'])
         base=Path(block)/'workspaces/eda'/state['run_id']/(task['id']+'-a'+str(task['attempt']))
         source=base/'source';source.mkdir(parents=True,exist_ok=True)
-        for name,sha in allowed_sources(state,task).items():
+        inputs=allowed_sources(state,task)
+        for name,sha in inputs.items():
             store.materialize(sha,safe_file(source,name,must_exist=False))
+        # 接续旧工作区时，不能让 design/*.sv 把未登记的源文件带入本轮构建。
+        if use_vcs:
+            design = safe_file(source, 'engineering/design', must_exist=False)
+            if design.is_dir() and any(str(p.relative_to(source)) not in inputs for p in design.glob('*.sv')):
+                raise HarnessError('EDA 工作区含冻结清单之外的设计源文件')
         simulations={}
         for name,pair in plan:
             failure_kind='BLOCKED'

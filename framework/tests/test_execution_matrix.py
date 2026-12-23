@@ -125,6 +125,16 @@ class ExecutionMatrixTests(unittest.TestCase):
         self.stage("3.4")
         return self.gate()
 
+    def test_resume_cannot_pick_up_untracked_design_modules(self):
+        key = 'engineering/verification/vcs.json'
+        self.put(key, dict(self.load(key), sources=['design/*.sv', 'verification/tb.sv']))
+        path = self.root / 'workspaces/eda/unit/3.3-a1/source/engineering/design/stale.sv'
+        a.atomic_write(path, 'module stale; endmodule')
+        result = self.stage('3.3')
+        self.assertEqual(result['status'], 'INFRA_ERROR')
+        self.assertIn('冻结清单之外', result['reason'])
+        self.assertFalse(self.jobs)
+
     def test_complete_matrix_binds_distinct_tops_seeds_and_coverage_databases(self):
         gate = self.both()
         self.assertTrue(gate["passed"], gate)
