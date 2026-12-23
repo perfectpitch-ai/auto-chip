@@ -93,6 +93,29 @@ class ParallelAgents(unittest.TestCase):
         with patch('core.agent_runner.execute_parallel', side_effect=AssertionError('unexpected parallelism')):
             self.assertEqual(self.s.run(100)['status'], 'COMPLETE')
 
+    def test_refill_defers_when_an_active_seat_rebuilds_its_input_directory(self):
+        self.configure(2)
+        inventory = a.inventory
+        scans = []
+
+        def inspect(block):
+            active = sum(t['kind'] == 'review' and t['status'] == 'RUNNING'
+                         for t in self.s.state['tasks'].values())
+            if active and not scans:
+                scans.append('raced')
+                raise FileNotFoundError('input')
+            if scans:
+                scans.append('checked')
+            return inventory(block)
+
+        with patch.object(a, 'inventory', side_effect=inspect):
+            result = self.s.run(100, until_stage='2')
+        self.assertEqual(scans[:2], ['raced', 'checked'])
+        self.assertEqual(result['tasks']['2.6'], 'DONE', result['wait'])
+        for group in ('2.4', '2.5'):
+            for seat in range(1, 4):
+                self.assertEqual(self.backend.agent_calls.count(f'{group}.r{seat}'), 1)
+
     def test_calls_reserved_before_launch_cannot_overspend(self):
         path = self.block / 'config/project.yaml'
         a.write_json(path, dict(a.read_json(path), max_agent_calls=8))

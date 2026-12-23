@@ -7,14 +7,23 @@ const labels = {
   NEEDS_HUMAN: '等待人工处理', COMPLETE: '流程完成', WAITING: '等待人工处理',
   AWAITING_PEER: '等待另一侧评审', DONE: '已完成', PENDING: '未开始',
   PARTIAL: '部分完成', SKIPPED: '已跳过', BLOCKED: '受阻', FAIL: '执行失败',
-  INFRA_ERROR: '环境异常',
+  INFRA_ERROR: '环境异常', REUSED: '复用已批准结论',
 };
-const parents = {
+const legacyParents = {
   '2.1': ['1'], '2.2': ['1'], '2.3': ['2.1', '2.2'],
   '2.4': ['2.3'], '2.5': ['2.3'], '3.1': ['2.4'], '3.2': ['2.5'],
   '3.3': ['3.1', '3.2'], '3.4': ['3.3'], '3.5': ['3.4'], '4': ['3.5'],
 };
-const single = ['1', '2.3', '3.3', '3.4', '3.5', '4'];
+const parents = {
+  ...legacyParents, '2.3.judge': ['2.3'], '2.4': ['2.3.judge'], '2.5': ['2.3.judge'],
+  '2.6': ['2.4', '2.5'], '3.1': ['2.6'], '3.2': ['2.6'],
+};
+const single = ['1', '2.3', '2.3.judge', '2.6', '3.3', '3.4', '3.5', '4'];
+const settled = state => state === 'DONE' || state === 'REUSED';
+const hasAudit = snapshot => snapshot.nodes.some(n => n.id === '2.6');
+function stepLabel(id) {
+  return id === '2.3.judge' ? '2.3 出口' : id;
+}
 const phases = {
   processing:'处理中', thinking:'思考中', dispatched:'已派发', tool:'运行工具',
   writing:'写文件', output:'输出中', collecting:'待收件', checking:'自检中',
@@ -56,7 +65,8 @@ function summary() {
   $('block').textContent = block;
   $('status').hidden = false;
   $('status').dataset.state = status;
-  $('status').textContent = demoTimer ? '动效演示' : status === 'READY' ? '待继续' : labels[status] || status;
+  $('status').textContent = demoTimer ? '动效演示' : data.spec_wait ? 'SPEC 待用户决策' :
+    data.plan_ready ? '方案已冻结 · 待继续' : status === 'READY' ? '待继续' : labels[status] || status;
   $('demo').hidden = !data.demo;
   $('replay').hidden = !latest.demo || latest.status !== 'COMPLETE';
   $('replay').replaceChildren(icon(demoTimer ? 'stop' : 'play'), demoTimer ? '结束演示' : '播放动效');
@@ -67,7 +77,9 @@ function summary() {
       month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false,
     });
   }
-  $('done').textContent = nodes.filter(n => n.status === 'DONE').length;
+  $('done').textContent = nodes.filter(n => settled(n.status)).length;
+  $('total').textContent = nodes.length;
+  $('reuse-key').hidden = !nodes.some(n => n.status === 'REUSED');
   const current = nodes.filter(n => ['RUNNING', 'WAITING'].includes(n.status));
   const next = nodes.filter(n => ['READY', 'PARTIAL'].includes(n.status));
   const list = current.length ? current : next;
@@ -75,7 +87,7 @@ function summary() {
   if (status === 'COMPLETE') {
     detail = {PASS:'验收通过 · PASS', FAIL:'验收未通过 · FAIL'}[acceptance] || '暂无验收结论';
   } else if (list.length && status !== 'PAUSED') {
-    detail = (current.length ? '' : '下一步  ') + list.map(n => n.id + ' ' + n.title).join(' / ');
+    detail = (current.length ? '' : '下一步  ') + list.map(n => stepLabel(n.id) + ' ' + n.title).join(' / ');
     if (list.length === 1 && phase(list[0])) detail += ' · ' + phases[phase(list[0])];
   }
   $('detail').textContent = detail;
@@ -91,7 +103,7 @@ function summary() {
 
 function nodeDescription(n) {
   const summary = n.progress?.summary;
-  return n.id + ' ' + n.title + ' · ' + (phases[phase(n)] || labels[n.status]) +
+  return stepLabel(n.id) + ' ' + n.title + ' · ' + (phases[phase(n)] || labels[n.status]) +
     (summary ? ' · ' + summary : '') + ' · a' + n.attempt;
 }
 
@@ -106,11 +118,13 @@ function metric(n) {
 
 const purposes = {
   '1': '核对规格和约束，记录缺失项，固定本轮输入。',
-  '2.1': '把规格转成详细设计方案，列出待确认的问题。',
-  '2.2': '将需求映射到检查点，确定自检项目和覆盖率目标。',
-  '2.3': '双方确认观测信号、采样时机和接口约定。',
+  '2.1': '起草详细设计方案。返修时沿用上一版，先收到意见的一侧可先改。',
+  '2.2': '将需求映射到检查点。功能组合或接口有变化时，增量更新验证方案和验收矩阵。',
+  '2.3': '收齐两侧方案后，验证提需、设计回应、验证确认。不一致时退回一侧或双方修改，再对齐。',
+  '2.3.judge': '独立核对功能与接口。可要求返修，或选择双侧、仅设计、仅验证评审。涉及 SPEC 变更时交给用户。',
   '2.4': '独立评审设计方案、接口约定和设计侧问题。',
   '2.5': '检查验证方案能否覆盖需求，核对验收标准。',
+  '2.6': '两组结论都有效后，对照全部输入核对两份终稿。偏差发回方案阶段，涉及 SPEC 变更时等待用户决定。',
   '3.1': '依据获批方案编写 RTL，按评审意见修复设计。',
   '3.2': '实现测试平台、激励、检查器和覆盖率采集。',
   '3.3': '编译工程，检查接口连接和验证环境的检错能力。',
@@ -133,11 +147,11 @@ function updateTip() {
   const n = data.nodes.find(item => item.id === tipAnchor.dataset.step);
   if (!n || $('preview').open) return hideTip();
   const files = data.files.filter(f => f.node === n.id).sort(fileOrder);
-  $('tip-title').textContent = n.id + '  ' + n.title;
+  $('tip-title').textContent = stepLabel(n.id) + '  ' + n.title;
   $('tip-status').dataset.state = n.status;
   $('tip-status').dataset.phase = phase(n);
   $('tip-status').textContent = phases[phase(n)] || labels[n.status];
-  $('tip-purpose').textContent = purposes[n.id];
+  $('tip-purpose').textContent = n.id === '2.3' && !hasAudit(data) ? '双方确认观测信号、采样时机和接口约定。' : purposes[n.id];
   const progress = n.progress || {};
   const result = ['3.3','3.4'].includes(n.id) ? progress.detail : '';
   const reason = n.status === 'WAITING' && data.wait;
@@ -150,7 +164,7 @@ function updateTip() {
   $('tip-loop').hidden = !trip.some(group => group.includes(n.id));
   if (!$('tip-loop').hidden) {
     $('tip-loop').textContent = $('round').textContent + ' · ' + $('loop-kind').textContent +
-      '　' + trip.map(group => group.join(' / ')).join(' → ');
+      '　' + trip.map(group => group.map(stepLabel).join(' / ')).join(' → ');
   }
   $('tip-files').hidden = !files.length;
   $('tip-names').textContent = files.slice(0, 2).map(f => f.name).join('、') +
@@ -207,10 +221,15 @@ function routeSteps() {
 
 function loopName(loop) {
   const targets = new Set(loop.edges.map(edge => edge[1]));
+  if (loop.kind === 'revise') {
+    const from = loop.edges[0][0];
+    return {'2.3':'对齐返修', '2.3.judge':'判断退回', '2.6':'终检返修'}[from] ||
+      (targets.size > 1 ? '双侧修订' : {'2.1':'设计修订','2.2':'验证修订','2.3':'重新对齐'}[loop.edges[0][1]]);
+  }
   if (loop.kind === 'repair') {
     return targets.size > 1 ? '双侧修复' : targets.has('3.1') ? '设计修复' : '验证修复';
   }
-  return {revise:'方案修订', supplement:'补充证据', recheck:'原组复核',
+  return {supplement:'补充证据', recheck:'原组复核',
     seeds:'追加种子', manual:'人工回退'}[loop.kind];
 }
 
@@ -225,13 +244,14 @@ function loopBar() {
   $('later').disabled = roundIndex === total - 1;
   $('round').textContent = '第 ' + (roundIndex + 1) + (total > 1 ? '/' + total : '') + ' 轮';
   $('loop-kind').textContent = loopName(loop);
-  const completed = loop.kind === 'seeds' ? '已重跑' : loop.edges[0][0] === '1' ? '已复查' : '已复评';
+  const completed = loop.kind === 'seeds' ? '已重跑' :
+    ['1','2.3','2.3.judge','2.6'].includes(loop.edges[0][0]) ? '已复查' : '已复评';
   $('loop-status').textContent = loop.closed ? completed :
     data.status === 'RUNNING' ? '进行中' : '未结束';
   $('route').replaceChildren();
   const trip = routeSteps();
   trip.forEach((group, i) => {
-    const step = el('span', '', group.join(' / '));
+    const step = el('span', '', group.map(stepLabel).join(' / '));
     step.title = group.map(id => data.nodes.find(n => n.id === id).title).join('、');
     if (i) $('route').append(icon('arrow'));
     if (!loop.closed && i === trip.length - 1) step.className = 'current';
@@ -251,6 +271,11 @@ $('later').onclick = () => changeRound(1);
 function graph() {
   stopTrace();
   loopBar();
+  const legacy = !hasAudit(data);
+  if (document.documentElement.classList.contains('legacy') !== legacy) {
+    document.documentElement.classList.toggle('legacy', legacy);
+    $('graph').querySelectorAll('.node').forEach(button => button.remove());
+  }
   for (const [i, stage] of document.querySelectorAll('.stages div').entries()) {
     stage.classList.toggle('current', data.nodes.some(n =>
       Number(n.id[0]) === i + 1 && ['RUNNING', 'WAITING'].includes(n.status)));
@@ -273,6 +298,7 @@ function graph() {
     const action = phase(n);
     if (action) state.append(el('i'), el('i'), el('i'));
     if (n.status === 'DONE') state.append(icon('check'));
+    if (n.status === 'REUSED') state.append(icon('cycle'));
     if (['WAITING','BLOCKED','FAIL','INFRA_ERROR'].includes(n.status)) state.textContent = '!';
     if (n.status === 'SKIPPED') state.textContent = '–';
     if (['PAUSED','AWAITING_PEER'].includes(n.status)) state.textContent = 'Ⅱ';
@@ -281,7 +307,7 @@ function graph() {
     button.setAttribute('aria-pressed', selected === n.id);
     button.dataset.state = n.status;
     button.dataset.phase = action;
-    button.replaceChildren(state, el('small', '', n.id), el('b', '', n.title));
+    button.replaceChildren(state, el('small', '', stepLabel(n.id)), el('b', '', n.title));
     if (action) {
       button.append(el('span', 'action', phases[action]));
     } else if (['FAIL', 'INFRA_ERROR', 'SKIPPED', 'BLOCKED', 'AWAITING_PEER'].includes(n.status)) {
@@ -352,7 +378,8 @@ function drawEdges() {
   drawnHeight = bounds.height;
   const edges = [];
   const loop = currentLoop();
-  for (const [child, sources] of Object.entries(parents)) {
+  const modern = hasAudit(data);
+  for (const [child, sources] of Object.entries(modern ? parents : legacyParents)) {
     const target = $('step-' + child);
     const b = target.getBoundingClientRect();
     for (const source of sources) {
@@ -366,14 +393,15 @@ function drawEdges() {
       line.dataset.target = child;
       line.setAttribute('d', Math.abs(end - x) < 1 ? `M${x} ${y}V${bottom}` :
         `M${x} ${y} Q${x} ${mid} ${x+r} ${mid} H${end-r} Q${end} ${mid} ${end} ${bottom}`);
-      if (from.dataset.state === 'DONE') line.classList.add('linked');
+      if (settled(from.dataset.state)) line.classList.add('linked');
+      if (from.dataset.state === 'REUSED' || target.dataset.state === 'REUSED') line.classList.add('reused');
       const returning = loop && !loop.closed && loop.edges.some(edge => edge[1] === child);
-      if (target.dataset.state === 'RUNNING' && from.dataset.state === 'DONE' && !returning) {
+      if (target.dataset.state === 'RUNNING' && settled(from.dataset.state) && !returning) {
         line.classList.add('live');
       }
       edges.push(line);
       // 两侧评审必须都完成，任一侧才可以开始实现。
-      if (child === '3.1') {
+      if (!modern && child === '3.1') {
         const other = $('step-2.5');
         const right = other.getBoundingClientRect();
         const join = document.createElementNS(svgNS, 'path');
@@ -407,7 +435,9 @@ function fileButton(file) {
   const badge = el('i', 'type ' + (type === 'file' ? 'document' : type));
   badge.append(icon(type));
   const label = file.name === 'acceptance.json' ? (file.delivery ? '验收结论' : '验收矩阵')
-    : file.delivery && file.name === 'manifest.json' ? '交付清单' : '';
+    : file.delivery && file.name === 'manifest.json' ? '交付清单' : ({
+      'alignment.json':'对齐记录', 'confirmation.json':'验证确认',
+    }[file.name] || '');
   button.append(badge, el('span', '', label ? label + ' · ' + file.name : file.name), icon('arrow'));
   button.title = file.path;
   button.onclick = () => preview(file);
@@ -420,13 +450,13 @@ function files(keepPosition = false) {
   const focus = data.nodes.find(n => n.id === selected);
   $('scope').hidden = !focus;
   if (focus) {
-    $('focus-name').textContent = focus.id + '  ' + focus.title;
+    $('focus-name').textContent = stepLabel(focus.id) + '  ' + focus.title;
     let info = (phases[phase(focus)] || labels[focus.status]) + '  ·  a' + focus.attempt;
-    if (focus.total > 1) info += '  ·  子任务 ' + focus.finished + '/' + focus.total;
+    if (focus.total > 1 && focus.status !== 'REUSED') info += '  ·  子任务 ' + focus.finished + '/' + focus.total;
     if (focus.id === '2.3' && focus.status === 'RUNNING') {
       info += '  ·  ' + {'2.3.request':'提出需求', '2.3.offer':'约定接口', '2.3.confirm':'确认接口'}[focus.active[0]];
     }
-    const reviewers = Object.entries(focus.activity || {}).filter(([key]) => key.includes('.r'));
+    const reviewers = Object.entries(focus.activity || {}).filter(([key]) => /\.r\d+$/.test(key));
     if (reviewers.length) info += '  ·  ' + reviewers.map(([key, action]) =>
       key.split('.').pop() + ' ' + phases[action]).join(' / ');
     $('focus-info').textContent = info;
@@ -441,7 +471,7 @@ function files(keepPosition = false) {
     if (!group.length) continue;
     if (!selected) {
       const heading = el('h3');
-      heading.append(el('small', '', n.id), n.title);
+      heading.append(el('small', '', stepLabel(n.id)), n.title);
       content.append(heading);
     }
     group.sort(fileOrder);
@@ -571,6 +601,7 @@ function showChanges(previous) {
   if (reduced.matches || document.hidden || $('preview').open) return;
   for (const n of data.nodes) {
     const before = previous.nodes.find(old => old.id === n.id);
+    if (!before) continue;
     if (n.status === 'DONE' && before.status !== 'DONE') {
       $('step-' + n.id).querySelector('.state-icon').animate([
         {transform:'scale(.5)'}, {transform:'scale(1.3)'}, {transform:'scale(1)'},
@@ -590,13 +621,13 @@ function showChanges(previous) {
     const row = $('list').querySelector('[data-id="' + file.id + '"]');
     if (row) row.animate([{backgroundColor:'#173c3b'}, {backgroundColor:'transparent'}],
       {delay:760, duration:1600});
-    const sender = demoTimer || file.producer === 'system' ? file.node :
+    const sender = demoTimer || file.producer === 'system' || file.producer === '2.3.judge' ? file.node :
       file.producer.split('.').slice(0, 2).join('.');
     if (sent.has(sender)) continue;
     sent.add(sender);
     const source = $('step-' + sender);
     if (!source) continue;
-    if (source.dataset.state === 'DONE') {
+    if (settled(source.dataset.state)) {
       const tag = el('span', 'published', '已发布');
       source.append(tag);
       tag.animate([{opacity:1}, {opacity:1, offset:.75}, {opacity:0}],
@@ -647,9 +678,15 @@ function stopDemo() {
 
 function playDemo(fromLoop = false) {
   if (!latest?.demo || latest.status !== 'COMPLETE') return;
+  const modern = hasAudit(latest);
+  const reviewsDue = Object.fromEntries(latest.nodes
+    .filter(n => ['2.4','2.5'].includes(n.id) && n.status !== 'REUSED')
+    .map(n => [n.id, 'thinking']));
   const rounds = [
     {'1':'thinking'}, {'2.1':'writing', '2.2':'thinking'}, {'2.3':'processing'},
-    {'2.4':'thinking'}, {'2.5':'thinking'}, {'3.1':'thinking', '3.2':'tool'},
+    ...(modern ? [{'2.3.judge':'thinking'}, reviewsDue, {'2.6':'thinking'}] :
+      [{'2.4':'thinking'}, {'2.5':'thinking'}]),
+    {'3.1':'thinking', '3.2':'tool'},
     {'3.3':'checking'}, {'3.4':'testing'}, {'3.5':'deciding'},
   ];
   // 合成后端的故障注入轮次。只重走实际启动过的步骤，保留未退回的另一侧。
@@ -668,7 +705,8 @@ function playDemo(fromLoop = false) {
   const finished = new Set(rounds.slice(0, begin).flatMap(Object.keys));
   const sample = {
     '1':'核对原始输入', '2.1':'编写设计方案', '2.2':'整理验收矩阵',
-    '2.3':'对接 1/3 · 接口约定', '2.4':'已收评审 1/3', '2.5':'已收评审 2/3',
+    '2.3':'对齐 1/3 · 设计回应', '2.3.judge':'判断返修与评审范围',
+    '2.4':'已收评审 1/3', '2.5':'已收评审 2/3', '2.6':'对照原始输入逐条核对',
     '3.1':'待提交 RTL', '3.2':'待提交验证工程', '3.3':'正在构建与自检',
     '3.4':'仿真中 · 覆盖率待采集', '3.5':'已收评审 2/3', '4':'核对冻结版本与证据',
   };
@@ -694,6 +732,9 @@ function playDemo(fromLoop = false) {
       else loops.push({...loop, closed:false, steps:loop.steps.slice(0, index - start + 1)});
     }
     const returnTo = reviews.find(r => r.start === index + 1);
+    if (finished.has('2.3.judge')) {
+      for (const n of latest.nodes) if (n.status === 'REUSED') finished.add(n.id);
+    }
     const nodes = latest.nodes.map(n => {
       const active = round[n.id];
       const done = finished.has(n.id);
@@ -711,8 +752,9 @@ function playDemo(fromLoop = false) {
         progress = {summary:sending ? '提交修复记录' : '按评审意见修复'};
       }
       const failed = old && done && n.id === '3.4';
-      return {...n, status:failed ? 'FAIL' : done ? 'DONE' : active ? 'RUNNING' : 'PENDING',
-        attempt:rounds.slice(0, index).filter(r => r[n.id]).length + (done ? 0 : 1),
+      return {...n, status:failed ? 'FAIL' : done ? (n.status === 'REUSED' ? 'REUSED' : 'DONE') : active ? 'RUNNING' : 'PENDING',
+        attempt:done && n.status === 'REUSED' ? n.attempt :
+          rounds.slice(0, index).filter(r => r[n.id]).length + (done ? 0 : 1),
         progress, active:active ? [key] : [], finished:done ? n.total : 0,
         activity:active ? {[key]:sending ? 'sending' : active} : {}};
     });

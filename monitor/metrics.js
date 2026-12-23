@@ -1,12 +1,13 @@
 'use strict';
 
 function createStats() {
-  const stageNames = ['输入检查', '方案与接口', '实现与验证', '冻结交付'];
+  const stageNames = ['输入检查', '方案与评审', '实现与验证', '冻结交付'];
   const colors = ['#57d9ff', '#ae95ff', '#49dfb2', '#ffc174', '#ff8496'];
   const opened = new Set();
   let report, pending = false, error = false;
   $('metrics-tab').hidden = false;
 
+  const running = m => m.stages.some(stage => stage.steps.some(step => step.tasks.some(t => t.running)));
   const number = x => x == null ? '—' : x.toLocaleString('en-US');
   function total(usage) {
     return (usage.partial && usage.total != null ? '≥ ' : '') + number(usage.total);
@@ -25,7 +26,7 @@ function createStats() {
     if (!report || report.run_id !== data.run_id || demoTimer) return '';
     const step = report.stages.flatMap(s => s.steps).find(s => s.id === id);
     if (!step?.tasks.length) return '';
-    return '累计耗时 ' + duration(step.active_ms) + (step.usage.jobs ?
+    return (step.reused ? '本轮复用　·　' : '') + '累计耗时 ' + duration(step.active_ms) + (step.usage.jobs ?
       '　·　' + (step.usage.total == null ? 'Token 未上报' : total(step.usage) + ' Token') : '');
   }
 
@@ -114,7 +115,11 @@ function createStats() {
       line.disabled = !tasks.length;
       label.append(icon('arrow'));
     }
-    label.append(el('small','',isStage ? '0' + row.id : row.id),name);
+    if (row.reused) {
+      line.title = name + '本轮复用已批准的结论，下方仅列出历史调用';
+      name = name.replace('方案评审','评审') + ' · 复用';
+    }
+    label.append(el('small','',isStage ? '0' + row.id : stepLabel(row.id)),name);
     const rail = el('span','rail');
     for (const task of tasks) {
       if (task.offset_ms == null || task.active_ms == null || !elapsed) continue;
@@ -152,7 +157,7 @@ function createStats() {
     const columns = el('div','lane columns');
     const axis = el('span','axis');
     axis.append(el('span','','开始'),el('span','',duration(m.elapsed_ms)));
-    columns.append(el('span','','阶段 / 步骤'),axis,el('span','','耗时'),el('span','','Token'));
+    columns.append(el('span','','阶段 / 步骤'),axis,el('span','','执行耗时'),el('span','','Token'));
     const content = document.createDocumentFragment();
     content.append(columns);
     for (const stage of m.stages) {
@@ -162,15 +167,21 @@ function createStats() {
       group.append(lane(stage,stageNames[Number(stage.id)-1],true,tasks,m.elapsed_ms));
       for (const step of stage.steps) {
         const n = data.nodes.find(n => n.id === step.id);
-        group.append(lane(step,n.title,false,step.tasks,m.elapsed_ms));
+        if (n || step.tasks.length) group.append(lane(step,n?.title || '历史步骤',false,step.tasks,m.elapsed_ms));
       }
       content.append(group);
     }
     board.replaceChildren(content);
     if (focus) board.querySelector('[data-timing="' + focus + '"]')?.focus({preventScroll:true});
+    const plans = m.stages.find(s => s.id === '2');
+    $('plan-timing').hidden = plans?.plan_elapsed_ms == null;
+    $('plan-duration').textContent = duration(plans?.plan_elapsed_ms);
+    const overlap = plans?.review_overlap_ms;
     $('timing-note').textContent = (m.timing_incomplete ? '部分任务缺少时间边界，耗时可能不完整。' : '') +
+      (overlap != null ? '设计与验证评审的调度时间重叠 ' + duration(overlap) + '。' : '') +
+      (plans?.steps.some(step => step.reused) ? '复用上轮结论的步骤仅统计历史调用。' : '') +
       '总历时包含等待。执行耗时按调度记录合并重叠区间，同一行的多段色条表示分次执行。' +
-      (['READY','PAUSED','NEEDS_HUMAN'].includes(latest.status) ? '时间停在最近的检查点。' : '');
+      (!running(m) && ['READY','PAUSED','NEEDS_HUMAN'].includes(latest.status) ? '时间停在最近的检查点。' : '');
   }
 
   function render() {
@@ -196,7 +207,7 @@ function createStats() {
   async function sync() {
     if (pending || !latest) return;
     if (report?.run_id === latest.run_id && report.updated === latest.updated &&
-        latest.status !== 'RUNNING' && !error) return;
+        latest.status !== 'RUNNING' && !running(report) && !error) return;
     pending = true;
     try {
       const response = await fetch('/api/metrics',{signal:AbortSignal.timeout(10000)});

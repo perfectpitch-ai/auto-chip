@@ -10,6 +10,12 @@ if __package__:
 else:
     from interactions import checkpoint, ERRORS
 
+GATEWAYS = ("gateway_https_responses", "gateway_https_chat_completions")
+
+
+def _reused(task):
+    return task.get("outcome") == "REUSED" or task.get("status") == "REUSED"
+
 
 def _timestamp(value):
     if not isinstance(value, str):
@@ -39,6 +45,34 @@ def _union(rows):
     return round(total * 1000, 3) if right else None
 
 
+def _review_overlap(rows):
+    """分别合并每组席位的调度区间，再求两组交集。不计本地裁决和复用。"""
+    design, verification = ([r for r in rows if r["step"] == group and r["agent"]]
+                            for group in ("2.4", "2.5"))
+    left, right = _union(design), _union(verification)
+    if left is not None and right is not None:
+        return round(left + right - _union(design + verification), 3)
+
+
+def _plan_elapsed(state):
+    """只对当前基线已冻结的方案计时，包含写稿至终检间的等待和返修。"""
+    audit = state["tasks"].get("2.6", {})
+    if audit.get("status") != "DONE" or audit.get("outcome") != "COMPLETE" or not audit.get("frozen"):
+        return None
+    start = end = None
+    for event in state.get("events", []):
+        if event.get("input_changed"):
+            start = end = None
+        name = event["event"]
+        if start is None and name in ("task_started:2.1", "task_started:2.2"):
+            start = _timestamp(event.get("at"))
+        if name == "task_started:2.6":
+            end = None
+        if name == "task_boundary:2.6":
+            end = _timestamp(event.get("at"))
+    return _ms(start, end)
+
+
 def _timeline(state, steps, now):
     events = state.get("events", [])
     origin, stop = None, None
@@ -60,12 +94,18 @@ def _timeline(state, steps, now):
         stop = at
         if op == "run_started":
             origin = at
-        elif op in ("human_required", "paused", "step_limit_reached", "resumed"):
-            waiting = op == "human_required"
-            for task in list(active):
-                row = finish(task, at)
-                if waiting and row["agent"]:
+        elif op == "human_required":
+            # 一侧需要人工决策时，另一侧可能尚在收件。暂以此处为终点，
+            # 有后续收件边界则覆盖，跨越恢复事件则不计人工等待。
+            waiting = True
+            for row in active.values():
+                row["_end"] = at
+                if row["agent"]:
                     row.update(_index=index, _event=event["event"], _at=event["at"])
+        elif op in ("paused", "step_limit_reached", "resumed"):
+            waiting = False
+            for task in list(active):
+                finish(task, active[task]["_end"] or at)
         elif key in steps:
             if op == "task_started":
                 waiting = False
@@ -88,14 +128,15 @@ def _timeline(state, steps, now):
                 if key == "4" and state["status"] == "COMPLETE":
                     break
 
-    running = state["status"] == "RUNNING"
+    running = state["status"] == "RUNNING" or (waiting and any(
+        state["tasks"][key]["status"] == "RUNNING" for key in active))
     if running and stop:
         stop = max(now, stop)
     for key, row in active.items():
         row["running"] = running and state["tasks"][key]["status"] == "RUNNING"
         if row["running"]:
             row["_end"] = stop
-        else:
+        elif not row["_end"]:
             incomplete = True
     return rows, latest, origin, stop, incomplete
 
@@ -141,7 +182,10 @@ class Metrics:
         # 不缓存历史工程、输入、票据或其他任务。
         fields = ("source", "actual_model", "expected_model", "status", "error", "requests",
                   "completed", "input_tokens", "output_tokens", "seconds")
-        return task["attempt"], {k: audit[k] for k in fields if k in audit}
+        # 对齐判断和全量终检退回时，边界快照已递增 attempt、清空审计。
+        # charged_attempt 仍指向实际预留的作业，不能拿下一版的用量。
+        attempt = task.get("charged_attempt") if task["status"] == "PENDING" else task["attempt"]
+        return attempt, {k: audit[k] for k in fields if k in audit}
 
     def _json(self, path):
         try:
@@ -174,7 +218,7 @@ class Metrics:
         key, attempt = row["task"], row["attempt"]
         base = f"state/jobs/agent/{run}-{key}-{attempt}"
         seconds = saved.get("seconds")
-        recorded = saved.get("source") == "gateway_https_responses" and all(
+        recorded = saved.get("source") in GATEWAYS and all(
             _count(saved.get(f)) is not None for f in ("input_tokens", "output_tokens"))
         job = self._json(base + ".json") if attempt and not recorded else {}
         row["job_ms"] = (round(seconds * 1000, 3) if type(seconds) in (int, float) and 0 <= seconds < 2**40
@@ -183,7 +227,7 @@ class Metrics:
         if attempt and not any(isinstance(a, dict) and a.get("source") for a in candidates):
             locked = self._json(f"runs/{run}/tasks/{key}-a{attempt}/submission.json")
             candidates.append(locked.get("model_audit"))
-        audits = [a for a in candidates if isinstance(a, dict) and a.get("source") == "gateway_https_responses"]
+        audits = [a for a in candidates if isinstance(a, dict) and a.get("source") in GATEWAYS]
         # 作业、检查点和锁定提交中的计量是副本；不跨来源拼接缺失字段。
         audit = max(audits, key=lambda a: sum(_count(a.get(f)) is not None
                     for f in ("input_tokens", "output_tokens")), default={})
@@ -210,7 +254,7 @@ class Metrics:
             key = row["task"]
             current = state["tasks"][key]
             attempt, audit = None, {}
-            if latest[key] is row and current.get("status") != "PENDING":
+            if latest[key] is row and current.get("status") != "PENDING" and not _reused(current):
                 attempt, audit = current.get("attempt"), _audit(current)
             else:
                 try:
@@ -234,9 +278,15 @@ class Metrics:
                 if key[0] != stage:
                     continue
                 tasks = [r for r in members if r["step"] == key]
+                if key in ("2.3.judge", "2.6") and state["tasks"] and key not in state["tasks"] and not tasks:
+                    continue
                 steps.append(dict(id=key, active_ms=_union(tasks), usage=_usage(tasks),
+                                  reused=_reused(state["tasks"].get(key, {})),
                                   tasks=[{k: v for k, v in r.items() if not k.startswith("_")} for r in tasks]))
             stages.append(dict(id=stage, active_ms=_union(members), usage=_usage(members), steps=steps))
+            if stage == "2":
+                stages[-1]["review_overlap_ms"] = _review_overlap(members)
+                stages[-1]["plan_elapsed_ms"] = _plan_elapsed(state)
         events = state.get("events", [])
         return dict(run_id=run, updated=events[-1]["at"] if events else None, timing_incomplete=incomplete,
                     started_at=start.isoformat() if start else None, as_of=stop.isoformat() if stop else None,

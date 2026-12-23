@@ -8,6 +8,19 @@ import server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'framework/tests'))
 import test_harness as fixtures
+import test_plan_checks
+
+
+def replay(*rows):
+    """以确定的先后顺序重放并发任务，字符串表示启动，字典表示裁决。"""
+    events, decisions = [], []
+    for index, row in enumerate(rows):
+        at = f'{index:04d}'
+        if isinstance(row, str):
+            events.append(dict(at=at, event='task_started:' + row))
+        else:
+            decisions.append(dict(at=at, **row))
+    return loops.history(dict(events=events, decisions=decisions))
 
 
 class LoopHistoryTests(unittest.TestCase):
@@ -30,7 +43,8 @@ class LoopHistoryTests(unittest.TestCase):
 
     def test_repair_appears_on_start_and_closes_only_after_decision(self):
         self.backend.fail_rounds = 1
-        self.s.run(22)  # 3.5 已决定返工，3.1 尚未开始
+        self.s.run(100, until_stage='2')
+        self.s.run(8)  # 3.5 已决定返工，3.1 尚未开始
         self.assertEqual(server.snapshot(self.block)['loops'], [])
         self.s.run(1)
         loop, = server.snapshot(self.block)['loops']
@@ -49,7 +63,8 @@ class LoopHistoryTests(unittest.TestCase):
 
     def test_second_repair_closes_first_and_starts_a_new_round(self):
         self.backend.fail_rounds = 2
-        self.s.run(30)
+        self.s.run(100, until_stage='2')
+        self.s.run(16)
         first, second = loops.history(self.s.state)
         self.assertTrue(first['closed'])
         self.assertFalse(second['closed'])
@@ -63,8 +78,113 @@ class LoopHistoryTests(unittest.TestCase):
         loop, = loops.history(self.s.state)
         self.assertEqual(loop['kind'], 'revise')
         self.assertCountEqual(loop['edges'], [['2.4', '2.1'], ['2.5', '2.2']])
-        self.assertEqual(loop['steps'], [['2.1', '2.2'], ['2.3']])
+        # 先结束评审的一侧先启动修改，显示实际顺序。
+        starts = [e['event'].split(':')[1] for e in self.s.state['events']
+                  if e['event'] in ('task_started:2.1', 'task_started:2.2')]
+        self.assertCountEqual(starts[2:], ['2.1', '2.2'])
+        self.assertEqual(loop['steps'], [starts[2:], ['2.3']])
         self.assertFalse(loop['closed'])
+
+    def test_alignment_only_closes_at_confirmation(self):
+        def agent(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            if task['id'] == '2.3.confirm' and task['attempt'] == 1:
+                path = outbox/'contracts/confirmation.json'
+                issue = dict(id='OBS-001', field='reset')
+                fixtures.write_json(path, dict(fixtures.read_json(path), action='revise_both', issues=[issue]))
+            return packet, outbox
+
+        self.s.agent_backend = agent
+        self.s.run(6)
+        self.assertEqual(self.s.state['decisions'][-1]['verdict'], 'both')
+        self.assertEqual(loops.history(self.s.state), [])
+        self.s.run(1)
+        loop, = loops.history(self.s.state)
+        self.assertEqual(loop['edges'], [['2.3', '2.1']])
+        self.s.run(3)
+        loop, = loops.history(self.s.state)
+        self.assertEqual(loop['edges'], [['2.3', '2.1'], ['2.3', '2.2']])
+        self.assertFalse(loop['closed'])
+        self.s.run(100, until_stage='2')
+        loop, = loops.history(self.s.state)
+        self.assertEqual(loop['steps'], [['2.1', '2.2'], ['2.3']])
+        self.assertTrue(loop['closed'])
+
+    def test_judge_revision_ends_before_panel_starts(self):
+        test_plan_checks.PlanCheckFlow.inject(self, '2.3.judge', 'verification')
+        self.s.run(100, until_stage='2')
+        loop, = server.snapshot(self.block)['loops']
+        self.assertEqual(loop, dict(kind='revise', edges=[['2.3.judge', '2.2']],
+                                    steps=[['2.2'], ['2.3'], ['2.3.judge']], closed=True))
+
+    def test_audit_revision_omits_reused_panel(self):
+        test_plan_checks.PlanCheckFlow.inject(self, '2.6', 'design')
+        self.s.run(100, until_stage='2')
+        self.assertEqual(self.s.state['tasks']['2.5']['outcome'], 'REUSED')
+        loop, = server.snapshot(self.block)['loops']
+        self.assertEqual(loop, dict(kind='revise', edges=[['2.6', '2.1']],
+                                    steps=[['2.1'], ['2.3'], ['2.3.judge'], ['2.4'], ['2.6']], closed=True))
+
+    def test_manual_replan_both_from_audit_uses_wait_snapshot(self):
+        test_plan_checks.PlanCheckFlow.inject(self, '2.6', 'both', ask=True)
+        self.s.run(100, until_stage='2')
+        self.s.resume('不修改原始要求', route='replan-both')
+        self.assertEqual(server.snapshot(self.block)['loops'], [])
+        self.s.run(100, until_stage='2')
+        loop, = server.snapshot(self.block)['loops']
+        self.assertEqual(loop, dict(kind='manual', edges=[['2.6', '2.1'], ['2.6', '2.2']],
+                                    steps=[['2.1', '2.2'], ['2.3'], ['2.3.judge'], ['2.4', '2.5'], ['2.6']],
+                                    closed=True))
+        self.assertEqual(loops.history(self.s.state), [])
+
+    def test_amended_spec_from_judge_restarts_input_check(self):
+        test_plan_checks.PlanCheckFlow.inject(self, '2.3.judge', 'both', ask=True)
+        self.s.run(100, until_stage='2')
+        with (self.block/'inputs/BlockSPEC.md').open('a') as stream:
+            stream.write('SPEC-001 复位优先。')
+        self.s.resume('明确复位优先级', accept_changes=True)
+        self.s.run(100, until_stage='2')
+        loop, = server.snapshot(self.block)['loops']
+        self.assertEqual(loop, dict(kind='manual', edges=[['2.3.judge', '1']],
+                                    steps=[['1'], ['2.1', '2.2'], ['2.3'], ['2.3.judge']], closed=True))
+
+    def test_panel_overlap_recheck_and_next_round_do_not_pollute_previous_round(self):
+        design = dict(stage='2.4', action='revise', batches={'revise_design_plan': ['A']})
+        verification = dict(stage='2.5', action='revise', batches={'revise_verification_plan': ['B']})
+        rows = [design, '2.1', '2.5', dict(stage='2.5', action='supplement', recheck=True),
+                '2.5.r2', '2.5', verification, '2.2', '2.3.request', '2.3.offer', '2.3.confirm',
+                '2.3.judge', '2.4.r1', '2.5.r1', '2.4', design, '2.1', '2.5']
+        first, recheck, second = replay(*rows)
+        self.assertEqual(first['edges'], [['2.4', '2.1'], ['2.5', '2.2']])
+        self.assertEqual(first['steps'], [['2.1', '2.2'], ['2.3'], ['2.3.judge'], ['2.4', '2.5']])
+        self.assertFalse(first['closed'])
+        self.assertEqual(recheck, dict(kind='recheck', edges=[['2.5', '2.5']], steps=[['2.5']], closed=True))
+        self.assertEqual(second, dict(kind='revise', edges=[['2.4', '2.1']], steps=[['2.1']], closed=False))
+        first, _, second = replay(*rows, dict(stage='2.5', action='advance'))
+        self.assertTrue(first['closed'])
+        self.assertFalse(second['closed'])
+
+    def test_interface_batch_joins_at_real_request_not_earlier(self):
+        rows = [dict(stage='2.4', action='revise', batches={'revise_interface': ['A']}),
+                dict(stage='2.5', action='revise', batches={'revise_verification_plan': ['B']}), '2.2']
+        loop, = replay(*rows)
+        self.assertEqual(loop['edges'], [['2.5', '2.2']])
+        loop, = replay(*rows, '2.3.request', '2.3.confirm', '2.4', '2.5',
+                       dict(stage='2.4', action='advance'), dict(stage='2.5', action='advance'))
+        self.assertCountEqual(loop['edges'], [['2.4', '2.3'], ['2.5', '2.2']])
+        self.assertEqual(loop['steps'], [['2.2'], ['2.3'], ['2.4', '2.5']])
+        self.assertTrue(loop['closed'])
+
+    def test_legacy_unscoped_audit_never_claims_nested_revision_targets(self):
+        audit, judge = replay(dict(stage='2.6', action='revise', verdict=None), '2.1', '2.3.request',
+                              '2.3.judge', dict(stage='2.3.judge', action='revise', verdict='verification'),
+                              '2.2', '2.3.request', '2.3.judge', dict(stage='2.3.judge', action='review'),
+                              '2.5', '2.6', dict(stage='2.6', action='advance'))
+        self.assertEqual(audit['edges'], [['2.6', '2.1']])
+        self.assertEqual(judge['edges'], [['2.3.judge', '2.2']])
+        self.assertTrue(audit['closed'] and judge['closed'])
+        self.assertEqual(replay(dict(stage='2.6', action='revise', verdict='design'),
+                                '2.2', '2.3.request', '2.3.judge', '2.1'), [])
 
     def test_single_dissent_rechecks_only_the_panel(self):
         self.initial_votes({'3.5.r1': 'design'})

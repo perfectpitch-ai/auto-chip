@@ -26,8 +26,9 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 PREVIEW_LIMIT = 256 * 1024
 STEPS = {
     "1": "统一输入检查",
-    "2.1": "详细设计方案", "2.2": "验证方案", "2.3": "接口对接",
-    "2.4": "设计方案评审", "2.5": "验证方案评审",
+    "2.1": "详细设计方案", "2.2": "验证方案", "2.3": "功能与接口对齐",
+    "2.3.judge": "独立判断", "2.4": "设计方案评审", "2.5": "验证方案评审",
+    "2.6": "全量一致性检查",
     "3.1": "设计实现", "3.2": "验证实现", "3.3": "构建与自检",
     "3.4": "验证与回归", "3.5": "结果评审", "4": "验收交付",
 }
@@ -35,6 +36,7 @@ STEPS = {
 OWNERS = {"docs/详细设计方案.md": "2.1", "docs/验证方案.md": "2.2",
           "contracts/acceptance.json": "2.2", "docs/接口对接问题清单.md": "2.3"}
 CONTRACTS = {"contracts/observation.json", "contracts/observation-request.json",
+             "contracts/confirmation.json", "contracts/alignment.json",
              "contracts/acceptance.json", "contracts/approved-scope.json"}
 CODE = {".sv", ".svh", ".v", ".vh", ".vhd", ".vhdl", ".py", ".cpp", ".h", ".c", ".f"}
 
@@ -133,9 +135,13 @@ def node_info(step, tasks, workflow):
     if "WAITING" in states:
         status = "WAITING"
     elif active:
-        status = workflow if workflow in ("RUNNING", "PAUSED") else "READY"
+        status = "RUNNING" if workflow in ("RUNNING", "NEEDS_HUMAN") else (
+            "PAUSED" if workflow == "PAUSED" else "READY")
     elif "AWAITING_PEER" in states:
         status = "AWAITING_PEER"
+    elif (step in ("2.4", "2.5") and states == ["SKIPPED"] * 3 + ["DONE"]
+          and all(t.get("outcome") == "REUSED" for t in group)):
+        status = "REUSED"
     elif "SKIPPED" in states:
         status = "SKIPPED"
     elif all(s == "DONE" for s in states):
@@ -148,7 +154,8 @@ def node_info(step, tasks, workflow):
         status = "READY"
     else:
         status = "PENDING"
-    return dict(id=step, title=STEPS[step], status=status, active=active,
+    title = "接口对接" if step == "2.3" and tasks and "2.3.judge" not in tasks else STEPS[step]
+    return dict(id=step, title=title, status=status, active=active,
                 attempt=group[-1].get("attempt", 1), finished=states.count("DONE"),
                 total=len(keys))
 
@@ -190,8 +197,10 @@ def files_for(state):
                 continue
             source = state["wait"]["task_id"]
         elif source != "system" and entry["attempt"] != tasks[source]["attempt"]:
-            # 返工保留的旧工程仅作输入，不能算作新一轮的输出。
-            continue
+            # 单侧返修保留对侧最终稿。只有作者当前输出清单仍引用它才可展示。
+            owner = tasks.get(OWNERS.get(name), {})
+            if owner.get("status") != "DONE" or owner.get("output_map", {}).get(name) != entry:
+                continue
         node = OWNERS.get(name, TASK_STEP.get(source))
         if node:
             add(path, node, source, entry["sha256"])
@@ -225,7 +234,21 @@ def progress(node, state, spec, results):
     checks = len(spec.get("required_checks", []))
     ready = status in ("PENDING", "READY")
     detail = ""
-    if status == "SKIPPED":
+    wait = state.get("wait") or {}
+    pending_revision = any(tasks.get(k, {}).get("status") == "AWAITING_PEER" for k in ("2.4", "2.5"))
+    if (status == "WAITING" and wait.get("category") == "spec" and
+            (wait.get("task_id") in members(step) or task.get("error", "").lstrip().startswith("SPEC"))):
+        text = "SPEC 待用户决策"
+        detail = "涉及规格歧义或新增功能，确认是否变更输入后再恢复。"
+    elif status == "WAITING" and step in ("2.1", "2.2", "2.3", "2.3.judge", "2.6"):
+        text = "等待人工处理"
+    elif pending_revision and step in ("2.3", "2.3.judge"):
+        text = "上轮已对齐 · 待重新对齐" if step == "2.3" else "上轮结论 · 待重新判断"
+        detail = "当前评审使用上轮材料。收齐评审意见和本轮方案后再次对齐。"
+    elif status == "REUSED":
+        text = "已复用上轮批准"
+        detail = "本侧方案和共享约定未变，原评审票已核对。本轮没有再次派发评审。"
+    elif status == "SKIPPED":
         text = "本轮未执行"
     elif step in results:
         return results[step]
@@ -235,17 +258,38 @@ def progress(node, state, spec, results):
     elif step in ("2.1", "2.2"):
         expected = set(task.get("outputs", []))
         done = len(expected.intersection(task.get("output_map", {})))
-        text = f"已生成 {done}/{len(expected)} 份材料" if expected else "等待输入检查"
-        if step == "2.2" and spec:
+        revising = any(p.startswith("previous/") for p in task.get("plan_package", {}).get("files", {}))
+        text = f"已提交 {done}/{len(expected)} 份材料" if expected else "等待输入检查"
+        if revising:
+            text = "增量修改中" if status == "RUNNING" else "增量修改 · " + text
+        if step == "2.2" and spec and done:
             detail = text
             text = f'{len(spec.get("requirements", []))} 条需求 · {checks} 个检查点'
     elif step == "2.3":
         parts = [tasks.get(key, {}) for key in members(step)]
         done = sum(t.get("status") == "DONE" and t.get("outcome") == "COMPLETE" for t in parts)
-        label = ("观测需求", "接口约定", "接口确认", "已确认")[done]
+        label = ("验证提需", "设计回应", "验证确认", "已确认")[done]
+        if status == "PENDING" and "2.3.judge" in tasks:
+            label = "等待双方交稿"
         if status == "BLOCKED":
             label = "有未决项"
-        text = f"对接 {done}/3 · {label}"
+        text = f"对齐 {done}/3 · {label}"
+    elif step == "2.3.judge":
+        scope = next((d["verdict"] for d in reversed(state.get("decisions", []))
+                      if d["stage"] == step and d["action"] == "review"), None) if status == "DONE" else None
+        text = {"both": "设计与验证双侧评审", "design": "仅评设计 · 复用验证",
+                "verification": "仅评验证 · 复用设计"}.get(scope,
+                {"RUNNING": "核对修改与评审范围", "WAITING": "等待人工处理",
+                 "PENDING": "等待双方对齐", "DONE": "已确定评审范围"}.get(status, "待判断评审范围"))
+        detail = "以调度器最终分派为准。共享功能或接口变化时，两组都须重新评审。"
+    elif step == "2.6":
+        text = {"RUNNING": "对照原始输入逐条核对", "PENDING": "等待两组有效结论",
+                "WAITING": "等待人工处理", "DONE": "已完成核对"}.get(status, "待核对原始输入")
+        if status == "DONE" and task.get("frozen"):
+            text = "方案已冻结"
+            if spec.get("requirements"):
+                text += f' · {len(spec["requirements"])} 条需求'
+            detail = f'已对照原始输入核对终稿。冻结 {len(task["frozen"])} 份材料，进入实现前复验版本。'
     elif step in ("2.4", "2.5", "3.5"):
         seats = members(step)[:-1]
         count = sum(tasks.get(key, {}).get("status") == "DONE" for key in seats)
@@ -254,6 +298,18 @@ def progress(node, state, spec, results):
             label = "待裁决"
         text = f"已收评审 {count}/{len(seats)}" + (f" · {label}" if label else "")
         detail = "仅统计已提交的独立评审意见，批准以调度器裁决为准。"
+        if step in ("2.4", "2.5"):
+            side = "design" if step == "2.4" else "verification"
+            received = 0
+            for key in seats:
+                seat = tasks.get(key, {})
+                package = seat.get("plan_package")
+                if (package and package["epoch"] == state["epoch"]
+                        and package["attempt"] == seat["attempt"] == seat.get("charged_attempt")
+                        and f"diff/{side}.patch" in package["files"]):
+                    received += 1
+            if received:
+                detail = f"已为 {received} 席准备本侧完整材料及自上次送审以来的累计差异。" + detail
     elif step in ("3.1", "3.2"):
         design = step == "3.1"
         root = "engineering/design/" if design else "engineering/verification/"
@@ -315,17 +371,24 @@ def snapshot(block):
     project = state.get("baseline", {}).get("configs", {}).get("project", {})
     wait = state.get("wait") or {}
     events = state.get("events", [])
-    nodes = [node_info(s, state["tasks"], state["status"]) for s in STEPS]
+    tasks = state["tasks"]
+    modern = not tasks or "2.3.judge" in tasks or "2.6" in tasks
+    nodes = [node_info(s, tasks, state["status"]) for s in STEPS
+             if modern or s not in ("2.3.judge", "2.6")]
     spec = acceptance_matrix(state, read)
     results = verification.metrics(state, spec, read)
     for node in nodes:
         node["progress"] = progress(node, state, spec, results)
         node["activity"] = {key: task_activity(block, state, key) for key in node["active"]
                             if node["status"] == "RUNNING"}
-    return dict(block=project.get("block_id", block.name), run_id=state["run_id"],
+    audit = tasks.get("2.6", {})
+    plan_ready = (state["status"] == "READY" and audit.get("status") == "DONE" and bool(audit.get("frozen"))
+                  and all(tasks[key]["status"] == "PENDING" and tasks[key].get("mode") != "repair"
+                          for key in ("3.1", "3.2")))
+    return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 demo=(block / "DEMO_ONLY.txt").is_file(), status=state["status"],
                 updated=events[-1]["at"] if events else None,
-                wait=str(wait.get("reason", ""))[:600],
+                wait=str(wait.get("reason", ""))[:600], spec_wait=wait.get("category") == "spec",
                 acceptance=state.get("acceptance", {}).get("acceptance_status"),
                 loops=loops.history(state, read), nodes=nodes, files=files_for(state))
 

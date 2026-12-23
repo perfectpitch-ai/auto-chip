@@ -344,7 +344,12 @@ class Controller:
             extra = ready[:min(len(tasks)-len(active),remaining-dispatched)]
             if extra:
                 maximum = self.state['baseline']['configs']['project']['max_storage_bytes']
-                if maximum is None or a.inventory(self.block)['bytes']>maximum:
+                try:
+                    if maximum is None or a.inventory(self.block)['bytes']>maximum:
+                        return []
+                except FileNotFoundError:
+                    # 在途席位可能正在重建 input/。无法确认额度时暂缓补位，
+                    # 下一次收件或外层调度会重新核算，已收取的评审票仍然有效。
                     return []
             for t in extra:
                 t['resource_blocker']=None

@@ -6,15 +6,23 @@ import re
 
 ROUTES = {"design": "3.1", "verification": "3.2", "revise_design_plan": "2.1",
           "revise_verification_plan": "2.2", "revise_interface": "2.3"}
-MANUAL = {"replan-design": "2.1", "replan-verification": "2.2", "replan-interface": "2.3",
-          "repair-design": "3.1", "repair-verification": "3.2", "retest": "3.3"}
-REVIEWS = {"2.4", "2.5", "3.5"}
-PAIRS = ({"2.1", "2.2"}, {"2.4", "2.5"}, {"3.1", "3.2"})
-STEPS = {"1", "2.3", "3.3", "3.4", "3.5", "4"}.union(*PAIRS)
+AUTHORS = {"2.1", "2.2"}
+PANELS = {"2.4", "2.5"}
+CHECKS = {"2.3", "2.3.judge", "2.6"}
+REPLAN = {"design": ["2.1"], "verification": ["2.2"], "both": ["2.1", "2.2"]}
+MANUAL = {**{"replan-" + k: v for k, v in REPLAN.items()},
+          "replan-interface": ["2.3"], "repair-design": ["3.1"], "repair-verification": ["3.2"],
+          "retest": ["3.3"]}
+REVIEWS = PANELS | {"3.5"}
+PAIRS = (AUTHORS, PANELS, {"3.1", "3.2"})
+STEPS = {"1", "3.3", "3.4", "3.5", "4"}.union(CHECKS, *PAIRS)
 
 
 def _step(task):
-    return ".".join(task.split(".")[:2])
+    if task in ("2.3.request", "2.3.offer", "2.3.confirm"):
+        return "2.3"
+    group = task.split(".r", 1)[0]
+    return group if group in REVIEWS else task
 
 
 def _wait_owner(read, run, index):
@@ -41,8 +49,11 @@ def _append(steps, step):
         steps.append([step])
 
 
-def _review_targets(entry, blocked):
-    source, action = entry["stage"], entry["action"]
+def _review_targets(source, entry, blocked):
+    action = entry["action"]
+    if source in CHECKS and action == "revise":
+        # 早期对齐和终检没有记录返修方，只在下一次对齐前按实际启动补边。
+        return action, REPLAN.get(entry.get("verdict") or "both", [])
     if action in ("repair", "revise"):
         # 早期调度器每次裁决只派一个目标，未写入 batches。
         if "batches" not in entry:
@@ -58,6 +69,39 @@ def _review_targets(entry, blocked):
     return None, []
 
 
+class _Loop:
+    """只把真正派发的目标画到图上。多组返修各自记录来源，等所有来源重新裁决。"""
+    def __init__(self, kind):
+        self.row = dict(kind=kind, edges=[], steps=[], closed=False)
+        self.gates = set()
+        self.routes = []
+        self.returning = False
+
+    def add(self, source, targets):
+        self.gates.add(source)
+        if source in AUTHORS and set(targets) == AUTHORS:
+            self.gates.update(AUTHORS)
+        self.routes.extend([source, t] for t in targets)
+
+    def decision(self, source):
+        if source in self.gates:
+            self.gates.remove(source)
+            self.returning = True
+            self.row["closed"] = not self.gates
+
+    def start(self, step):
+        # 一侧已经再次裁决时，下一轮的返修不能混入尚在等另一侧裁决的旧回路。
+        if (self.returning or self.row["kind"] == "recheck") and step not in self.gates:
+            return
+        _append(self.row["steps"], step)
+        for edge in self.routes:
+            if edge[1] == step and edge not in self.row["edges"]:
+                self.row["edges"].append(edge)
+        if step == "2.3":
+            # 旧裁决缺少结构化目标。下一轮作者启动不能反推成这次也派了两侧。
+            self.routes.clear()
+
+
 def history(state, read=None):
     events = [(event["at"], index, event) for index, event in enumerate(state.get("events", []), 1)
               if event.get("at") and event.get("event", "").startswith(
@@ -65,9 +109,13 @@ def history(state, read=None):
     events.extend((d["at"], 0, d) for d in state.get("decisions", []) if d.get("at"))
     pending, blocked, opened, result = {}, set(), [], []
     wait = None
+    panel_revision = None
     for _, index, entry in sorted(events, key=lambda row: row[0]):
         if not index:
             source = entry["stage"]
+            # 2.3 的请求和提案只是中间交接，须等确认节点真正裁决。
+            if source == "2.3.confirm":
+                source = "2.3"
             action = entry["action"]
             if source in ("3.1", "3.2"):
                 if action == "review":
@@ -75,12 +123,11 @@ def history(state, read=None):
                 else:
                     blocked.discard(source)
             # 回到原评审并作出新裁决，就结束这条路径。新裁决仍可能要求再次返工。
-            for loop, gates, _ in opened:
-                gates.discard(source)
-                loop["closed"] = not gates
-            opened = [item for item in opened if item[1]]
-            if source in REVIEWS:
-                kind, targets = _review_targets(entry, blocked)
+            for loop in opened:
+                loop.decision(source)
+            opened = [loop for loop in opened if loop.gates]
+            if source in REVIEWS | CHECKS:
+                kind, targets = _review_targets(source, entry, blocked)
                 if targets:
                     pending[source] = kind, targets
                 else:
@@ -92,12 +139,15 @@ def history(state, read=None):
             wait = index
             continue
         if event == "human_resolution":
-            target = "1" if entry.get("input_changed") else MANUAL.get(entry.get("route"))
-            if target:
+            targets = ["1"] if entry.get("input_changed") else MANUAL.get(entry.get("route"))
+            if targets:
                 pending.clear()
+                panel_revision = None
+                for loop in opened:
+                    loop.routes.clear()
                 owner = _wait_owner(read, state.get("run_id"), wait) if read and wait else None
-                if (owner in REVIEWS or owner == "1") and target <= owner:
-                    pending[owner] = "manual", [target]
+                if owner in REVIEWS | CHECKS | AUTHORS | {"1"} and targets[0] <= owner:
+                    pending[owner] = "manual", targets
             wait = None
             continue
         if event == "seed_extension_scheduled":
@@ -108,18 +158,27 @@ def history(state, read=None):
         if step not in STEPS:
             continue
         # 已决定但还在等对侧或被预算拦下的任务，直到出现启动事件才画。
-        kind = next((kind for kind, targets in pending.values() if step in targets), None)
-        if kind:
-            # 两侧方案评审可能先后提出修改，调度器合并派发，按一次回退显示。
-            gates = {s for s, (k, targets) in pending.items()
-                     if k == kind and (step in targets or k == "revise")}
-            routes = [[s, t] for s in sorted(gates) for t in pending.pop(s)[1]]
-            loop = dict(kind=kind, edges=[], steps=[], closed=False)
-            result.append(loop)
-            opened.append((loop, gates, routes))
-        for loop, _, routes in opened:
-            _append(loop["steps"], step)
-            for edge in routes:
-                if edge[1] == step and edge not in loop["edges"]:
-                    loop["edges"].append(edge)
+        for source, (kind, targets) in list(pending.items()):
+            if step not in targets:
+                continue
+            del pending[source]
+            # 设计可先返修，验证仍在投票或补评。同一轮从首个返修启动合并至对齐开始。
+            merge = source in PANELS and kind == "revise"
+            loop = panel_revision if merge else None
+            if loop is None:
+                loop = _Loop(kind)
+                result.append(loop.row)
+                opened.append(loop)
+                if merge:
+                    panel_revision = loop
+            loop.add(source, targets)
+        if step == "2.3":
+            panel_revision = None
+            # 未实际派发的作者返修只能属于本轮，不能等下一轮其他裁决启动作者再连边。
+            for source in CHECKS | PANELS:
+                pending.pop(source, None)
+        for loop in opened:
+            if loop is panel_revision and step in PANELS:
+                continue
+            loop.start(step)
     return result

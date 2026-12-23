@@ -3,11 +3,53 @@ from datetime import datetime, timezone
 import json
 import unittest
 
-from metrics import Metrics
+from metrics import Metrics, _plan_elapsed
 import test_server
+from stages import plan_checks, stage2_plan
 
 
 class TimelineTests(unittest.TestCase):
+    def test_frozen_duration_uses_latest_baseline_and_includes_waits(self):
+        state = dict(tasks={'2.6': dict(status='DONE', outcome='COMPLETE', frozen={'design':'hash'})},
+                     events=[dict(event=name, at=f'2026-01-01T00:00:{second:02d}Z',
+                                  input_changed=name=='human_resolution')
+                             for second, name in [(1, 'task_started:2.1'), (3, 'human_resolution'),
+                                                  (5, 'task_started:2.2'), (6, 'task_started:2.1'),
+                                                  (9, 'task_boundary:2.6'), (10, 'paused'), (20, 'resumed'),
+                                                  (24, 'task_started:2.6'), (25, 'task_boundary:2.6'),
+                                                  (40, 'task_started:3.1')]])
+        self.assertEqual(_plan_elapsed(state), 20000)
+        state['tasks']['2.6'].pop('frozen')
+        self.assertIsNone(_plan_elapsed(state))
+        state['tasks'].clear()
+        self.assertIsNone(_plan_elapsed(state))
+
+    def test_parallel_review_overlap_and_draining_after_human_required(self):
+        def event(second, name):
+            return dict(at=f'2026-01-01T00:00:{second:02d}Z', event=name)
+
+        steps = {'2.4.r1': '2.4', '2.4.r2': '2.4', '2.5.r1': '2.5'}
+        state = dict(run_id='test', status='NEEDS_HUMAN',
+                     tasks={k: dict(status='DONE', attempt=1) for k in steps},
+                     events=[event(0, 'run_started')])
+        metrics = Metrics(None, {**steps, '2.3.judge': '2.3.judge', '2.6': '2.6'})
+        for start, task in enumerate(steps, 1):
+            state['events'].extend([event(start, 'task_started:' + task),
+                                    event(start, 'agent_budget_reserved:' + task)])
+        state['events'].extend([event(4, 'task_boundary:2.4.r1'), event(5, 'task_boundary:2.4.r2'),
+                                event(6, 'human_required')])
+        state['tasks']['2.5.r1']['status'] = 'RUNNING'
+        data = metrics.collect(state, datetime(2026, 1, 1, 0, 0, 7, tzinfo=timezone.utc))
+        plans = data['stages'][1]
+        self.assertEqual([s['id'] for s in plans['steps']], ['2.4', '2.5'])  # 旧版无判断和终检
+        self.assertEqual((plans['active_ms'], plans['review_overlap_ms']), (6000, 2000))
+        self.assertTrue(plans['steps'][1]['tasks'][0]['running'])
+        state['events'].append(event(8, 'task_boundary:2.5.r1'))
+        state['tasks']['2.5.r1']['status'] = 'DONE'
+        data = metrics.collect(state)
+        self.assertEqual((data['elapsed_ms'], data['active_ms']), (8000, 7000))
+        self.assertFalse(data['timing_incomplete'])
+
     def test_overlap_pause_and_live_timing(self):
         def instant(second):
             return datetime(2026, 1, 1, 0, 0, second, tzinfo=timezone.utc)
@@ -44,8 +86,8 @@ class MetricsTests(unittest.TestCase):
     request = test_server.MonitorTests.request
     get = test_server.MonitorTests.get
 
-    def job(self, task, attempt, model, inputs, outputs):
-        audit = dict(source='gateway_https_responses', actual_model=model, requested_model=model,
+    def job(self, task, attempt, model, inputs, outputs, source='gateway_https_responses'):
+        audit = dict(source=source, actual_model=model, requested_model=model,
                      expected_model=model, requests=1, completed=1,
                      input_tokens=inputs, output_tokens=outputs)
         run = self.controller.state['run_id']
@@ -125,10 +167,53 @@ class MetricsTests(unittest.TestCase):
 
     def test_budget_blocked_review_seats_are_not_agent_calls(self):
         config = test_server.read_json(self.config)
-        test_server.write_json(self.config, dict(config, max_agent_calls=7))
+        test_server.write_json(self.config, dict(config, max_agent_calls=8))
         result = self.controller.run(100)
         self.assertEqual(result['status'], 'NEEDS_HUMAN')
         self.job('2.4.r1', 1, 'm1', 25, 5)
         self.job('2.4.r3', 1, 'unreserved', 999, 999)
         usage = self.get('/api/metrics')['usage']
-        self.assertEqual((usage['jobs'], usage['reported'], usage['total']), (7, 1, 30))
+        self.assertEqual((usage['jobs'], usage['reported'], usage['total']), (8, 1, 30))
+
+    def test_audit_return_and_single_side_review_keep_actual_attempts(self):
+        original = self.controller.agent_backend
+
+        def agent(block, framework, state, task):
+            packet, outbox = original(block, framework, state, task)
+            key = task['id']
+            if key == plan_checks.AUDIT and task['attempt'] == 1:
+                finding = dict(side='verification', requirement_id='SPEC-001', symptom='reset_error',
+                               path=stage2_plan.VP, line=1, detail='未涵盖复位清零')
+                test_server.write_json(outbox / plan_checks.OUTPUTS[key],
+                                       dict(action='revise', scope='verification', findings=[finding],
+                                            reason='补回验证场景'))
+            elif key == plan_checks.JUDGE and task['attempt'] == 2:
+                test_server.write_json(outbox / plan_checks.OUTPUTS[key],
+                                       dict(action='review', scope='verification', findings=[],
+                                            reason='只复核验证变更'))
+            if task['attempt'] == 2 and stage2_plan.VP in task['outputs']:
+                with (outbox / stage2_plan.VP).open('a') as fp:
+                    fp.write('SPEC-001 补回复位场景。')
+            return packet, outbox
+
+        self.controller.agent_backend = agent
+        result = self.controller.run(100, until_stage='2')
+        self.assertEqual(result['tasks']['2.6'], 'DONE', result['wait'])
+        self.job('2.6', 1, 'first', 10, 1)
+        self.job('2.6', 2, 'second', 20, 2)
+        self.job('2.4.r1', 2, 'reused', 999, 999)
+        self.job('2.4.r1', 1, 'chat', 30, 3, source='gateway_https_chat_completions')
+        data = self.get('/api/metrics')
+        steps = {s['id']: s for s in data['stages'][1]['steps']}
+        self.assertGreaterEqual(data['stages'][1]['plan_elapsed_ms'], data['stages'][1]['active_ms'])
+        self.assertFalse(data['timing_incomplete'])
+        self.assertEqual(data['usage']['jobs'], result['counters']['agent_calls'])
+        self.assertEqual(data['usage']['total'], 66)
+        self.assertEqual(steps['2.3']['usage']['jobs'], 6)
+        for key in ('2.3.judge', '2.6'):
+            self.assertEqual([t['attempt'] for t in steps[key]['tasks']], [1, 2])
+        self.assertTrue(steps['2.4']['reused'])
+        self.assertEqual([t['attempt'] for t in steps['2.4']['tasks']], [1] * 4)
+        self.assertEqual(steps['2.4']['usage']['jobs'], 3)
+        self.assertFalse(steps['2.5']['reused'])
+        self.assertEqual(steps['2.5']['usage']['jobs'], 6)

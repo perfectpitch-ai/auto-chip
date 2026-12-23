@@ -6,21 +6,51 @@ from pathlib import Path
 import re
 
 REVIEWS = {"2.4", "2.5", "3.5"}
+CHECKS = {"2.3.confirm", "2.3.judge", "2.6"}
+AUTHORS = {"2.1": "设计", "2.3.offer": "设计", "2.2": "验证", "2.3.request": "验证", "2.3.confirm": "验证"}
+PLAN_NAMES = {
+    "contracts/confirmation.json": "验证侧确认结果", "contracts/alignment.json": "功能与接口对齐记录",
+    "contracts/plan-approvals.json": "既有批准与待处理问题",
+    "contracts/plan-judge.json": "修改与评审范围判断", "contracts/plan-audit.json": "全量一致性检查结论",
+}
+# 历史输入的路径不属于当前可预览文件。只列已知类型，不返回私有底稿、差异内容及历史摘要。
+HISTORY = {
+    "previous/docs/详细设计方案.md": "上版详细设计方案",
+    "previous/docs/设计方案问题清单.md": "上版设计方案问题清单",
+    "previous/docs/验证方案.md": "上版验证方案",
+    "previous/docs/验证方案问题清单.md": "上版验证方案问题清单",
+    "previous/contracts/acceptance.json": "上版验收矩阵",
+    "previous/contracts/observation.json": "上版接口约定",
+    "previous/contracts/observation-request.json": "上版观测需求",
+    "diff/last-change.patch": "本侧最近一次修改差异",
+    "diff/inputs.patch": "原始输入差异",
+    "diff/design.patch": "设计侧自上次送审以来的累计差异",
+    "diff/verification.patch": "验证侧自上次送审以来的累计差异",
+    "feedback/design-last.json": "设计侧上次返修反馈",
+    "feedback/verification-last.json": "验证侧上次返修反馈",
+}
 ORIGINALS = {"Block需求.md", "BlockSPEC.md", "设计约束.md", "验证约束.md"}
 SYMPTOMS = {"mismatch": "结果不匹配", "timeout": "执行超时", "illegal_order": "顺序异常",
             "missing_coverage": "覆盖不足", "reset_error": "复位异常", "interface_error": "接口异常",
             "missing_requirement": "需求缺失", "missing_evidence": "证据缺失",
             "execution_error": "执行异常", "implementation_error": "实现异常"}
 # 固定简述，避免将动态追加到 purpose 的逐问题分配、原票或 Agent 私有内容带到页面。
+LEGACY_GOALS = {
+    "2.3.request": "提取验证需要观测的事件和信号，向设计侧提出接口需求。",
+    "2.3.offer": "按观测需求约定导出信号、采样时机和事件，更新详细设计方案。",
+    "2.3.confirm": "确认接口约定与采样语义，更新验证方案和验收矩阵。",
+}
 GOALS = {
     "1": "核对 SPEC 和已提供的约束，列出需要补充的输入。",
     "2.1": "编写详细设计方案，整理设计侧问题供评审。",
     "2.2": "编写验证方案，把需求、检查点和覆盖率目标写入验收矩阵。",
-    "2.3.request": "提取验证需要观测的事件和信号，向设计侧提出接口需求。",
-    "2.3.offer": "按观测需求约定导出信号、采样时机和事件，更新详细设计方案。",
-    "2.3.confirm": "确认接口约定与采样语义，更新验证方案和验收矩阵。",
+    "2.3.request": "收齐两侧方案后，验证侧提出功能、组合场景和观测接口需求。",
+    "2.3.offer": "逐项回应功能与观测需求，约定信号和采样时机，增量修订设计方案。",
+    "2.3.confirm": "验证侧核对功能和接口，更新验证方案与验收矩阵。仍有分歧时指出需要修改的一侧。",
+    "2.3.judge": "独立判断是否还需修改，再决定双侧评审或单侧复评。涉及 SPEC 变更时交用户决定。",
     "2.4": "独立检查设计方案和观测接口，逐项反馈需要修改的内容。",
     "2.5": "独立检查验证方案、检查点与验收标准，逐项反馈问题。",
+    "2.6": "对照完整原始输入逐条核对两份终稿、功能、接口和验收矩阵。偏差退回对应作者，涉及 SPEC 的问题交用户决定。",
     "3.1": "依照已批准的设计方案实现 RTL，记录实现中的问题。",
     "3.2": "实现激励、参考模型、检查器和覆盖率采集，准备验证工程。",
     "3.3": "组合两侧工程，检查编译、接口连接和验证环境自检结果。",
@@ -57,6 +87,8 @@ def _feedback(read, sha):
     # 只展示已知现象和简短需求编号，不展示现场值、定位信息或原始评语。
     try:
         body = _object(read, sha, 256 * 1024)
+        if isinstance(body, dict) and isinstance(body.get("alignment_issues"), list):
+            return f"{len(body['alignment_issues'])} 项功能或接口分歧"
         entries = body if isinstance(body, list) else body.get("issues", [body])
         if not entries or not isinstance(entries, list):
             return "受控反馈"
@@ -71,6 +103,17 @@ def _feedback(read, sha):
 
 def _decision(entry):
     action = entry["action"]
+    if entry.get("stage") in CHECKS:
+        if action == "review":
+            return {"both": "设计与验证并行评审", "design": "仅评审设计",
+                    "verification": "仅评审验证"}.get(entry.get("verdict"), "")
+        if action == "advance":
+            return "终检通过，冻结方案" if entry["stage"] == "2.6" else "功能与接口已对齐"
+        if action == "revise":
+            return {"design": "退回设计方案修订", "verification": "退回验证方案修订",
+                    "both": "退回设计与验证双方修订"}.get(entry.get("verdict"), "退回方案修订")
+    if action == "human" and entry.get("verdict") == "input":
+        return "等待用户决定 SPEC"
     routes = {"design": "设计修复", "verification": "验证修复", "revise_design_plan": "设计方案修订",
               "revise_verification_plan": "验证方案修订", "revise_interface": "接口修订"}
     if action in ("revise", "repair"):
@@ -79,6 +122,26 @@ def _decision(entry):
         return "要求" + ("、".join(names) or "修改")
     return {"advance": "评审批准", "human": "需要人工处理",
             "supplement": "原组复核" if entry.get("recheck") else "补充证据"}.get(action, "")
+
+
+def _handoffs(state, task, step):
+    # 前置条件只表示调度状态。独立角色的原始结论和另一侧私有文档不会随之转交。
+    labels = {}
+    if task["id"] == "2.3.request":
+        labels = {"2.1": "设计稿已收齐", "2.2": "验证稿已收齐"}
+    elif task["kind"] == "review" and step in ("2.4", "2.5"):
+        labels = {"2.3.judge": "本侧需独立评审"}
+    elif step == "2.6":
+        labels = {"2.4": "设计评审", "2.5": "验证评审"}
+    elif step in ("3.1", "3.2"):
+        labels = {"2.6": "终检通过，方案已冻结"}
+    for dep in task.get("deps", []):
+        peer = state["tasks"].get(dep, {})
+        if dep in labels and peer.get("status") == "DONE":
+            name = labels[dep]
+            if step == "2.6":
+                name += "复用原批准" if peer.get("outcome") == "REUSED" else "已通过"
+            yield dict(source=dep, name=name, signal=True)
 
 
 class Interactions:
@@ -98,8 +161,11 @@ class Interactions:
         step = self.steps[key]
         attempt = int(task["attempt"])
         kind = task["kind"]
-        materials = []
+        modern = "2.3.judge" in state["tasks"]
+        materials = list(_handoffs(state, task, step)) if modern else []
         goal = GOALS.get(key, GOALS.get(step))
+        if not modern:
+            goal = LEGACY_GOALS.get(key, goal)
         expected = list(EXPECTED.get(step, []))
         run = state["run_id"]
         if kind == "decision":
@@ -122,37 +188,69 @@ class Interactions:
             if (contract["id"] != key or contract["attempt"] != attempt or
                     contract["basis_hash"] != task["basis_hash"] or contract["kind"] != kind):
                 raise ValueError
+            package = task.get("plan_package") or {}
+            history = {}
+            if package.get("attempt") == attempt and package.get("epoch") == state.get("epoch"):
+                history = package.get("files", {})
             if kind == "review":
                 expected = ["独立评审意见"]
             elif kind == "agent":
                 for name in task.get("outputs", []):
                     if name in ("engineering/design/*", "engineering/verification/*"):
                         expected.append("RTL 工程" if step == "3.1" else "验证工程")
+                    elif name in PLAN_NAMES:
+                        expected.append(PLAN_NAMES[name])
                     elif self.public_path(name):
                         expected.append(Path(name).name)
             for name, sha in contract["input_files"].items():
                 if name.startswith("sources/") and name[8:] in ORIGINALS:
                     materials.append(dict(name=name[8:], source="inputs"))
                     continue
+                if name in history and history[name] == sha:
+                    if name == "feedback/alignment-issues.json":
+                        kind = "feedback"
+                        materials.insert(0, dict(name=_feedback(self.read, sha), feedback=True,
+                                                 source="2.3.confirm"))
+                    elif name in HISTORY:
+                        materials.append(dict(name=HISTORY[name], source="system", history=True))
+                    continue
                 entry = state["artifacts"].get(name)
                 if not entry or entry["sha256"] != sha:
+                    continue
+                if name in PLAN_NAMES and entry.get("task_id") in self.steps:
+                    materials.append(dict(name=PLAN_NAMES[name], source=entry["task_id"]))
                     continue
                 if name.startswith("feedback/") and key in ("2.1", "2.2", "2.3.request", "3.1", "3.2"):
                     kind = "feedback"
                     ids = task.get("issue_ids", [task.get("issue_id")])
                     groups = {state["issues"][i]["group"] for i in ids
                               if i in state.get("issues", {})}
-                    source = next(iter(groups)) if len(groups) == 1 else None
+                    sources = sorted(groups & REVIEWS)
+                    if not sources and sha == task.get("plan_history", {}).get("last_feedback"):
+                        # 调度器代确认、判断或终检任务发布本轮受控返修单。
+                        sources = [d["stage"] for d in reversed(state["decisions"])
+                                   if d["stage"] in CHECKS and d["action"] == "revise"][:1]
                     materials.insert(0, dict(name=_feedback(self.read, sha), feedback=True,
-                                             source=source if source in REVIEWS else "system"))
+                                             source=sources[0] if sources else "system"))
+                    for source in sources[1:]:
+                        materials.append(dict(name="共同提出修改", source=source, signal=True))
                     if step in ("3.1", "3.2"):
                         goal = ("修复 RTL" if step == "3.1" else "修复验证工程") + "，逐项记录改动并提交完整工程供重新验证。"
+                    elif modern and key == "2.3.request":
+                        goal = "按评审意见修订功能与观测需求，重新与设计侧对齐。"
+                    elif modern:
+                        goal = "按反馈增量修订本侧方案，收齐双方结果后重新对齐功能和接口。"
                     else:
                         goal = "按反馈修订材料并重新对接接口，提交复评。"
                 else:
                     self._material(materials, name, entry)
             if kind != "feedback" and "定向补证" in task.get("purpose", ""):
                 goal = "补充缺失依据和接口内容，重新提交独立评审。"
+            if modern:
+                if key in AUTHORS:
+                    goal += f" {AUTHORS[key]}侧作者优先接续同侧会话，已有底稿时仅修改受影响的内容。"
+                elif key in ("2.3.judge", "2.6") or step in ("2.4", "2.5"):
+                    goal += " 使用独立上下文核对完整原文，复评时参考累计差异。"
         return dict(task=key, step=step, attempt=attempt, kind=kind, goal=goal,
                     materials=materials, expected=expected)
 
@@ -178,7 +276,9 @@ class Interactions:
                     next_start[stamps[key]] = event["at"]
                 stamps[key] = index
         visible = {(f["path"], f["sha"], f["producer"]): f["id"] for f in files}
-        decisions = [d for d in state.get("decisions", []) if d["stage"] in REVIEWS]
+        stages = REVIEWS | CHECKS if "2.3.judge" in state.get("tasks", {}) else REVIEWS
+        decisions = [d for d in state.get("decisions", []) if d["stage"] in stages]
+        wait = state.get("wait") or {}
         rows, missing, preparing = [], 0, False
         for index, at, key in starts:
             current = state["tasks"][key]
@@ -199,7 +299,7 @@ class Interactions:
             status = "ENDED"
             if current["attempt"] == attempt:
                 status = current.get("outcome") or current["status"]
-                if status == "RUNNING" and state["status"] != "RUNNING":
+                if status == "RUNNING" and state["status"] not in ("RUNNING", "NEEDS_HUMAN"):
                     status = state["status"]
             item = dict(row, id=f"{key}-a{attempt}", at=at, status=status, materials=[])
             for source in row["materials"]:
@@ -211,11 +311,25 @@ class Interactions:
                     if link:
                         m["file_id"] = link
                 item["materials"].append(m)
-            if row["kind"] == "decision":
+            if key in stages:
                 decision = next((d for d in decisions if d["stage"] == key and d["at"] >= at
+                                 and d["action"] != "reuse"
                                  and (index not in next_start or d["at"] < next_start[index])), None)
                 if decision:
                     item["result"] = _decision(decision)
+            if (current["attempt"] == attempt and wait.get("task_id") == key
+                    and wait.get("category") == "spec"):
+                item.update(status="WAITING", result="等待用户决定 SPEC")
             rows.append(item)
+        # 复用不会启动席位或裁决任务。只显示已记录的复用决定，不能虚构新任务号。
+        for index, decision in enumerate(decisions):
+            group = decision["stage"]
+            if group in ("2.4", "2.5") and decision["action"] == "reuse" and decision.get("verdict") == "approve":
+                rows.append(dict(id=f"{group}-reuse-{index}", task=group, step=group, attempt=None,
+                                 at=decision["at"], kind="reuse", status="REUSED",
+                                 goal="本侧材料和共享接口未变，已核验原评审票，沿用原批准结论。",
+                                 materials=[dict(source="2.3.judge", name="本侧无需复评", signal=True)],
+                                 expected=[]))
+        rows.sort(key=lambda row: row["at"])
         return dict(run_id=run, updated=events[-1]["at"] if events else None,
                     items=rows, unavailable=missing, preparing=preparing)

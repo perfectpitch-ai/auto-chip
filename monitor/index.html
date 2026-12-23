@@ -66,7 +66,7 @@
         </div>
       </div>
       <div class="progress">
-        <div><span id="detail"></span><span class="ratio"><b id="done">0</b> / 12</span></div>
+        <div><span id="detail"></span><span class="ratio" title="已完成和已复用的步骤 / 全部步骤"><b id="done">0</b> / <span id="total">—</span></span></div>
         <div id="segments" aria-label="步骤进度"></div>
       </div>
     </section>
@@ -75,7 +75,7 @@
       <section class="panel">
         <div class="panel-head">
           <svg><use href="#flow"/></svg><h2>执行流程</h2>
-          <div class="legend"><span>已完成</span><span>处理</span><span>思考</span><span>传递</span><span>待执行</span></div>
+          <div class="legend"><span>已完成</span><span>处理</span><span>思考</span><span>传递</span><span>待执行</span><span id="reuse-key" hidden>复用批准</span></div>
         </div>
         <div id="loop" hidden>
           <svg><use href="#cycle"/></svg>
@@ -90,11 +90,11 @@
         <div class="board">
           <div class="stages" aria-hidden="true">
             <div><small>STAGE 01</small>输入检查</div>
-            <div><small>STAGE 02</small>方案与接口</div>
+            <div><small>STAGE 02</small>方案与评审</div>
             <div><small>STAGE 03</small>实现与验证</div>
             <div><small>STAGE 04</small>冻结交付</div>
           </div>
-          <div id="graph"><svg id="edges" aria-hidden="true"></svg></div>
+          <div id="graph" role="group" aria-label="执行步骤，点击查看该步骤的材料和交互记录"><svg id="edges" aria-hidden="true"></svg></div>
         </div>
       </section>
       <section class="panel files" id="files">
@@ -144,6 +144,10 @@
             <span id="timing-hint">点击步骤查看单次执行</span>
           </div>
           <div id="durations"></div>
+          <div id="plan-timing" hidden>
+            <span>第二阶段历时 <strong id="plan-duration"></strong></span>
+            <span>从本版输入首次启动方案编写到 2.6 冻结，含等待和返修</span>
+          </div>
           <div id="timeline"></div>
           <p class="stats-note" id="timing-note"></p>
         </section>

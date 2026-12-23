@@ -10,13 +10,15 @@ function createInbox() {
     '3.3':'构建与自检', '3.4':'验证与回归',
   };
   const priority = {
-    '2.3.offer':'2.3.request', '2.3.confirm':'2.3.offer', '2.4':'2.3.offer',
-    '2.5':'2.3.confirm', '3.3':'3.1', '3.4':'3.1', '3.5':'3.4', '4':'3.5',
+    '2.3.request':'2.2', '2.3.offer':'2.3.request', '2.3.confirm':'2.3.offer',
+    '2.3.judge':'2.3.confirm', '2.4':'2.3.judge', '2.5':'2.3.judge', '2.6':'2.4',
+    '3.1':'2.6', '3.2':'2.6', '3.3':'3.1', '3.4':'3.1', '3.5':'3.4', '4':'3.5',
   };
   let feed, pending = false, chosen = null, type = 'all', version = '', error = '';
-  const step = key => key.split('.').slice(0, 2).join('.');
+  const step = key => key === '2.3.judge' ? key : key.split('.').slice(0, 2).join('.');
   const title = key => names[key] || data.nodes.find(n => n.id === step(key))?.title || key;
-  const role = key => key === 'system' || key === 'inputs' ? title(key) : step(key) + ' ' + title(key);
+  const role = key => key === 'system' || key === 'inputs' ? title(key) : stepLabel(step(key)) + ' ' + title(key);
+  const isReview = row => ['review','decision','reuse'].includes(row.kind) || ['2.3.judge','2.6'].includes(row.step);
   const time = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
 
   function resetFilter(next, stage) {
@@ -69,15 +71,17 @@ function createInbox() {
       const id = item.step;
       if (!visits.has(id)) visits.set(id, new Set());
       const attempts = visits.get(id);
-      attempts.add(item.attempt);
+      attempts.add(item.attempt ?? item.id);
       const row = {...item, seats:[]};
       if (data.visits) {
         if (attempts.size > (data.visits[id] || 0)) continue;
         const node = data.nodes.find(n => n.id === id);
-        if (attempts.size === data.visits[id] && node.status === 'RUNNING') {
+        if (attempts.size === data.visits[id] && node?.status === 'RUNNING') {
+          if (item.kind === 'reuse') continue;
           if (item.kind === 'decision' && phase(node) !== 'sending') continue;
           if (item.task === '2.3.confirm' && phase(node) !== 'sending') continue;
           row.status = 'RUNNING';
+          delete row.result;
         }
       }
       if (item.kind === 'review') {
@@ -132,6 +136,7 @@ function createInbox() {
 
   function blurb(row) {
     if (row.kind === 'decision') return row.materials.length + ' 份独立评审意见';
+    if (row.kind === 'reuse') return '沿用原批准结论，未启动新评审';
     if (row.kind === 'feedback') return row.materials.find(m => m.feedback).name;
     const materials = row.materials;
     if (!materials.length) return '暂无可展示的材料';
@@ -149,8 +154,9 @@ function createInbox() {
     button.setAttribute('aria-pressed', active);
     const meta = el('span','stamp');
     meta.append(el('time','',time(row.at)));
-    const label = {feedback:'反馈', decision:'裁决', review:'评审', agent:'派发', eda:'执行', acceptance:'交付'};
-    meta.append(el('small','',row.status === 'RUNNING' ? '处理中' : label[row.kind]));
+    const label = {feedback:'反馈', decision:'裁决', review:'评审', reuse:'复用', agent:'派发', eda:'执行', acceptance:'交付'};
+    const action = {'2.3.judge':'判断', '2.6':'终检'}[row.task] || label[row.kind];
+    meta.append(el('small','',row.status === 'RUNNING' ? '处理中' : action));
     const text = el('div','communication');
     const brief = el('p','',blurb(row));
     if (row.result) brief.append(el('span','outcome',' · ' + row.result));
@@ -176,6 +182,8 @@ function createInbox() {
     }
     item.append(text);
     if (file) item.append(icon('arrow'));
+    else if (m.signal) item.append(el('small','','调度状态'));
+    else if (m.history) item.append(el('small','','历史输入'));
     else if (m.version !== undefined) item.append(el('small','',m.file_id ? '仅列名称' : '历史版本'));
     return item;
   }
@@ -189,18 +197,19 @@ function createInbox() {
       detail.append(el('p','empty','暂无交接详情'));
       return;
     }
-    const status = {COMPLETE:'已提交', ENDED:'历史任务', PASS:'通过', DONE:'已完成'};
+    const status = {COMPLETE:'已提交', ENDED:'历史任务', PASS:'通过', DONE:'已完成', REUSED:'已复用'};
     badge.dataset.state = row.status;
     badge.textContent = status[row.status] || labels[row.status] || '已派发';
     const intro = el('div','recipient');
     intro.dataset.kind = row.kind;
     const tasks = row.seats.length > 1 ? row.seats.map(s => s.id).join('、') : row.id;
-    intro.append(route(row), el('p','', '任务启动 ' +
-      new Date(row.at).toLocaleString('zh-CN',{hour12:false}) + '  ·  ' + tasks));
-    detail.append(intro, el('h3','','要做什么'), el('p','goal',row.goal));
-    if (row.result) detail.append(el('p','verdict','裁决结果　' + row.result));
+    const reuse = row.kind === 'reuse';
+    const at = new Date(row.at).toLocaleString('zh-CN',{hour12:false});
+    intro.append(route(row), el('p','', reuse ? '复用决定 ' + at : '任务启动 ' + at + '  ·  ' + tasks));
+    detail.append(intro, el('h3','',reuse ? '复用依据' : '要做什么'), el('p','goal',row.goal));
+    if (row.result) detail.append(el('p','verdict','处理结果　' + row.result));
     else if (row.expected.length) detail.append(el('p','expected','需提交　' + row.expected.join('、')));
-    const heading = el('h3','','交接材料');
+    const heading = el('h3','',row.materials.some(m => m.signal) ? '交接材料与调度状态' : '交接材料');
     heading.append(el('small','',row.materials.length + ' 项'));
     detail.append(heading);
     const groups = new Map();
@@ -222,8 +231,12 @@ function createInbox() {
   }
 
   function initStages() {
-    if (filter.options.length === 1) {
+    if (filter.options.length !== data.nodes.length + 1 ||
+        data.nodes.some((n, i) => filter.options[i + 1].value !== n.id)) {
+      const previous = filter.value;
+      filter.options.length = 1;
       for (const n of data.nodes) filter.add(new Option(role(n.id),n.id));
+      if (data.nodes.some(n => n.id === previous)) filter.value = previous;
     }
   }
 
@@ -241,7 +254,7 @@ function createInbox() {
     if (version === stamp) return;
     version = stamp;
     const rows = ready ? group(feed.items).filter(row =>
-      (type === 'all' || (type === 'review' ? ['review','decision'].includes(row.kind) : row.kind === type)) &&
+      (type === 'all' || (type === 'review' ? isReview(row) : row.kind === type)) &&
       (!filter.value || filter.value === row.step || row.materials.some(m => step(m.source) === filter.value))) : [];
     const current = rows.find(r => r.id === chosen) || rows[0];
     const focus = document.activeElement?.dataset.message;
