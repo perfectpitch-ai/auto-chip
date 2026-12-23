@@ -119,6 +119,13 @@ class FastoneTests(unittest.TestCase):
             self.run_agent()
         self.launch.assert_called_once()
 
+    def test_worker_pins_the_selected_models_namespace(self):
+        self.agent.update(response_model_prefixes={"offline-model": "global."})
+        result = self.run_agent()
+        audit = self.proxy.call_args.kwargs["audit"]
+        self.assertEqual(audit["expected_model"], "global.offline-model")
+        self.assertEqual(result["model_audit"], audit)
+
     def test_slurm_resources_and_fixed_license_targets(self):
         # 不依赖测试机是否安装 Linux 目录或 EDA 软件。
         mounts = [(self.root / "input", "/job", True), self.mounts[1]]

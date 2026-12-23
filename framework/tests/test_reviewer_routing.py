@@ -20,6 +20,7 @@ from core.controller import Controller, definitions
 from test_harness import SyntheticBackend
 
 KEY = "offline-routing-test-only"
+GEMINI_KEY = "offline-separate-test-only"
 NAMES = ["vendor-A/v1", "model-B.2", "model-C-3"]
 
 
@@ -84,6 +85,110 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual(effective["model"], "author")
         self.assertEqual(count, 9)
 
+    @patch.dict(os.environ, GEMINI_API_KEY=GEMINI_KEY)
+    def test_ppaibb_profile_routes_and_verifies_one_gemini_per_gate(self):
+        block = self.block.parent / "new"
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "harness.py"), "init",
+                                 "--block", str(block), "--name", "new", "--assured",
+                                 "--cli-profile", "ppaibb-gemini"], check=True, capture_output=True)
+        self.assertEqual(json.loads(result.stdout)["status"], "INITIALIZED_NOT_READY")
+        path = block / "config/cli.json"
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        profile = read_json(path)
+        self.assertIsNone(profile["api_key"])
+        self.assertEqual(profile["api_base_url"], "https://ppaibb.space/v1")
+        with self.assertRaises(HarnessError):
+            configs(block)
+        write_json(self.cli, dict(profile, api_key=KEY))
+        self.config.update(configs(self.block)["agents"], runtime="singularity", timeout_seconds=30)
+        self.assertEqual(agent_auth.credential(self.config, block=self.block), KEY)
+        models = ["openai.gpt-6.3-astra", "openai.gpt-6.2-sol", "gemini-4-neon"]
+        responses = ["global." + models[0], "global." + models[1], models[2]]
+        self.assertEqual(self.config["model"], models[0])
+        self.assertEqual(self.config["reviewer_models"], models)
+        self.assertEqual(self.config["reviewer_api_key_env"], {models[2]: "GEMINI_API_KEY"})
+        self.prove()
+
+        def gateway(config, *args, **kwargs):
+            result = self.fake_agent(config, *args, **kwargs)
+            result["model_audit"]["actual_model"] = responses[models.index(config["model"])]
+            return result
+
+        for gate in ("2.4", "2.5", "3.5"):
+            for i in (2, 0, 1):
+                audit = self.dispatch(gate + ".r" + str(i+1), backend=gateway)
+                self.assertEqual((audit["requested_model"], audit["expected_model"], audit["status"]),
+                                 (models[i], responses[i], "confirmed"))
+        responses[2] = "global.gemini-4-neon"
+        with self.assertRaises(NeedsHuman):
+            self.dispatch("3.5.r3", attempt=2, backend=gateway)
+        self.assertEqual(self.state["tasks"]["3.5.r3"]["model_audit"]["status"], "unavailable")
+        self.assertEqual(self.dispatch("3.5.r3", attempt=3)["requested_model"], models[2])
+        self.assertNotIn(KEY, json.dumps(self.state))
+        self.assertNotIn(GEMINI_KEY, json.dumps(self.state))
+
+    def test_ppaibb_reviewer_credential_scope_rotation_and_failure(self):
+        profile = read_json(ROOT / "config-templates/cli.ppaibb-gemini.json.example")
+        private = dict(profile, api_key=KEY)
+        write_json(self.cli, private)
+        cfg = configs(self.block)["agents"]
+        first, second, gemini = cfg["reviewer_models"]
+        with patch.dict(os.environ, clear=True):
+            for model in (None, first, second):
+                self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=model), KEY)
+            with self.assertRaisesRegex(ValueError, "GEMINI_API_KEY"):
+                agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
+            errors = agent_runner.preflight(cfg, agent=True, block=self.block)
+            self.assertTrue(any("GEMINI_API_KEY" in error for error in errors))
+            for value in (GEMINI_KEY, GEMINI_KEY + "-rotated"):
+                os.environ["GEMINI_API_KEY"] = value
+                self.assertEqual(agent_auth.credential(cfg, block=self.block, reviewer_model=gemini), value)
+                self.assertEqual(configs(self.block)["agents"], cfg)
+                self.assertNotIn(value, json.dumps(cfg))
+            os.environ["GEMINI_API_KEY"] = GEMINI_KEY + "\n"
+            with self.assertRaises(ValueError) as err:
+                agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
+            self.assertNotIn(GEMINI_KEY, str(err.exception))
+        write_json(self.cli, {k: v for k, v in private.items() if k != "reviewer_api_key_env"})
+        with self.assertRaisesRegex(ValueError, "基线"):
+            agent_auth.credential(cfg, block=self.block, reviewer_model=gemini)
+        for change in (dict(api_base_url="https://ppaibb.space.example.invalid"),
+                       dict(api_base_url="https://ppaibb.space/other"),
+                       dict(reviewer_api_key_env={gemini: "OTHER_API_KEY"}),
+                       dict(reviewer_api_key_env={first: "GEMINI_API_KEY"}),
+                       dict(reviewer_models=NAMES), dict(reviewer_api_key_env={})):
+            write_json(self.cli, dict(private, **change))
+            with self.assertRaises(HarnessError):
+                configs(self.block)
+
+    def test_profile_cannot_replace_existing_private_file(self):
+        block = self.block.parent / "existing"
+        path = block / "config/cli.json"
+        write_json(path, self.private)
+        with self.assertRaises(HarnessError):
+            Controller(block, ROOT).initialize("existing", cli_profile="ppaibb-gemini")
+        self.assertEqual(read_json(path), self.private)
+        self.assertFalse((block / "config/project.yaml").exists())
+
+    def test_response_prefixes_are_pinned_and_checked_before_dispatch(self):
+        private = dict(self.private, response_model_prefixes={NAMES[0]: "global."})
+        write_json(self.cli, private)
+        original = configs(self.block)["agents"]
+        write_json(self.cli, dict(private, response_model_prefixes={NAMES[1]: "global."}))
+        with self.assertRaises(ValueError):
+            agent_auth.credential(original, block=self.block)
+        for prefixes in (None, {}, "global.", {"unknown": "global."}, {NAMES[0]: None},
+                         {NAMES[0]: ".*"}, {NAMES[0]: KEY+"."}, {KEY: "global."}):
+            with self.subTest(prefixes=prefixes), self.assertRaises(HarnessError) as err:
+                write_json(self.cli, dict(private, response_model_prefixes=prefixes))
+                configs(self.block)
+            self.assertNotIn(KEY, str(err.exception))
+        for change in (dict(response_model_prefix="global."),
+                       dict(reviewer_models=[NAMES[0], "GLOBAL." + NAMES[0], NAMES[2]])):
+            write_json(self.cli, dict(private, **change))
+            with self.assertRaises(HarnessError):
+                configs(self.block)
+
     def test_pinned_gateway_namespace(self):
         for prefix in ("", ".*", "invalid prefix.", "bad..", None, KEY+"."):
             write_json(self.cli, dict(self.private, response_model_prefix=prefix))
@@ -130,6 +235,7 @@ class RoutingTests(unittest.TestCase):
         for _ in range(2):
             agent_runner.require_probe(self.block, ROOT, self.config)
         for change in (dict(model="different"), dict(reviewer_models=NAMES[::-1]), dict(image="new"),
+                       dict(response_model_prefixes={NAMES[1]: "global."}),
                        dict(network="new"), dict(role_files={}), dict(codex_sha256="b"*64)):
             with self.assertRaises(NeedsHuman):
                 agent_runner.require_probe(self.block, ROOT, dict(self.config, **change))
@@ -176,8 +282,8 @@ class RoutingTests(unittest.TestCase):
             agent_runner.require_probe(self.block, framework, config)
 
     def fake_agent(self, config, path, mounts, command, timeout, env, *, api_key):
-        self.assertEqual(api_key, KEY)
-        self.assertNotIn(KEY, repr((config, mounts, command, env)))
+        self.assertEqual(api_key, GEMINI_KEY if config["model"] == "gemini-4-neon" else KEY)
+        self.assertNotIn(api_key, repr((config, mounts, command, env)))
         self.assertEqual(config["model"], command[command.index("--model")+1])
         paths = {dst: src for src, dst, ro in mounts}
         self.calls.append((paths["/codex"], command))
@@ -200,11 +306,15 @@ class RoutingTests(unittest.TestCase):
                 (path / folder).mkdir(parents=True, exist_ok=True)
             return path, path / "outbox"
 
+        def preflight(config, agent, *, block, reviewer_model):
+            self.assertIs(config, self.config)
+            self.assertTrue(agent)
+            return [], agent_auth.credential(config, block=block, reviewer_model=reviewer_model)
+
         with patch.object(agent_runner, "prepare", side_effect=prepare), \
-                patch.object(agent_runner, "_preflight", return_value=([], KEY)) as preflight, \
+                patch.object(agent_runner, "_preflight", side_effect=preflight), \
                 patch.object(agent_runner, "execute", side_effect=backend or self.fake_agent):
             agent_runner.run(self.block, ROOT, self.state, item)
-            preflight.assert_called_once_with(self.config, agent=True, block=self.block)
         item.update(status="DONE", record=dict(model_audit=item["model_audit"]))
         return item["model_audit"]
 

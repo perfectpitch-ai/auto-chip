@@ -5,6 +5,7 @@
 旧 0.1 状态不猜测转换，避免把旧的通过结论误用在新流程。
 """
 import json
+import os
 from pathlib import Path
 import uuid
 
@@ -13,6 +14,26 @@ from .review import validate_policy
 from stages import stage1_input, stage2_plan, stage3_verify, stage4_delivery
 
 STAGES = {'1': stage1_input, '2': stage2_plan, '3': stage3_verify, '4': stage4_delivery}
+CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.json.example'}
+
+
+def _initialize_cli(block, framework, profile):
+    """只创建新模板。保留预置凭据，显式选择模板时遇到冲突就中止。"""
+    if profile is not None and profile not in CLI_PROFILES:
+        raise a.HarnessError('未知的 CLI 配置模板')
+    template = CLI_PROFILES.get(profile, 'cli.json.example')
+    data = a.read_json(framework / 'config-templates' / template)
+    path = block / 'config/cli.json'
+    path.parent.mkdir(exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if profile is not None:
+            raise a.HarnessError('已有 config/cli.json，无法套用 CLI 配置模板') from None
+        return
+    with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        json.dump(data, stream, ensure_ascii=False, indent=2)
+        stream.write('\n')
 
 
 def definitions():
@@ -46,12 +67,13 @@ class Controller:
     def run_dir(self):
         return self.block/'runs'/self.state['run_id']
 
-    def initialize(self, block_id, assured=False):
+    def initialize(self, block_id, assured=False, *, cli_profile=None):
         if self.state or (self.block/'config/project.yaml').exists():
             raise a.HarnessError('已有 Block，禁止覆盖初始化')
         a.identifier(block_id)
         self.block.mkdir(parents=True, exist_ok=True)
         self.block.chmod(0o700)
+        _initialize_cli(self.block, self.framework, cli_profile)
         for source in (self.framework/'config-templates').glob('*.yaml'):
             value = a.read_json(source)
             if source.stem == 'project':
@@ -60,9 +82,6 @@ class Controller:
                     value['assurance']=dict(requirements=True,issue_review=True,implementation=True,
                                             multi_model=True,isolation=True,rtl_checks=[])
             a.write_json(self.block/'config'/source.name, value)
-        cli_path = self.block / 'config/cli.json'
-        if not cli_path.exists() and not cli_path.is_symlink():
-            a.write_json(cli_path, a.read_json(self.framework/'config-templates/cli.json.example'))
         # 初始只创建必需 SPEC；可选输入由用户提供并显式启用。
         for name in (a.INPUTS['spec'],):
             a.atomic_write(self.block/'inputs'/name, '# '+Path(name).stem+'\n\n待填写：请放入人类确认的原始输入。\n')

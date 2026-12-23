@@ -270,9 +270,13 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `api_key` | 必填，填写网关签发的密钥正文，省去 `Bearer ` 前缀 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
 | `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
+| `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审单独绑定宿主变量 `GEMINI_API_KEY` |
 | `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
+| `response_model_prefixes` | 可选。按请求模型 ID 单独设置响应前缀，与统一前缀二选一 |
 
-框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init`、导出环境变量或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
+Fastone 新建 Block 时可给 `init` 加上 [`--cli-profile ppaibb-gemini`](docs/reviewer-routing.md)。设计方案、验证方案和结果评审的第三席使用 `gemini-4-neon`，前两席使用 Astra 和 Sol。该模板需要在启动 Harness 的宿主环境提供 `GEMINI_API_KEY`。
+
+框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init` 或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 
 **从旧项目升级**时可用下面的命令创建缺失的配置文件，再填写上述字段。已有文件会保留。
 
@@ -281,7 +285,7 @@ file=blocks/dma_demo/config/cli.json
 test -e "$file" || install -m 600 framework/config-templates/cli.json.example "$file"
 ```
 
-**凭据保护。** `cli.json` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留 [空白样例](framework/config-templates/cli.json.example)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
+**凭据保护。** `cli.json` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config-templates/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
 
 **优先级。** 填好的 `cli.json` 独立提供网关、密钥和模型选择。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
 

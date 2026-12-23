@@ -8,6 +8,10 @@ from urllib.parse import urlsplit
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_CODEX_MODEL = "gpt-6.3-astra"
+_CLI_SETTINGS = ("cli", "api_base_url", "model", "reviewer_models",
+                 "response_model_prefix", "response_model_prefixes", "reviewer_api_key_env")
+# 私有配置不能将任意宿主变量转发到其他网关或席位。
+_REVIEWER_KEYS = {("https://ppaibb.space/v1", "gemini-4-neon"): "GEMINI_API_KEY"}
 
 
 def model_id(value):
@@ -15,10 +19,39 @@ def model_id(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,191}", value) is not None
 
 
+def response_prefix(config):
+    """按本次请求的完整模型 ID 查找前缀，不从网关响应推断。"""
+    if "response_model_prefixes" in config:
+        return config["response_model_prefixes"].get(config["model"], "")
+    return config.get("response_model_prefix", "")
+
+
 def expected_model(config):
-    """Require a fixed, explicitly pinned response namespace, never infer it from the reply."""
     model = config.get("model")
-    return config.get("response_model_prefix", "") + model if model else None
+    return response_prefix(config) + model if model else None
+
+
+def _set_response_prefixes(settings, data, key):
+    reviewers = settings.get("reviewer_models", [])
+    models = {settings["model"], *reviewers}
+    if "response_model_prefixes" in data:
+        prefixes = data["response_model_prefixes"]
+        if ("response_model_prefix" in data or not isinstance(prefixes, dict)
+                or not prefixes or not prefixes.keys() <= models):
+            raise ValueError("response_model_prefixes 只接受已配置模型的前缀映射，不能同时指定 response_model_prefix")
+        settings["response_model_prefixes"] = prefixes
+    elif "response_model_prefix" in data:
+        settings["response_model_prefix"] = data["response_model_prefix"]
+        prefixes = dict.fromkeys(models, data["response_model_prefix"])
+    else:
+        return
+    for model, prefix in prefixes.items():
+        if (not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}[./:]", prefix)
+                or key in prefix + model or not model_id(prefix + model)):
+            raise ValueError("模型响应前缀须为受信任网关的固定命名空间，末尾用点、斜线或冒号")
+    identities = {(prefixes.get(model, "") + model).casefold() for model in reviewers}
+    if len(identities) != len(reviewers):
+        raise ValueError("评审席位的预期响应 ID 不得重复")
 
 
 def _reviewer_models(value):
@@ -60,8 +93,8 @@ def _read_cli(block):
     except OSError:
         raise ValueError("无法安全读取 config/cli.json，请检查文件权限及链接") from None
 
-    if not isinstance(data, dict) or set(data) - {"cli", "api_base_url", "api_key", "model", "reviewer_models", "response_model_prefix"}:
-        raise ValueError("config/cli.json 只接受 cli、api_base_url、api_key 和可选的 model、reviewer_models、response_model_prefix")
+    if not isinstance(data, dict) or set(data) - {*_CLI_SETTINGS, "api_key"}:
+        raise ValueError("config/cli.json 只接受 api_key 和 " + "、".join(_CLI_SETTINGS))
     if data.get("cli") != "codex":
         raise ValueError("config/cli.json 的 cli 目前仅支持 codex")
     if data == {"cli": "codex", "api_base_url": None, "api_key": None, "model": None}:
@@ -79,13 +112,14 @@ def _read_cli(block):
     settings = {"cli": data["cli"], "api_base_url": url, "model": model}
     if "reviewer_models" in data:
         settings["reviewer_models"] = _reviewer_models(data["reviewer_models"])
-    if "response_model_prefix" in data:
-        prefix = data["response_model_prefix"]
-        if (not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}[./:]", prefix)
-                or any(key in prefix + m or not model_id(prefix + m)
-                       for m in [model, *settings.get("reviewer_models", [])])):
-            raise ValueError("response_model_prefix 须为受信任网关的固定命名空间，末尾用点、斜线或冒号")
-        settings["response_model_prefix"] = prefix
+    if "reviewer_api_key_env" in data:
+        names = data["reviewer_api_key_env"]
+        if (not isinstance(names, dict) or not names or any(
+                mid not in settings.get("reviewer_models", []) or not isinstance(name, str)
+                or _REVIEWER_KEYS.get((url, mid)) != name for mid, name in names.items())):
+            raise ValueError("reviewer_api_key_env 的网关、评审模型或凭据变量未获授权")
+        settings["reviewer_api_key_env"] = names
+    _set_response_prefixes(settings, data, key)
     if key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", [])):
         raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
     return settings, key
@@ -193,16 +227,24 @@ def _launcher_key(expected):
     return keys[0]
 
 
-def credential(config, *, block=None):
+def credential(config, *, block=None, reviewer_model=None):
     """仅向 Agent 作业提供一次性输入。绝不修改传入的基线配置。"""
     validate_config(config)
     if config.get("auth_mode") == "config":
         if block is None:
             raise ValueError("读取 config/cli.json 需要 Block 路径")
         settings, key = _read_cli(block)
-        if not settings or any(config.get(k) != settings.get(k)
-                               for k in ("cli", "api_base_url", "model", "reviewer_models", "response_model_prefix")):
+        if not settings or any(config.get(k) != settings.get(k) for k in _CLI_SETTINGS):
             raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.json")
+        if reviewer_model is not None:
+            if reviewer_model not in settings.get("reviewer_models", []):
+                raise ValueError("所选评审模型不在当前基线中")
+            name = settings.get("reviewer_api_key_env", {}).get(reviewer_model)
+            if name:
+                value = os.getenv(name)
+                if not value:
+                    raise ValueError("未设置评审模型密钥环境变量 " + name)
+                return _check_key(value)
         return key
     if not config.get("allow_secret_mount"):
         raise ValueError("尚未授权 Agent 使用凭据，请核对 allow_secret_mount")

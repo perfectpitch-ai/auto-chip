@@ -51,6 +51,12 @@
       "bytes": 81
     },
     {
+      "path": "config-templates/cli.ppaibb-gemini.json.example",
+      "type": "config-template",
+      "sha256": "8342d7a309d875c00863f93fd6ae2500595d31a8f6bee71be111afec54739b7b",
+      "bytes": 404
+    },
+    {
       "path": "config-templates/project.yaml",
       "type": "config-template",
       "sha256": "e2f255b1aa903f1e1bc009778dbfb26e260c0e58779107ec93676d25a7ea75a9",
@@ -95,8 +101,8 @@
     {
       "path": "core/agent_auth.py",
       "type": "script",
-      "sha256": "ea4917e0ef8bb4ee3bfc7c972ca88898736900f064967a5cbd2e7a273051cfdc",
-      "bytes": 11127
+      "sha256": "9014821bd12e9f7cf45fbc9536596359e4b79ade255957dcd90f794d5f819d47",
+      "bytes": 13278
     },
     {
       "path": "core/agent_probe.py",
@@ -107,8 +113,8 @@
     {
       "path": "core/agent_runner.py",
       "type": "script",
-      "sha256": "449d27f4aa345744ab678e60d37af2b53350ec3110f0174772782f817f1ba7b8",
-      "bytes": 29614
+      "sha256": "13be8b01b5ac9d3692e4aa41abfdb9e88d931f8eceaae90c93599862402cd906",
+      "bytes": 30203
     },
     {
       "path": "core/artifacts.py",
@@ -119,8 +125,8 @@
     {
       "path": "core/controller.py",
       "type": "script",
-      "sha256": "ab5bbef95ce09004797836abb9b78cf6f446bf98f8bd10644f0df4a18fade3f6",
-      "bytes": 24289
+      "sha256": "d42e39b448ad6e176770967f0ffb66c1ca7aec26b7a1deae0d59a9d59c9c6459",
+      "bytes": 25109
     },
     {
       "path": "core/eda_runner.py",
@@ -137,8 +143,8 @@
     {
       "path": "core/fastone.py",
       "type": "support",
-      "sha256": "4590d79d79d4807585c715be54d75fb28a8bf20af075c9dac78f9ff7cd010e87",
-      "bytes": 13340
+      "sha256": "52c8e3139e782b69f9a4b9ae4aac9a36ce66650e6b3c074392b6f55f5c39d021",
+      "bytes": 13347
     },
     {
       "path": "core/fastone_bridge.py",
@@ -191,8 +197,8 @@
     {
       "path": "harness.py",
       "type": "script",
-      "sha256": "e7b8831898341989b79c0e4557f7bf0819563cc3930669b4e05d8a0519a10932",
-      "bytes": 7750
+      "sha256": "59a04208365e61674dcb804aec4c9cc005b683437203b9be303064883f0b40b6",
+      "bytes": 7930
     },
     {
       "path": "requirements.txt",
@@ -497,8 +503,8 @@
     {
       "path": "tests/test_fastone.py",
       "type": "test",
-      "sha256": "5bad6b7de98faa18667566737077a0d859dc078cf7aa380d5d9139365f45f729",
-      "bytes": 17524
+      "sha256": "a48fbde005dbd35282a0f00b0299c6069e7c90edc757b4bc8ee148bd83c78b0a",
+      "bytes": 17883
     },
     {
       "path": "tests/test_harness.py",
@@ -551,8 +557,8 @@
     {
       "path": "tests/test_reviewer_routing.py",
       "type": "test",
-      "sha256": "b4a03a413b1ff2d78968d381f3d6a15853e8f59cafc1891f855a8e856820c3a0",
-      "bytes": 19634
+      "sha256": "216ed3d4a0991cd4932ac0ddabf455492743bf504fa3faadbdce41322df752a3",
+      "bytes": 26345
     },
     {
       "path": "tests/test_vcs_adapter.py",
@@ -582,8 +588,8 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "7f47094b4475adb36d965dfee081b362ba63f3640a7c838966cd71b0ce93adc0",
-        "bytes": 69599
+        "sha256": "473decf49e16f3d79a037ce3350e1c8f9171af2328c7ea2188316512f27471a9",
+        "bytes": 70080
       },
       {
         "path": "IMPLEMENTATION.md",

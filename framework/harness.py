@@ -14,7 +14,7 @@ from core import VERSION
 from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from core import agent_runner, eda_runner, scope
-from core.controller import Controller, framework_hash
+from core.controller import CLI_PROFILES, Controller, framework_hash
 
 FRAMEWORK=Path(__file__).resolve().parent
 
@@ -65,8 +65,10 @@ def main(argv=None):
     for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe','scope-draft','add-seeds'):
         command=sub.add_parser(name)
         command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
-        if name=='init':command.add_argument('--name',required=True)
-        if name=='init':command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
+        if name=='init':
+            command.add_argument('--name',required=True)
+            command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
+            command.add_argument('--cli-profile',choices=CLI_PROFILES,help='使用指定的网关与评审模型模板，密钥另填')
         if name=='add-seeds':
             command.add_argument('--config',required=True)
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
@@ -97,7 +99,7 @@ def main(argv=None):
         else:
             with lock(block):
                 scheduler=Controller(block,FRAMEWORK)
-                if args.command=='init':result=scheduler.initialize(args.name,args.assured)
+                if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile)
                 elif args.command=='add-seeds':
                     from core.seed_extension import schedule
                     result=schedule(scheduler,args.config,args.seed)

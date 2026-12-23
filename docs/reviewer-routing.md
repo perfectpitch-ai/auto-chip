@@ -1,5 +1,29 @@
 # 三模型评审与 Agent 隔离自测
 
+## 在 ppaibb 上用 Gemini 做第三席评审
+
+新建 Fastone Block 时可以选用 [ppaibb-gemini 模板](../framework/config-templates/cli.ppaibb-gemini.json.example)。省略 `--cli-profile` 会沿用原来的空白模板。需要全套严格验收时，另加 `--assured`。
+
+```sh
+python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cli-profile ppaibb-gemini
+```
+
+在新建的私有 `config/cli.json` 中填入普通角色使用的 ppaibb `api_key`。在启动 Harness 的宿主进程中单独提供 `GEMINI_API_KEY`。这把密钥须能在 ppaibb 上调用 Gemini。不要把它填进 JSON、命令行参数或 Agent 提示词。
+
+| 角色 | 请求模型 | 要求网关返回的模型 ID | 凭据 |
+| --- | --- | --- | --- |
+| 普通角色及 r1 | `openai.gpt-6.3-astra` | `global.openai.gpt-6.3-astra` | `api_key` |
+| r2 | `openai.gpt-6.2-sol` | `global.openai.gpt-6.2-sol` | `api_key` |
+| r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` |
+
+模板按请求原名核对 Gemini。使用真实材料前，先用无敏感信息的任务确认账号能调用流式 Responses、工具和结构化输出，并核对 `response.completed` 中的模型 ID。若收到 `model_not_found`，请核对该密钥所属分组和获准的模型 ID。身份不符时该席位暂停，不会自动改用其他模型或凭据。
+
+已有 Block 不要重新初始化。确认使用同一网关后，保留私有密钥，按模板更新 `reviewer_models`、`reviewer_api_key_env` 和 `response_model_prefixes`，移除原有的统一 `response_model_prefix`。修改前先结束或暂停已有运行，再按基线变更流程重新做隔离自测和复查。
+
+- `reviewer_api_key_env` 按评审请求模型 ID 绑定密钥变量。目前仅允许 `https://ppaibb.space/v1` 上的 `gemini-4-neon` 评审使用 `GEMINI_API_KEY`。变量名进入基线，值仅在宿主检查和派发时读取。缺失时 `doctor` 会报告错误，直接派发该席位也会失败。其他角色仍用原凭据。
+- `response_model_prefixes` 按完整请求 ID 指定固定前缀。未列出的模型须原名返回。只允许填写已配置的模型，不能同时使用统一的 `response_model_prefix`。三个席位的预期响应 ID 也必须互异。
+- 要换成其他同网关模型，可修改对应的 `reviewer_models` 项，并同步移除旧模型的前缀和独立凭据绑定。未单独绑定的模型使用 `api_key`。
+
 ## 启用范围
 
 旧 Block 可继续使用原配置。需要三模型时，在私有 `config/cli.json` 的既有 Codex 网关配置中添加 `reviewer_models`。以下只是新增字段的示例，三个名称均为占位符。

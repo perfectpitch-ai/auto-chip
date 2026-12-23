@@ -166,7 +166,8 @@ def run(block, framework, state, task):
     if isolated:
         task["model_audit"]["probe"] = require_probe(block, framework, baseline)
         _check_workspace(block, state, task)
-    errors, key = _preflight(baseline, agent=True, block=block)
+    reviewer_model = config["model"] if reviewer and "reviewer_models" in baseline else None
+    errors, key = _preflight(baseline, agent=True, block=block, reviewer_model=reviewer_model)
     if errors:
         task["model_audit"]["error"] = "preflight_failed"
         raise NeedsHuman("；".join(errors))
@@ -242,10 +243,19 @@ JOB_KIND = 'agent'
 网络是否仅允许模型端点/许可证服务由部署者落实并明确确认。
 """
 def preflight(config, agent=False, *, block=None):
-    return _preflight(config, agent, block=block)[0]
+    errors, _ = _preflight(config, agent, block=block)
+    # doctor 一次检查所有独立凭据，实际派发仅读取所选评审位的凭据。
+    if agent:
+        for model in config.get("reviewer_api_key_env", {}):
+            try:
+                agent_auth.credential(config, block=block, reviewer_model=model)
+            except ValueError as exc:
+                if str(exc) not in errors:
+                    errors.append(str(exc))
+    return errors
 
 
-def _preflight(config, agent, *, block=None):
+def _preflight(config, agent, *, block=None, reviewer_model=None):
     errors = []
     key = None
     runtime = config.get("runtime")
@@ -278,7 +288,7 @@ def _preflight(config, agent, *, block=None):
         if not config.get("timeout_seconds") or config["timeout_seconds"] <= 0:
             errors.append("尚未配置 Agent 运行时限")
         try:
-            key = agent_auth.credential(config, block=block)
+            key = agent_auth.credential(config, block=block, reviewer_model=reviewer_model)
         except ValueError as exc:
             errors.append(str(exc))
     return errors, key
