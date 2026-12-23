@@ -1,4 +1,6 @@
 """Codex CLI 容器适配器；显式会话 ID，禁止 --last 跨角色恢复。"""
+import copy
+from concurrent.futures import ThreadPoolExecutor
 import json
 from datetime import datetime
 import os
@@ -9,7 +11,7 @@ import subprocess
 import time
 from . import agent_auth, agent_probe
 from .agent_probe import require_probe
-from .artifacts import prepare, task_workspace, task_basis, collect, safe_file
+from .artifacts import prepare, task_workspace, task_basis, task_key, collect, safe_file
 from .artifacts import HarnessError, NeedsHuman, atomic_write, digest, now, read_json, write_json
 
 
@@ -435,8 +437,8 @@ def probe(config, directory, *, framework=None):
     return agent_probe.probe(config, directory, root, execute)
 
 
-def execute_task(ctx, task):
-    """执行、格式校验与提交收集；不决定阶段去向，不自动重试失败评审。"""
+def _reserve(ctx, task, *, checked_groups=None):
+    """只在主线程固定授权材料和预留额度。重启接续同一尝试时不得重复计次。"""
     if task.get('resource_blocker'):
         raise HarnessError(task['resource_blocker'])
     task.pop("model_audit", None)
@@ -446,27 +448,44 @@ def execute_task(ctx, task):
         require_probe(ctx.block, ctx.framework, ctx.state["baseline"]["configs"]["agents"])
     budget=ctx.state['baseline']['configs']['project']['max_agent_calls']
     charged=task.get('charged_attempt')==task['attempt']
-    if not charged:
-        if budget is None or ctx.state['counters']['agent_calls']>=budget:
-            raise HarnessError('Agent 调用预算未配置或已用完')
-        ctx.state['counters']['agent_calls']+=1
-        task['charged_attempt']=task['attempt']
-        ctx.save('agent_budget_reserved:'+task['id'])
+    if not charged and (budget is None or ctx.state['counters']['agent_calls']>=budget):
+        raise HarnessError('Agent 调用预算未配置或已用完')
     if task['kind']=='review':
-        from .artifacts import allowed_sources, artifact_path, digest
-        group=task['review_group']+'-a'+str(task['attempt'])
+        from .artifacts import allowed_sources, artifact_path
+        from .review import prepare_review
+        prepare_review(ctx.state, task)
+        group=task_key(ctx.state['tasks'][task['review_group']])
         sources=allowed_sources(ctx.state,task)
         previous=ctx.state['review_snapshots'].get(group)
         if previous is not None and previous!=sources:
             raise HarnessError('独立评审期间材料发生变化；不得混合不同版本投票')
-        ctx.state['review_snapshots'][group]=sources
-        for name,sha in sources.items():
-            if name in ctx.state['artifacts']:
-                path=artifact_path(ctx.run_dir,name)
-                if not path.is_file() or digest(path.read_bytes())!=sha:
-                    raise HarnessError('评审材料被修改或丢失: '+name)
-        ctx.save('review_snapshot_fixed:'+group)
-    packet,outbox=(ctx.agent_backend or run)(ctx.block,ctx.framework,ctx.state,task)
+        # 同一批在启动前只校验一次相同材料，分步执行、重试和恢复时重新校验。
+        if checked_groups is None or group not in checked_groups:
+            for name, sha in sources.items():
+                if name in ctx.state['artifacts']:
+                    path = artifact_path(ctx.run_dir, name)
+                    if not path.is_file() or digest(path.read_bytes()) != sha:
+                        raise HarnessError('评审材料被修改或丢失: '+name)
+            ctx.state['review_snapshots'][group] = sources
+            ctx.save('review_snapshot_fixed:'+group)
+            if checked_groups is not None:
+                checked_groups.add(group)
+    if not charged:
+        ctx.state['counters']['agent_calls']+=1
+        task['charged_attempt']=task['attempt']
+        # 同批只占用一次 Agent 调用，每个问题分别累计修复和复验次数。
+        issue_ids = task.get('issue_ids') or ([task['issue_id']] if task.get('issue_id') else [])
+        for key in issue_ids:
+            issue = ctx.state['issues'][key]
+            token = task_key(task)
+            if token not in issue.setdefault('dispatches', []):
+                issue['dispatches'].append(token)
+                issue['repairs'] += 1
+                issue['awaiting_evaluation'] = True
+        ctx.save('agent_budget_reserved:'+task['id'])
+
+
+def _collect(ctx, task, packet, outbox):
     if task_basis(ctx.state,task)!=task['basis_hash']:
         raise HarnessError('任务执行期间依赖改变，拒绝接收过期提交')
     record=collect(ctx.block,ctx.framework,ctx.state,task,packet,outbox)
@@ -474,3 +493,62 @@ def execute_task(ctx, task):
     task['outcome']=packet['status']
     ctx.publish(task,record['artifacts'])
     return record
+
+
+def execute_task(ctx, task):
+    """单步和串行路径与并行路径使用相同的预留与收件规则。"""
+    _reserve(ctx, task)
+    packet, outbox = (ctx.agent_backend or run)(ctx.block, ctx.framework, ctx.state, task)
+    return _collect(ctx, task, packet, outbox)
+
+
+def _merge_session(current, original, worker, task):
+    changes = {k: v for k, v in worker.items() if original.get(k) != v}
+    if not changes:
+        return
+    if task['kind'] == 'review' or len(changes) != 1:
+        raise NeedsHuman('本次任务不能更新其他角色的会话')
+    name, value = next(iter(changes.items()))
+    if (not (name == task['role'] or name.startswith(task['role']+'-'))
+            or not isinstance(value, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', value)
+            or any(k != name and v == value for k, v in current.items())):
+        raise NeedsHuman('会话标识非法或被其他角色复用')
+    current[name] = value
+
+
+def execute_parallel(ctx, tasks):
+    """并行部分仅调用后端。每个角色使用私有状态副本，按派发顺序收件、锁票。"""
+    checked_groups = set()
+    errors = {}
+    for task in tasks:
+        try:
+            _reserve(ctx, task, checked_groups=checked_groups)
+        except (HarnessError, OSError, ValueError) as exc:
+            errors[task['id']] = exc
+
+    sessions = ctx.state['sessions'].copy()
+    jobs = {}
+    with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix='agent') as pool:
+        for task in tasks:
+            key = task['id']
+            if key not in errors:
+                state = copy.deepcopy(ctx.state)
+                jobs[key] = state, pool.submit(ctx.agent_backend or run, ctx.block, ctx.framework,
+                                               state, state['tasks'][key])
+    # 所有工作区均已停止写入。只有本次任务的审计信息和本角色会话可回传。
+    for task in tasks:
+        key = task['id']
+        try:
+            if key in errors:
+                raise errors[key]
+            state, future = jobs[key]
+            worker = state['tasks'][key]
+            if 'model_audit' in worker:
+                task['model_audit'] = worker['model_audit']
+            packet, outbox = future.result()
+            _merge_session(ctx.state['sessions'], sessions, state['sessions'], task)
+            record = _collect(ctx, task, packet, outbox)
+        except (HarnessError, OSError, ValueError) as exc:
+            yield task, None, str(exc)
+        else:
+            yield task, record, None

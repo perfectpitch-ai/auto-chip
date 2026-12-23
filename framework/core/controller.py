@@ -1,15 +1,14 @@
 """全局控制器：阶段选择、唯一状态写入者、检查点与人工恢复。
 
-controller → stage.execute → runner/review/artifacts。控制器不直接执行 Agent
-或 EDA。阶段只在任务边界提出跨阶段请求；所有状态变更由 save 原子持久化。
+独立角色可并行调用后端，阶段脚本统一处理收件与裁决。只有主调度线程
+更新全局状态，并在任务边界调用 save 持久化检查点。
 旧 0.1 状态不猜测转换，避免把旧的通过结论误用在新流程。
 """
-import copy
 import json
 from pathlib import Path
 import uuid
 
-from . import VERSION, artifacts as a
+from . import VERSION, agent_runner, artifacts as a
 from .review import validate_policy
 from stages import stage1_input, stage2_plan, stage3_verify, stage4_delivery
 
@@ -153,7 +152,7 @@ class Controller:
             a.write_json(target, entry)
         return entry
 
-    def wait(self, task, reason, category='decision'):
+    def wait(self, task, reason, category='decision', *, failures=None):
         """业务等待仅允许阶段 1、方案评审与结果评审。"""
         key = task['id']
         owner = key.split('.r')[0]
@@ -162,6 +161,10 @@ class Controller:
         self.state['status'] = 'NEEDS_HUMAN'
         self.state['wait'] = {'task_id': key, 'reason': reason, 'category': category, 'at': a.now()}
         task['status'] = 'WAITING'
+        if failures:
+            self.state['wait']['failed_tasks'] = list(failures)
+            for seat, message in failures.items():
+                self.state['tasks'][seat].update(status='WAITING', error=message)
         self.artifact('docs/人工介入说明.md', a.human_report(self.state, key, reason))
         self.save('human_required')
 
@@ -169,6 +172,20 @@ class Controller:
         tasks = self.state['tasks']
         return [t for t in tasks.values() if t['status'] in ('PENDING', 'RUNNING')
                 and all(tasks[d]['status'] in ('DONE', 'SKIPPED') for d in t['deps'])]
+
+    def next_batch(self, remaining):
+        """只并发同一组评审或独立的两侧作者，接口协商、裁决和 EDA 保持串行。"""
+        ready = self.ready()
+        limit = min(remaining, self.state['baseline']['configs']['workflow'].get('max_parallel_agents', 1))
+        if len(ready) < 2 or limit == 1:
+            return ready[:1]
+        first = ready[0]
+        if first['kind'] == 'review':
+            return [t for t in ready if t['kind'] == 'review' and t['review_group'] == first['review_group']][:limit]
+        for pair in (('2.1', '2.2'), ('3.1', '3.2')):
+            if first['id'] in pair:
+                return [t for t in ready if t['id'] in pair][:limit]
+        return ready[:1]
 
     def begin(self, task):
         if task['status'] == 'RUNNING':
@@ -180,14 +197,6 @@ class Controller:
             task['assignment_snapshot']=assignment(self.state,task)
         task['basis_hash'] = a.task_basis(self.state, task)
         task['status'] = 'RUNNING'
-        # Count remediation when dispatched, not only when code is successfully changed.
-        if task.get('issue_id'):
-            issue = self.state['issues'][task['issue_id']]
-            token = a.task_key(task)
-            if token not in issue.setdefault('dispatches', []):
-                issue['dispatches'].append(token)
-                issue['repairs'] += 1
-                issue['awaiting_evaluation'] = True
         self.save('task_started:'+task['id'])
 
     def complete(self, task, submission_hash=None):
@@ -198,17 +207,26 @@ class Controller:
     def invalidate(self, root_ids):
         """失效依赖闭包并重建有效视图；问题计数、独立提交与旧证据保持不变。"""
         affected = set(root_ids)
-        # 单席重试仍属原复核轮。另两席的提交和已确认问题保持锁定，材料摘要由
-        # prepare_review 重新核对。重跑整个评审组或上游产物时则清除复核上下文。
-        single = self.state['tasks'][next(iter(affected))] if len(affected) == 1 else {}
-        retry_group = single.get('review_group') if single.get('kind') == 'review' else None
+        # 失败席位重试仍属原复核轮，保留未失败的锁票和已确认问题。
+        roots = [self.state['tasks'][k] for k in affected]
+        retry_group = None
+        if roots and all(t['kind']=='review' and t['review_group']==roots[0]['review_group'] for t in roots):
+            retry_group = roots[0]['review_group']
         while True:
             extra = {k for k, t in self.state['tasks'].items() if set(t['deps']) & affected}
             if extra <= affected:
                 break
             affected |= extra
+        defaults = definitions()
         for key in affected:
             task = self.state['tasks'][key]
+            if task['kind'] == 'agent':
+                # 上一批的反馈、修复模式与问题编号不能进入新一轮授权。
+                for field in ('sources', 'outputs', 'purpose'):
+                    task[field] = defaults[key][field]
+                for field in ('issue_ids', 'issue_id', 'mode'):
+                    task.pop(field, None)
+            task.pop('pending_revision', None)
             task.pop('model_audit', None)
             task.pop('assignment_snapshot', None)
             challenge = task.pop('challenge', None)
@@ -226,13 +244,13 @@ class Controller:
         if '1' in affected:
             # Retain previous attempts in the checkpoint store, never in the new task inputs.
             kept.clear()
-            fresh=definitions()
+            fresh=defaults
             for key,task in fresh.items():
                 task['attempt']=self.state['tasks'][key]['attempt']
             self.state['tasks']=fresh
             self.state['review_cycles']={}
             self.state['sessions']={}
-        tasks = sorted((t for t in self.state['tasks'].values() if t['status'] == 'DONE'), key=lambda t: t.get('completed_order', 0))
+        tasks = sorted((t for t in self.state['tasks'].values() if t['status'] in ('DONE','AWAITING_PEER')), key=lambda t: t.get('completed_order', 0))
         for task in tasks:
             kept.update(task.get('output_map', {}))
         for name in set(self.state['artifacts']) - set(kept):
@@ -257,17 +275,38 @@ class Controller:
         if latest['hash'] != self.state['baseline']['hash'] or framework_hash(self.framework) != self.state['baseline']['framework_hash']:
             raise a.NeedsHuman('输入、配置或框架发生变化；修改原文后使用 resume --accept-changes 固定新版本并重查')
 
+    def _execute_batch(self, stage, tasks):
+        failures = {}
+        for task, record, error in agent_runner.execute_parallel(self, tasks):
+            try:
+                if error is not None:
+                    raise a.HarnessError(error)
+                stage.finish_agent(self, task, record)
+            except (a.HarnessError, OSError, ValueError) as exc:
+                if task['kind'] == 'review':
+                    # 先收齐同批的其他独立提交，最后统一保存失败席位。
+                    failures[task['id']] = str(exc)
+                    continue
+                stage.on_error(self, task, str(exc))
+            self.state['counters']['steps'] += 1
+            self.save('task_boundary:'+task['id'])
+        if failures:
+            self.state['counters']['steps'] += len(failures)
+            first = self.state['tasks'][next(iter(failures))]
+            reason = '；'.join(key+' '+error for key, error in failures.items())
+            self.wait(first, reason, 'review_execution', failures=failures)
+
     def run(self, max_steps=1):
         self.start()
         if self.state['status'] in ('PAUSED', 'NEEDS_HUMAN', 'COMPLETE'):
             return self.summary()
-        limit = min(max_steps, self.state['baseline']['configs']['workflow']['max_auto_steps'])
-        for _ in range(limit):
+        remaining = min(max_steps, self.state['baseline']['configs']['workflow']['max_auto_steps'])
+        while remaining > 0:
             if (self.block/'state/pause-request.json').exists():
                 self.state['status'] = 'PAUSED'
                 self.save('paused')
                 break
-            tasks = self.ready()
+            tasks = self.next_batch(remaining)
             if not tasks:
                 self.wait(self.state['tasks']['3.5'], '无可执行任务，依赖或检查点不完整', 'scheduler')
                 break
@@ -281,23 +320,28 @@ class Controller:
                     self.wait(self.state['tasks']['1'], str(exc), 'changed')
                     break
             maximum = self.state['baseline']['configs']['project']['max_storage_bytes']
-            task['resource_blocker'] = ('存储预算未配置或已超限' if maximum is None or a.inventory(self.block)['bytes'] > maximum else None)
+            blocker = ('存储预算未配置或已超限' if maximum is None or a.inventory(self.block)['bytes'] > maximum else None)
             self.state['status'] = 'RUNNING'
             stage = STAGES[task['id'].split('.')[0]]
-            self.begin(task)
-            try:
-                stage.execute(self, task)
-            except (a.HarnessError, OSError, ValueError) as exc:
-                # Stage-specific routing is essential: implementation/execution
-                # errors produce records and flow to review, never directly wait.
-                stage.on_error(self, task, str(exc))
-            self.state['counters']['steps'] += 1
-            self.save('task_boundary:'+task['id'])
+            for member in tasks:
+                member['resource_blocker'] = blocker
+                self.begin(member)
+            if len(tasks) > 1:
+                self._execute_batch(stage, tasks)
+            else:
+                try:
+                    stage.execute(self, task)
+                except (a.HarnessError, OSError, ValueError) as exc:
+                    stage.on_error(self, task, str(exc))
+                self.state['counters']['steps'] += 1
+                self.save('task_boundary:'+task['id'])
+            remaining -= len(tasks)
             if self.state['status'] in ('NEEDS_HUMAN', 'COMPLETE'):
                 break
         if self.state['status'] == 'RUNNING':
-            self.state['status'] = 'READY'
-            self.save('step_limit_reached')
+            paused = (self.block/'state/pause-request.json').exists()
+            self.state['status'] = 'PAUSED' if paused else 'READY'
+            self.save('paused' if paused else 'step_limit_reached')
         return self.summary()
 
     def resume(self, resolution=None, accept_changes=False, retry=False, route=None,
@@ -365,11 +409,15 @@ class Controller:
                 raise a.HarnessError('不允许绕过评审或直接路由至交付')
         elif self.state.get('wait'):
             task = self.state['tasks'][self.state['wait']['task_id']]
+            failed = self.state['wait'].get('failed_tasks', [task['id']])
             if retry:
-                roots = task['deps'] if task['kind'] == 'decision' else [task['id']]
+                roots = task['deps'] if task['kind'] == 'decision' else failed
                 self.invalidate(roots)
             else:
-                task['status'] = 'RUNNING' if task.get('basis_hash') else 'PENDING'
+                for key in failed:
+                    task = self.state['tasks'][key]
+                    task.pop('error', None)
+                    task['status'] = 'RUNNING' if task.get('basis_hash') else 'PENDING'
         self.state['wait'] = None
         self.state['status'] = 'READY'
         request = self.block/'state/pause-request.json'

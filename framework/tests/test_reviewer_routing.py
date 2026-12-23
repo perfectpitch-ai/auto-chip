@@ -277,7 +277,8 @@ class RoutingTests(unittest.TestCase):
             result = self.controller.run(100)
             self.assertEqual(result["status"], "NEEDS_HUMAN", result)
             self.assertEqual(result["wait"]["task_id"], "2.4.r2", result)
-            self.assertNotIn("2.4.r3", backend.agent_calls)
+            self.assertEqual(backend.agent_calls.count("2.4.r3"), 1)
+            third = self.controller.state["tasks"]["2.4.r3"]["submission_hash"]
             self.assertFalse((self.controller.run_dir / "tasks/2.4.r2-a1/submission.json").exists())
             self.controller.resume("gateway restored in fixture", retry=True)
             result = self.controller.run(100)
@@ -285,6 +286,8 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(result["acceptance"]["acceptance_status"], "PASS")
         self.assertEqual(backend.agent_calls.count("2.4.r1"), 1)
         self.assertEqual(backend.agent_calls.count("2.4.r2"), 2)
+        self.assertEqual(backend.agent_calls.count("2.4.r3"), 1)
+        self.assertEqual(self.controller.state["tasks"]["2.4.r3"]["submission_hash"], third)
         for seat in ("2.4.r2", "2.5.r2", "3.5.r2"):
             key = task_key(self.controller.state["tasks"][seat])
             locked = read_json(self.controller.run_dir / "tasks" / key / "submission.json")

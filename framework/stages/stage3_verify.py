@@ -46,6 +46,7 @@ def require_quiet(ctx):
 
 def implementation_problem(ctx,item,reason):
     item.pop('issue_id',None)
+    item.pop('issue_ids',None)
     side='design' if item['id']=='3.1' else 'verification'
     name=DESIGN_ISSUES if side=='design' else VERIFICATION_ISSUES
     value={'task_id':item['id'],'attempt':item['attempt'],'basis_hash':item['basis_hash'],
@@ -122,7 +123,7 @@ def execution_documents(ctx,item):
 
 
 def schedule_repair(ctx,side,manual_feedback=None,issue_id=None,records=None,gate=None):
-    """修复重用实现角色与会话，任务 attempt 递增；每次派发计一次尝试。"""
+    """人工路由只处理指定问题，不把同组的其他意见一并交给该侧。"""
     gate=gate or eda_runner.acceptance_gate(ctx.block,ctx.state)
     if gate.get('infra_error'):
         raise a.HarnessError('执行异常应先补齐执行证据，不能派发实现修复')
@@ -147,25 +148,25 @@ def schedule_repair(ctx,side,manual_feedback=None,issue_id=None,records=None,gat
     issue = ctx.state['issues'].get(issue_id)
     if not issue or issue['resolved'] or issue.get('group')!='3.5':
         raise a.HarnessError('修复缺少未关闭的结果问题编号')
-    reason=review.stop_reason(issue)
-    if reason:
-        ctx.wait(ctx.state['tasks']['3.5'],reason,'iteration')
+    return repair_batches(ctx, {side: [issue_id]}, gate, manual_feedback)
+
+
+def repair_batches(ctx, batches, gate, manual_feedback=None):
+    """同一次结果评审可同时打回两侧，各侧提交一份完整工程，之后共同回归。"""
+    recipients = {'design': ('3.1', 'design'), 'verification': ('3.2', 'verification')}
+    if not review.dispatch_batches(ctx, '3.5', batches, recipients, 'repair',
+                                   gate=gate, manual_feedback=manual_feedback):
         return False
-    raw = manual_feedback if manual_feedback is not None else issue['target']['feedback']
-    fb = review.controlled(ctx.block,ctx.state,raw,issue_id,side)
-    source='3.1' if side=='design' else '3.2'
-    key='feedback/'+a.task_key(ctx.state['tasks'][source])+'-repair.json'
-    ctx.artifact(key,a.canonical(fb))
-    ctx.invalidate([source])
-    target=ctx.state['tasks'][source]
-    target.update(mode='repair',issue_id=issue['id'])
-    target['sources']=[DP if side=='design' else VP,key,'engineering/'+side+':*',
-                       '?docs/设计修复记录.md' if side=='design' else '?docs/验证修复记录.md']
-    repair='docs/设计修复记录.md' if side=='design' else 'docs/验证修复记录.md'
-    if repair not in target['outputs']:
-        target['outputs'].append(repair)
-    target['purpose']='依据已批准方案、当前本侧代码及受控反馈修复；保留问题与修复记录，不改变原始要求或检查门槛。'
-    issue['last_measures']=gate['measures']
+    for side in batches:
+        target = ctx.state['tasks'][recipients[side][0]]
+        target['mode'] = 'repair'
+        repair = 'docs/设计修复记录.md' if side == 'design' else 'docs/验证修复记录.md'
+        for name in ('engineering/' + side + ':*', '?' + repair):
+            if name not in target['sources']:
+                target['sources'].append(name)
+        if repair not in target['outputs']:
+            target['outputs'].append(repair)
+        target['purpose'] = '按已批准方案和本侧代码处理全部受控反馈，逐项记录修复情况，不改变原始要求或检查门槛。'
     return True
 
 
@@ -202,9 +203,9 @@ def result_review(ctx,item):
     elif action=='human':
         ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
     elif action=='repair':
-        schedule_repair(ctx,decision['verdict'],issue_id=decision['issue_id'],gate=gate)
+        repair_batches(ctx,decision['batches'],gate)
     elif action=='revise':
-        revise(ctx,item['id'],decision)
+        revise(ctx,item['id'],decision,gate)
     elif action=='supplement' and decision.get('recheck'):
         review.recheck(ctx,item,decision)
     elif action=='supplement':
@@ -217,14 +218,8 @@ def execute(ctx,item):
     if item['kind']=='decision':
         result_review(ctx,item)
     elif item['kind'] in ('agent','review'):
-        if item['kind']=='review':
-            review.prepare_review(ctx.state,item)
         record=agent_runner.execute_task(ctx,item)
-        if item['kind']=='agent':
-            implementation_problem(ctx,item,record['packet']['notes'])
-        ctx.complete(item,record['sha256'])
-        ctx.decision_record(item,{'action':'review' if item.get('outcome')!='COMPLETE' else 'advance',
-                                 'verdict':None,'reason':'本侧提交已记录；语义与责任由结果评审判断'})
+        finish_agent(ctx,item,record)
     else:
         contract={k:item[k] for k in ('id','role','kind','attempt','outputs')}
         contract.update(basis_hash=item['basis_hash'],purpose=item['purpose'],
@@ -242,6 +237,14 @@ def execute(ctx,item):
             ctx.state['tasks']['3.4'].update(status='SKIPPED',outcome='NOT_RUN')
         ctx.decision_record(item,{'action':'advance' if item['id']=='3.3' and result['status']=='PASS' else 'review',
                                  'verdict':None,'reason':'现有执行记录已保存，可以交接；结果是否满足要求由 3.5 判断'})
+
+
+def finish_agent(ctx,item,record):
+    if item['kind']=='agent':
+        implementation_problem(ctx,item,record['packet']['notes'])
+    ctx.complete(item,record['sha256'])
+    ctx.decision_record(item,{'action':'review' if item.get('outcome')!='COMPLETE' else 'advance',
+                             'verdict':None,'reason':'本侧提交已记录；语义与责任由结果评审判断'})
 
 
 def on_error(ctx,item,reason):

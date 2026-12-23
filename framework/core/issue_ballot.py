@@ -169,11 +169,19 @@ def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
                   '评审提出需核实的事实或证据冲突' if conflict else '没有有效多数，或结论为证据不足')
         result.update(action='human' if rechecking else 'supplement', reason=reason, recheck=True)
     elif confirmed:
-        # 一次只派发一个有明确归因的问题。其余问题留在账本，新版本须逐一复验。
-        row = confirmed[0]
-        cause = row['verdict']
-        result.update(action='repair' if cause in ('design', 'verification') else 'revise',
-                      verdict=cause, issue_id=row['issue_id'], reason='同一问题事实与归因均获有效多数')
+        # 方案变化会使本轮实现失效。先改方案，未派发的实现问题留在账本等待新版本复核。
+        revisions = [r for r in confirmed if r['verdict'].startswith('revise_')]
+        selected = revisions or confirmed
+        batches = {}
+        for row in selected:
+            batches.setdefault(row['verdict'], []).append(row['issue_id'])
+        reason = f'{len(selected)} 项问题分别获得有效多数，按归因合并派发'
+        if len(selected) < len(confirmed):
+            reason += '。方案变更后重新核实实现问题'
+        result.update(action='revise' if revisions else 'repair', batches=batches,
+                      verdict=next(iter(batches)) if len(batches) == 1 else None, reason=reason)
+        if len(selected) == 1:
+            result['issue_id'] = selected[0]['issue_id']
     elif not gate['passed']:
         result.update(action='supplement' if supplement_rounds < 1 else 'human',
                       reason='硬性验收条件未满足，多数票不能豁免: ' + ','.join(gate['failures']))

@@ -219,12 +219,16 @@ class IssueReviewFlow(unittest.TestCase):
         first,second=result['issues'].values()
         self.assertTrue(first['resolved'])
         self.assertFalse(second['resolved'])
-        self.assertEqual([first['repairs'],second['repairs']],[1,0])
+        self.assertEqual([first['repairs'],second['repairs']],[1,1])
+        self.assertEqual(self.backend.agent_calls.count('3.1'),2)
         self.assertEqual(self.backend.regressions,2)
         fb=next(k for k in self.s.state['artifacts'] if k.endswith('-repair.json'))
         value=a.read_json(self.s.run_dir/fb)
-        self.assertEqual(value['issue_id'],first['id'])
-        self.assertEqual(set(value),{'issue_id','recipient','observations','requirement_ids','symptom'})
+        self.assertEqual(set(value),{'recipient','issues'})
+        self.assertEqual(value['recipient'],'design')
+        self.assertEqual([entry['issue_id'] for entry in value['issues']],[first['id'],second['id']])
+        for entry in value['issues']:
+            self.assertEqual(set(entry),{'issue_id','recipient','observations','requirement_ids','symptom'})
 
     def test_recheck_only_dispute_preserves_locked_majority(self):
         def inject(task,data,plan):

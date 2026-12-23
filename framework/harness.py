@@ -70,7 +70,7 @@ def main(argv=None):
         if name=='add-seeds':
             command.add_argument('--config',required=True)
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
-        if name=='run':command.add_argument('--max-steps',type=int,default=1,help='最多推进多少个任务；默认 1，仍受已批准预算约束')
+        if name=='run':command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
         if name=='resume':
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
@@ -93,7 +93,7 @@ def main(argv=None):
         elif args.command=='pause':
             if not (block/'state/state.json').exists():raise HarnessError('没有可暂停的运行')
             write_json(block/'state/pause-request.json',{'requested_at':now()})
-            result={'status':'PAUSE_REQUESTED','note':'当前外部任务在预算内完成后于任务边界暂停；不会强杀 EDA 作业。'}
+            result={'status':'PAUSE_REQUESTED','note':'本批已派发的任务结束并保存后暂停，保留在运行的 EDA 作业。'}
         else:
             with lock(block):
                 scheduler=Controller(block,FRAMEWORK)

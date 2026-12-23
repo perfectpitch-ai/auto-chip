@@ -4,6 +4,8 @@
 
 ## 提交与问题处理
 
+如 task.input_files 列出 feedback/ 文件，逐项读取受控反馈。单项对象直接含 issue_id，批量对象在 issues 数组中列出每一项。一次提交涵盖全批的完整产物。2.2 按 issue_id 在本侧问题清单中说明处理结果。2.3.request 仅更新最小观测请求，遗留问题写入提交 notes，禁止把反馈混入接口合同。
+
 读取 /input/task.json，严格按授权输入和 outputs 提交。COMPLETE 仅表示产物完成，不代表电路通过。
 未完成时提交 BLOCKED、现有有效产物及具体原因。不得伪造执行证据，不得自行改变原始文档。
 文档只保留当前有效正文；必须完整填写模板章节。最终 JSON 遵守 submission.schema.json。

@@ -21,6 +21,8 @@ traceability、evidence、reasoning 各 0～2 分；总分至少 5 且无 0 分�
 
 ## 逐问题评审
 
+独立审完本轮授权材料，一次列全有证据的不同问题。发现首项后继续核查其余条款和检查。多项意见可有不同归因，逐项分开填写，避免把多个事实拼成一个问题。
+
 若 task.purpose 含「逐问题评审任务」，读取其后的 JSON 并使用 submission.schema.json 的完整评审格式，原有评分字段照填。所有 evidence_refs 用 task.input_files 中实际可读的相对路径键，不加行号或锚点。
 
 1. common_checks 须逐项覆盖 common 的每一个键，各写一条 id、assessment 和 evidence_refs。专项另填 specialty 对象，id 使用任务指定的 specialty，根据 focus 扩展事实、反例和定位。专项不能代替公共检查。材料缺失也应写明缺口和据以判断的现有材料。

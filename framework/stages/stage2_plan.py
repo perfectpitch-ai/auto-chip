@@ -84,23 +84,37 @@ def plan_gate(ctx, group):
     return {'passed':not failures,'failures':failures,'measures':{}}
 
 
-def revise(ctx, task_id, decision):
-    """只派发当前已确认问题的受控观察，不把其他发现或原始评审票交给作者。"""
-    source = {'revise_design_plan':'2.1','revise_verification_plan':'2.2',
-              'revise_interface':'2.3.request'}[decision['verdict']]
-    issue = ctx.state['issues'][decision['issue_id']]
-    reason = review.stop_reason(issue)
-    if reason:
-        ctx.wait(ctx.state['tasks'][task_id], reason, 'iteration')
+def revise(ctx, task_id, decision, gate=None):
+    """方案和接口各收本任务的受控反馈，修改后按依赖顺序重新对接。"""
+    recipients = {'revise_design_plan': ('2.1', 'design'),
+                  'revise_verification_plan': ('2.2', 'verification'),
+                  'revise_interface': ('2.3.request', 'verification')}
+    return review.dispatch_batches(ctx, task_id, decision['batches'], recipients, 'revision', gate=gate)
+
+
+def finish_plan_review(ctx, item, decision):
+    """先收齐两侧针对本版方案的结论，避免先完成的一侧修改方案而作废另一侧评审。"""
+    tasks = ctx.state['tasks']
+    peer = tasks['2.5' if item['id'] == '2.4' else '2.4']
+    if decision['action'] == 'advance' and peer['status'] != 'AWAITING_PEER':
+        ctx.complete(item)
         return
-    side = 'design' if source == '2.1' else 'verification'
-    fb = review.controlled(ctx.block,ctx.state,issue['target']['feedback'],issue['id'],side)
-    name = 'feedback/'+a.task_key(ctx.state['tasks'][source])+'-revision.json'
-    ctx.artifact(name,a.canonical(fb))
-    ctx.invalidate([source])
-    target = ctx.state['tasks'][source]
-    target['issue_id'] = issue['id']
-    target['sources'] = [k for k in target['sources'] if not k.startswith('feedback/')] + [name]
+    if peer['status'] not in ('DONE', 'AWAITING_PEER'):
+        item.update(status='AWAITING_PEER', pending_revision={
+            'batches': decision['batches'], 'snapshot': decision['snapshot']})
+        return
+
+    batches = {}
+    if peer['status'] == 'AWAITING_PEER':
+        held = peer['pending_revision']
+        records = [tasks[k]['record'] for k in peer['deps']]
+        if review.locked_snapshot(ctx, peer, records) != held['snapshot']:
+            raise a.HarnessError('等待另一侧评审期间，已确认修改意见所依据的方案发生变化')
+        for route, ids in held['batches'].items():
+            batches[route] = list(ids)
+    for route, ids in decision.get('batches', {}).items():
+        batches.setdefault(route, []).extend(ids)
+    revise(ctx, item['id'], {'batches': batches})
 
 
 def review_step(ctx, item):
@@ -113,8 +127,8 @@ def review_step(ctx, item):
     name, report = a.review_report(group,records,record,gate)
     ctx.artifact('docs/'+name+'.md',report,item)
     action = decision['action']
-    if action=='advance':
-        ctx.complete(item)
+    if action in ('advance', 'revise'):
+        finish_plan_review(ctx,item,decision)
     elif action=='human':
         ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
     elif action=='supplement' and decision.get('recheck'):
@@ -124,23 +138,24 @@ def review_step(ctx, item):
         source='2.1' if group=='2.4' else '2.2'
         ctx.invalidate([source])
         ctx.state['tasks'][source]['purpose']+=' 本轮定向补证：补全缺失依据和接口内容后重新独立评审。'
-    else:
-        revise(ctx,item['id'],decision)
 
 
 def execute(ctx, item):
     if item['kind']=='decision':
         review_step(ctx,item)
         return
-    if item['kind']=='review':
-        review.prepare_review(ctx.state,item)
     record=agent_runner.execute_task(ctx,item)
+    finish_agent(ctx,item,record)
+
+
+def finish_agent(ctx,item,record):
     if item['kind']=='review':
         ctx.complete(item,record['sha256'])
         return
     problem_record(ctx,item,record['packet']['notes'])
     ctx.complete(item,record['sha256'])
     item.pop('issue_id',None)
+    item.pop('issue_ids',None)
     if item['id']=='2.3.offer' and item.get('outcome')=='COMPLETE':
         observation=json.loads(a.Store(ctx.block).get(ctx.state['artifacts'][OBS]['sha256']))
         ctx.artifact('docs/验证观测接口约定.md',a.observation_report(observation),item)
@@ -157,4 +172,5 @@ def on_error(ctx, item, reason):
     problem_record(ctx,item,reason)
     ctx.complete(item)
     item.pop('issue_id',None)
+    item.pop('issue_ids',None)
     ctx.decision_record(item,{'action':'review','verdict':None,'reason':'方案或接口任务受阻，保存记录后提交方案评审'})

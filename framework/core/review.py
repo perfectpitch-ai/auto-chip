@@ -1,6 +1,6 @@
 """独立评审规则：评分、有效多数、受控反馈和同问题停止条件。
 
-不启动模型、不写全局状态；阶段脚本执行返回的动作，控制器保存检查点。
+本模块维护问题账本并生成受控反馈。阶段脚本负责选择动作，控制器保存检查点。
 """
 import io
 import json
@@ -172,8 +172,8 @@ def prepare_review(state, task):
     if challenge and challenge['snapshot'] != _snapshot(state, task):
         raise HarnessError('匿名复核的材料与初审版本不一致')
     task['purpose'] = task.setdefault('base_purpose', task['purpose'])
-    if _strict(state) or challenge or _open(state, group):
-        task['purpose'] += '\n逐问题评审任务 ' + a.canonical(assignment(state, task))
+    # 首轮就要求列全发现，普通模式仍可接收旧版单问题提交。
+    task['purpose'] += '\n逐问题评审任务 ' + a.canonical(assignment(state, task))
 
 
 def _feedback_scope(block, state, group):
@@ -188,6 +188,50 @@ def controlled(block, state, raw, issue_id, side):
     observation = json.loads(a.Store(block).get(entry['sha256'])) if entry else {'events': []}
     scope = _feedback_scope(block, state, '2.4' if side == 'design' else '2.5')
     return sanitize(raw, scope, observation, issue_id, side)
+
+
+def dispatch_batches(ctx, task_id, batches, recipients, suffix, *, gate=None, manual_feedback=None):
+    """所有反馈在原快照上逐项校验。每个任务只收一份本侧反馈，各下游依赖只失效一次。"""
+    tasks = ctx.state['tasks']
+    prepared = {}
+    seen = set()
+    for route, ids in batches.items():
+        if route not in recipients or not ids:
+            raise HarnessError('不支持的修改归因或空问题批次')
+        source, side = recipients[route]
+        entries = []
+        for key in ids:
+            issue = ctx.state['issues'].get(key)
+            if not issue or issue['resolved'] or key in seen:
+                raise HarnessError('修改问题缺失、已关闭或重复: ' + key)
+            seen.add(key)
+            reason = stop_reason(issue)
+            if reason:
+                ctx.wait(tasks[task_id], key + ' ' + reason, 'iteration')
+                return False
+            raw = manual_feedback if manual_feedback is not None else issue['target']['feedback']
+            entries.append(controlled(ctx.block, ctx.state, raw, key, side))
+        payload = entries[0] if len(entries) == 1 else dict(recipient=side, issues=entries)
+        name = 'feedback/' + a.task_key(tasks[source]) + '-' + suffix + '.json'
+        prepared[source] = (name, payload, ids)
+    if not prepared or (manual_feedback is not None and len(seen) != 1):
+        raise HarnessError('修改批次为空或人工反馈未指定唯一问题')
+
+    for name, payload, _ in prepared.values():
+        ctx.artifact(name, a.canonical(payload))
+    ctx.invalidate(list(prepared))
+    measures = (gate or {}).get('measures', {})
+    for source, (name, _, ids) in prepared.items():
+        task = tasks[source]
+        task['sources'] = [k for k in task['sources'] if not k.startswith('feedback/')] + [name]
+        task['issue_ids'] = list(ids)
+        task.pop('issue_id', None)
+        if len(ids) == 1:
+            task['issue_id'] = ids[0]
+        for key in ids:
+            issue = ctx.state['issues'][key]
+            issue['last_measures'] = {k: measures[k] for k in issue['check_ids'] if k in measures}
+    return True
 
 
 def validate_submission(block, state, task, packet, available):
@@ -268,10 +312,9 @@ def validate_submission(block, state, task, packet, available):
             raise HarnessError('提交结论须与逐问题表态一致')
 
 
-def adjudicate(ctx, item, records, gate):
-    """将证据、每份少数意见和逐项关闭依据写入同一账本，供检查点恢复。"""
+def locked_snapshot(ctx, item, records):
+    """核实锁票和材料版本。等待另一侧评审后可再次核实，无需重复计票。"""
     state = ctx.state
-    group = item['review_group']
     for key, record in zip(item['deps'], records):
         task = state['tasks'][key]
         locked = a.review_directory(ctx.block, state, task) / (task['role'] + '.json')
@@ -282,7 +325,14 @@ def adjudicate(ctx, item, records, gate):
     snapshots = {_snapshot(state, state['tasks'][k]) for k in item['deps']}
     if len(snapshots) != 1:
         raise HarnessError('评审材料版本不一致')
-    snapshot = snapshots.pop()
+    return snapshots.pop()
+
+
+def adjudicate(ctx, item, records, gate):
+    """将证据、每份少数意见和逐项关闭依据写入同一账本，供检查点恢复。"""
+    state = ctx.state
+    group = item['review_group']
+    snapshot = locked_snapshot(ctx, item, records)
     prior = _open(state, group)
     if not gate.get('infra_error'):
         for issue in prior.values():
@@ -308,6 +358,7 @@ def adjudicate(ctx, item, records, gate):
     pending = [i for i in state['issues'].values() if not i['resolved']]
     stalled = [i['id'] + ' ' + stop_reason(i) for i in pending if stop_reason(i) and i.get('group') == group]
     if stalled and not result.get('recheck') and not gate.get('infra_error'):
+        result.pop('batches', None)
         result.update(action='human', reason='；'.join(stalled))
     if result['action'] == 'advance' and (group == '3.5' and pending or _open(state, group)):
         result.update(action='human', reason='存在没有逐项关闭依据的问题')

@@ -14,7 +14,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 例如，验证 FIFO 在反压期间能否保持输出稳定时，设计侧负责实现握手逻辑，验证侧独立编写断言并通过注错检查断言能否发现故障。若回归失败，评审会结合采样时序和检查结果判断应修改 RTL、验证环境还是接口约定。修复后重新执行自检、回归和评审。
 
-**v0.3.0** 在单机上串行调度任务。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
+**v0.3.0** 支持在单机上并行运行多个独立 Agent。评审先汇总意见、逐项计票，再把同一任务要处理的问题合并派发。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
 ### 启用严格验收
 
@@ -239,7 +239,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `cli.json` | 用户填写 CLI、API 网关和 API Key。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
-| `workflow.yaml` | 首次运行保持默认的 3 人评审与止损规则即可 |
+| `workflow.yaml` | 新建 Block 最多同时运行 3 个 Agent。按机器资源和网关限额调整 `max_parallel_agents` |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
 
 <a id="agent-auth"></a>
@@ -409,7 +409,13 @@ python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 python3 framework/harness.py status --block blocks/dma_demo
 ```
 
-调度器会按依赖自动串行推进方案设计、接口对接、独立评审、代码实现、自检、回归和结果评审；发现问题时由评审自动打回设计侧或验证侧修复。
+**并行推理。** 设计与验证可并行编写方案（`2.1`、`2.2`），也可并行实现或修复工程（`3.1`、`3.2`）。在 `2.4`、`2.5`、`3.5` 各自的评审组内，三位评审员可同时审阅同一版材料，互相看不到对方的票。接口对接、评审裁决和 EDA 步骤仍按依赖顺序执行。
+
+**方案评审。** `2.4` 和 `2.5` 分别审查本侧材料。先确认修改的一组显示 `AWAITING_PEER`，等另一组完成评审和必要的复核。调度器按设计方案、验证方案和接口请求汇总问题，两侧各改一次，再统一对接接口。需要人工处理或补充证据时，先处理阻塞。
+
+**实现修复。** 调度器收齐独立提交后，逐项核对事实与归因。若有争议，先复核再派发。例如 `3.5` 确认两项 RTL 问题和一项验证问题后，`3.1` 一次收到两项，`3.2` 只收到本侧一项。两侧提交完整快照后统一构建、自检、回归和复评。三个问题各计一次修复，分别核对进展与关闭依据。
+
+`--max-steps` 按任务计数，三位评审员各占一步，汇总裁决另占一步。省略该参数或设为 `1` 时只跑一个任务。连续运行时，`config/workflow.yaml` 中的 `max_parallel_agents` 限制同时运行的 Agent 数量。
 
 根据 `status` 返回的状态决定下一步：
 
@@ -526,7 +532,7 @@ PY
 | `run` | 从当前状态继续推进，默认只跑 1 个内部任务 | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 1` |
 | `run --max-steps N` | 在预算内连续推进最多 N 个任务（每位评审员也算 1 个任务） | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 100` |
 | `status` | 只读查看当前 `run_id`、全局状态、各步骤进度、问题计数和验收结论 | `python3 framework/harness.py status --block blocks/dma_demo` |
-| `pause` | 发出暂停请求；等当前正在跑的任务自然结束后暂停，不会强杀工具 | `python3 framework/harness.py pause --block blocks/dma_demo` |
+| `pause` | 等当前一批任务结束并保存结果后暂停，不强杀工具 | `python3 framework/harness.py pause --block blocks/dma_demo` |
 | `resume` | 解除暂停或提交人工处理决定，把状态切回 `READY`（不会自动启动 `run`） | `python3 framework/harness.py resume --block blocks/dma_demo` |
 | `archive` | 预览已完成运行中可清理的 EDA 临时工作目录 | `python3 framework/harness.py archive --block blocks/dma_demo` |
 | `archive --apply` | 正式清理上述 EDA 临时目录，保留所有正式证据、历史对象和交付包 | `python3 framework/harness.py archive --block blocks/dma_demo --apply` |
@@ -537,7 +543,7 @@ PY
 | --- | --- | --- |
 | `--resolution '说明'` | 记录人工处理原因与依据（写进审计历史） | 处于 `NEEDS_HUMAN`、指定路由或追加修复次数时**必填** |
 | `--accept-changes` | 承认输入文档、配置或框架代码已修改，锁定新基线 | 修改了 `inputs/`、`config/` 或 `framework/` 后使用；当前版本会从阶段 1 重新检查，但保留旧问题计数和历史 |
-| `--retry` | 给当前卡住的 Agent 任务开一次新尝试（若卡在汇总评审，会重跑其评审员） | Agent 认证/超时/格式报错已修好时用；**不会重跑 EDA 仿真** |
+| `--retry` | 给当前卡住的任务开新尝试。同批多席执行失败时重试这些席位，卡在汇总裁决时重跑整组评审 | Agent 认证、超时或格式问题已修好时用。**不会重跑 EDA 仿真** |
 | `--route replan-design` | 退回 `2.1`（设计方案）重做并重评 | 设计方案本身有缺陷 |
 | `--route replan-verification` | 退回 `2.2`（验证方案）重做并重评 | 验证方案本身有缺陷 |
 | `--route replan-interface` | 退回 `2.3`（接口对接）重新提出最小观测请求 | 观测信号或采样语义约定有问题 |
@@ -558,7 +564,7 @@ PY
 | `NOT_STARTED` | 刚初始化，尚未跑过第一次 `run` | 准备好输入和配置后执行 `run` |
 | `READY` | 一切正常、可以继续（上次可能只是到了 `--max-steps`） | 直接继续 `run`，不需要 `resume` |
 | `RUNNING` | 记录了任务进行中（CLI 意外崩溃也可能残留此状态） | 先确认没有另一个调度进程在跑，再执行 `run` 接续原任务 |
-| `PAUSED` | 已在任务边界安全暂停 | 先 `resume`，再 `run` |
+| `PAUSED` | 已在两批任务之间安全暂停 | 先 `resume`，再 `run` |
 | `NEEDS_HUMAN` | 遇到必须人工处理的卡点 | 按 [第 5 章](#5-人工介入与故障排查) 排查并带 `--resolution` 执行 `resume`，再 `run` |
 | `COMPLETE` | 流程正常结束 | 查看 `delivery/<run_id>/acceptance.json`；不能再对本运行 `resume` |
 
@@ -662,8 +668,11 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `stagnant_repair_limit` | `2` | 同一问题连续 2 次修复没有目标进展时停止 |
 | `total_repair_limit` | `3` | 同一问题累计 3 次修复仍未解决时停止 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
+| `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `3`。设为 `1` 或沿用缺少该字段的旧配置时串行执行 |
 
-这 7 个参数里，**只有 `max_auto_steps` 允许按需调整**；前 6 项是当前版本锁定的评审与止损规则，修改会被拒绝。想给单个问题多批几次修复机会，请用 `resume --issue ... --extra-repairs ...`，不要改全局配置。
+可按需调整 `max_auto_steps` 和 `max_parallel_agents`。并发数与评审人数独立，设为 `1` 仍须收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
+
+前 6 项是当前版本锁定的评审与止损规则，修改会被拒绝。想给单个问题多批几次修复机会，请用 `resume --issue ... --extra-repairs ...`，不要改全局配置。
 
 ### 4.7 `retention.yaml`：归档与清理策略
 
@@ -681,7 +690,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 ### 5.1 每次卡住时，先按这个顺序查
 
-先跑 `python3 framework/harness.py status --block blocks/<模块名>`，记下 `run_id`、`wait.task_id`、`wait.category` 和 `wait.reason`，然后按顺序翻看以下材料：
+先跑 `python3 framework/harness.py status --block blocks/<模块名>`，记下 `run_id`、`wait.task_id`、`wait.category` 和 `wait.reason`。并行评审遇到执行故障时，`wait.task_id` 指向首个失败席位，`wait.failed_tasks` 列出本批全部失败席位。建议按下表顺序排查。
 
 | 排查顺序 | 查看位置 | 看什么 |
 | --- | --- | --- |
@@ -758,7 +767,7 @@ python3 framework/harness.py resume --block blocks/dma_demo \
 python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 ```
 
-- **某位评审 Agent 认证/超时挂了（例如卡在 `2.4.r1`），环境已修好且配置没改**：
+- **某位评审 Agent 认证失败或超时（例如卡在 `2.4.r1`），环境已修好且配置没改**。单席重试会保留同组已成功锁定的提交。若卡在汇总裁决任务 `2.4`，使用 `--retry` 会重跑整组评审。
 
 ```sh
 python3 framework/harness.py resume --block blocks/dma_demo \
