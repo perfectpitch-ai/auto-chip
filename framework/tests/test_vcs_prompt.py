@@ -70,6 +70,25 @@ class VcsPromptTests(unittest.TestCase):
                 if name == "3.2":
                     self.assertEqual(set(inputs), {"docs/验证方案.md"})
 
+    def test_verification_skills_are_scoped_and_loaded_on_demand(self):
+        skills = {"rtl-mutation-testing", "checker-selftest", "coverage-closure"}
+        authors = ("2.2", "2.3.confirm", "3.2")
+        for name in authors + ("1", "2.1", "2.3.request", "2.3.offer", "2.4.r1", "2.5.r2", "3.1", "3.5.r3"):
+            with self.subTest(name=name):
+                text, inputs = self.packet(name)
+                task = self.ctl.state["tasks"][name]
+                root = artifacts.task_workspace(self.block, task) / "input" / "skills"
+                self.assertFalse(any(key.startswith("skills/") for key in inputs))
+                if name not in authors:
+                    self.assertFalse(root.exists())
+                    continue
+                self.assertEqual({p.parent.name for p in root.glob("*/SKILL.md")}, skills)
+                for skill in skills:
+                    guide = (root / skill / "SKILL.md").read_bytes()
+                    self.assertEqual(guide, (FRAMEWORK / "skills" / skill / "SKILL.md").read_bytes())
+                    self.assertIn(skill, text)
+                    self.assertNotIn(guide.decode(), text)
+
     def test_documented_manifest_is_accepted_by_the_adapter(self):
         text, _ = self.packet("3.2")
         manifest = json.loads(next(line for line in text.splitlines() if line.startswith('{"top"')))

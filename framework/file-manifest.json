@@ -119,8 +119,8 @@
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "8bcad6cb994a29ebda73eb375b34431325c92ebf21e2d0ddbb1d121e973cac62",
-      "bytes": 45368
+      "sha256": "86dcaaf57bfd96105ba650b0339f5d17b40f53434ee3a122a802579246f48409",
+      "bytes": 45812
     },
     {
       "path": "core/controller.py",
@@ -269,14 +269,14 @@
     {
       "path": "roles/verification_impl.md",
       "type": "role",
-      "sha256": "2d2db5b36964ed30b1370c9b6fdb4779632c1427b362c7cf5c749f9bd34804e7",
-      "bytes": 1163
+      "sha256": "5fb2de0081b102f0076f356f10cd04f092dd8cb10767821e9b39d9a3d5e723e9",
+      "bytes": 2095
     },
     {
       "path": "roles/verification_plan.md",
       "type": "role",
-      "sha256": "adcd578bf5ac6685fc2adf57028b0167064ec646d84be45821138224d56f0d90",
-      "bytes": 4500
+      "sha256": "c2a461b1f9959cb7cdfea1fe301be25e88e83d8807118432d498dee5d6e1184e",
+      "bytes": 5582
     },
     {
       "path": "schemas/acceptance.schema.json",
@@ -355,6 +355,24 @@
       "type": "schema",
       "sha256": "4db25b3478806d64d3ad668b534723eb6ffa20714c298fba563ad7ad604c6a4f",
       "bytes": 6223
+    },
+    {
+      "path": "skills/checker-selftest/SKILL.md",
+      "type": "support",
+      "sha256": "f6b44757184aff6cf6662889f53714e20397cc8bbb4c8cbf5f1ac1d4bbebea0f",
+      "bytes": 2079
+    },
+    {
+      "path": "skills/coverage-closure/SKILL.md",
+      "type": "support",
+      "sha256": "45dd3a5ba53b7d523ae49d017194dfc8a37bb2fd648a27a773eae3b0ccc58cc8",
+      "bytes": 2122
+    },
+    {
+      "path": "skills/rtl-mutation-testing/SKILL.md",
+      "type": "support",
+      "sha256": "fa9e32ac30b52d5b794942e9ad3088a9287d77ed191a35dd26785bf7a60595df",
+      "bytes": 3226
     },
     {
       "path": "stages/__init__.py",
@@ -641,8 +659,8 @@
     {
       "path": "tests/test_vcs_prompt.py",
       "type": "test",
-      "sha256": "dac3bb46874490764d4317752a60a6ce13ee6f6a8ef65889a5ad928ebea12219",
-      "bytes": 6161
+      "sha256": "2dc76685eb7c40843aa8b153ff30562004b7d00b2a9145a439f4130105b1e93c",
+      "bytes": 7313
     },
     {
       "path": "tools/tool_driver.py",
