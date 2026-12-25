@@ -6,7 +6,7 @@
 import copy
 import json
 from pathlib import Path
-from core import VERSION, artifacts as a, eda_runner
+from core import VERSION, artifacts as a, collab_audit, eda_runner
 from .stage1_input import task
 
 
@@ -30,6 +30,21 @@ def finish(ctx,item,extra=None):
         gate=eda_runner.acceptance_gate(ctx.block,expected)
     except (a.HarnessError,OSError,ValueError) as exc:
         gate={'passed':False,'failures':[str(exc)],'measures':{}}
+    if ctx.flow in ('collab', 'hierarchical'):
+        try:
+            audit = collab_audit.current(ctx.block, expected)
+            if ctx.flow == 'hierarchical':
+                from core import hierarchy_integration as integration
+                integration.verify(ctx.block, expected)
+                gate.setdefault('assurance', {})['hierarchy'] = integration.read(ctx.block, expected['artifacts'], integration.PROOFS)
+            if audit['verdict'] != 'PASS':
+                problems.append('spec_audit_failed')
+            else:
+                gate.setdefault('assurance', {})['spec_audit'] = {
+                    'verdict': 'PASS', 'points': len(audit['points']),
+                    'sha256': frozen['artifacts'][collab_audit.REPORT]['sha256']}
+        except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
+            problems.append('invalid_spec_audit:' + str(exc))
     try:
         ctx.check_versions()
     except (a.HarnessError,OSError,ValueError) as exc:
@@ -50,6 +65,8 @@ def finish(ctx,item,extra=None):
     gate['failures']=sorted(set(gate['failures']+problems))
     gate['passed']=not gate['failures']
     delivery=ctx.block/'delivery'/ctx.state['run_id']
+    if ctx.state.get('unit_context'):
+        delivery = delivery / ('r%d' % ctx.state['unit_context']['revision'])
     delivery.mkdir(parents=True,exist_ok=True)
     try:
         spec=json.loads(available.get('contracts/acceptance.json',b'{}'))
@@ -57,7 +74,7 @@ def finish(ctx,item,extra=None):
         spec={}
         gate['failures'].append('invalid_acceptance_matrix')
         gate['passed']=False
-    report_data={'workflow_status':'COMPLETE','acceptance_status':'PASS' if gate['passed'] else 'FAIL',
+    report_data={'flow':ctx.flow,'workflow_status':'COMPLETE','acceptance_status':'PASS' if gate['passed'] else 'FAIL',
                  'input_scope':dict(frozen.get('input_scope',ctx.state['baseline']['input_scope'])),
                  'run_id':ctx.state['run_id'],'approved_snapshot':frozen.get('hash'),
                  'failures':gate['failures'],'coverage_results':gate.get('coverage_results',[]),
@@ -70,7 +87,7 @@ def finish(ctx,item,extra=None):
         '输入范围与验收边界':a.table(['输入类别','状态','验收边界'],
             [[key,status,'纳入本轮验收' if status=='provided' else '未提供；不作该独立来源的验收承诺']
              for key,status in report_data['input_scope'].items()]),
-        '输入与工程版本':a.json_block({'run_id':ctx.state['run_id'],'baseline':frozen['baseline_hash'],'snapshot':frozen.get('hash'),'framework':VERSION}),
+        '输入与工程版本':a.json_block({'run_id':ctx.state['run_id'],'flow':ctx.flow,'baseline':frozen['baseline_hash'],'snapshot':frozen.get('hash'),'framework':VERSION}),
         '需求与SPEC验收矩阵':a.table(['来源','条款','检查项','结论'],[[r.get('source'),r['id'],', '.join(r['checks']),
                       'PASS' if all(measures.get(c)==100 for c in r['checks']) else '未满足/缺证据'] for r in spec.get('requirements',[])]),
         '代码覆盖率与功能覆盖率':a.json_block(gate.get('coverage_results',[])),
@@ -78,7 +95,7 @@ def finish(ctx,item,extra=None):
                          'assurance':gate.get('assurance',{}),'additional_seeds':expected.get('additional_seeds',{}),
                          'matrix_results':gate.get('matrix_results',[]),
                          'execution_errors':gate.get('execution_errors',[])}),
-        '评审与修复记录':a.json_block({'issues':ctx.state['issues'],'reports':[n for n in available if '评审' in n or '评分' in n or '修复记录' in n]}),
+        '评审与修复记录':a.json_block({'issues':ctx.state['issues'],'reports':[n for n in available if '评审' in n or '归因报告' in n or '修复记录' in n or '协作与根因分析报告' in n or '独立功能点审查报告' in n]}),
         '遗留问题与例外':a.json_block({'failures':gate['failures'],'unresolved_issues':report_data['unresolved_issues']})}
 
     sections['最终结论']='流程正常结束；验收结论：'+report_data['acceptance_status']+'。遗留问题见上述记录，不在阶段 4 自动回退。'
@@ -91,13 +108,13 @@ def finish(ctx,item,extra=None):
     if 'witnesses' in gate:
         a.write_json(delivery/'witnesses.json',gate['witnesses'])
     cfg=ctx.state['baseline']['configs']
-    a.write_json(delivery/'replay.json',{'framework_version':VERSION,'run_id':ctx.state['run_id'],
+    a.write_json(delivery/'replay.json',{'framework_version':VERSION,'run_id':ctx.state['run_id'],'flow':ctx.flow,
                   'tools':cfg['tools'],'approved_snapshot':frozen.get('hash'),
                   'instructions':'使用相同镜像、适配器、工程快照与 job.json 重放；重放结果属于新运行，不改本交付结论。'})
     a.validate(report_data,a.read_json(ctx.framework/'schemas/acceptance.schema.json')['anyOf'][1])
     a.write_json(delivery/'acceptance.json',report_data)
     files={str(p.relative_to(delivery)):a.digest(p.read_bytes()) for p in sorted(delivery.rglob('*')) if p.is_file() and p.name!='manifest.json'}
-    a.write_json(delivery/'manifest.json',{'run_id':ctx.state['run_id'],'files':files,'approved_snapshot':frozen.get('hash')})
+    a.write_json(delivery/'manifest.json',{'run_id':ctx.state['run_id'],'flow':ctx.flow,'files':files,'approved_snapshot':frozen.get('hash')})
     ctx.state['acceptance']=report_data
     ctx.complete(item)
     ctx.state['status']='COMPLETE'

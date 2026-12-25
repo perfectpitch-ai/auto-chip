@@ -3,12 +3,57 @@ from datetime import datetime, timezone
 import json
 import unittest
 
-from metrics import Metrics, _plan_elapsed
+from metrics import Metrics, _plan_elapsed, dual_actor
 import test_server
 from stages import plan_checks, stage2_plan
 
 
 class TimelineTests(unittest.TestCase):
+    def test_dual_actors_share_alignment_and_only_verification_diagnoses(self):
+        calls = [('1', 0, 1), ('2.1', 1, 4), ('2.2', 2, 5), ('2.3.request', 5, 6),
+                 ('2.3.offer', 6, 7), ('2.3.confirm', 7, 8), ('3.1', 8, 9), ('3.2', 8, 9),
+                 ('3.3', 9, 10), ('3.4', 10, 11), ('3.5.check', 11, 12), ('3.5', 12, 13), ('4', 13, 14)]
+        tasks, events = {}, [(0, 'run_started')]
+        audit = dict(source='gateway_https_responses', requests=1, completed=1, input_tokens=2, output_tokens=4)
+        for key, start, end in calls:
+            tasks[key] = dict(status='DONE', attempt=1, model_audit=audit)
+            events.append((start, 'task_started:' + key))
+            if key not in ('3.3', '3.4', '3.5', '4'):
+                events.append((start, 'agent_budget_reserved:' + key))
+            events.append((end, 'task_boundary:' + key))
+        state = dict(run_id='test', flow='dual', status='COMPLETE', tasks=tasks,
+                     events=[dict(event=name, at=f'2026-01-01T00:00:{second:02d}Z')
+                             for second, name in sorted(events, key=lambda event: event[0])])
+        data = Metrics(None, test_server.server.TASK_STEP).collect(state)
+        self.assertEqual(data['flow'], 'dual')
+        self.assertEqual([s['id'] for s in data['stages']], ['1', '23', '4'])
+        merged = data['stages'][1]
+        self.assertEqual(merged['active_ms'], 12000)
+        steps = {s['id']: [(t['task'], t['actor']) for t in s['tasks']] for s in merged['steps']}
+        self.assertEqual(list(steps), ['2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '3.5'])
+        self.assertEqual(steps['2.3'], [('2.3.request', 'verification'), ('2.3.offer', 'design'),
+                                      ('2.3.confirm', 'verification')])
+        self.assertEqual(steps['3.5'], [('3.5.check', 'verification'), ('3.5', 'scheduler')])
+        self.assertEqual(steps['3.4'], [('3.4', 'eda')])
+        self.assertIsNone(dual_actor('3.5.r1'))
+        self.assertEqual({item['actor']: (item['active_ms'], item['usage']['jobs'], item['usage']['total'])
+                          for item in data['actors']},
+                         {'design': (5000, 3, 18), 'verification': (7000, 5, 30), 'input_check': (1000, 1, 6)})
+
+    def test_dual_untimed_call_keeps_role_without_inventing_duration(self):
+        state = dict(run_id='test', flow='dual', status='PAUSED', tasks={'3.5.check': dict(status='DONE')},
+                     events=[dict(event=name) for name in ('run_started', 'task_started:3.5.check',
+                             'agent_budget_reserved:3.5.check', 'task_boundary:3.5.check')])
+        data = Metrics(None, {'3.5.check': '3.5'}).collect(state)
+        self.assertTrue(data['timing_incomplete'])
+        self.assertIsNone(data['elapsed_ms'])
+        self.assertIsNone(data['active_ms'])
+        row, = data['stages'][1]['steps'][0]['tasks']
+        self.assertTrue(row['agent'])
+        self.assertEqual(row['actor'], 'verification')
+        self.assertTrue(all(row[k] is None for k in ('started_at', 'finished_at', 'active_ms', 'offset_ms')))
+        self.assertEqual(data['usage']['jobs'], 1)
+
     def test_frozen_duration_uses_latest_baseline_and_includes_waits(self):
         state = dict(tasks={'2.6': dict(status='DONE', outcome='COMPLETE', frozen={'design':'hash'})},
                      events=[dict(event=name, at=f'2026-01-01T00:00:{second:02d}Z',
@@ -164,6 +209,31 @@ class MetricsTests(unittest.TestCase):
         text = json.dumps(data, ensure_ascii=False)
         for marker in ('never-started', 'private-job-request', '合成评审，仅验证流程控制', 'basis_hash'):
             self.assertNotIn(marker, text)
+
+    def test_collab_skipped_debug_keeps_first_call_and_usage(self):
+        self.backend.fail_rounds = 1
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        self.assertEqual(result['tasks']['3.5.debug'], 'SKIPPED')
+        self.assertEqual(self.controller.state['tasks']['3.5.debug']['attempt'], 2)
+        self.job('3.5.debug', 1, 'debug-model', 100, 17)
+        self.job('3.5.debug', 2, 'never-started', 999, 999)
+        self.job('3.5.audit', 1, 'never-started', 999, 999)
+        self.job('3.5.audit', 2, 'audit-model', 27, 13)
+        calls = self.get('/api/interactions')['items']
+        self.assertEqual([r['id'] for r in calls if r['task'] == '3.5.debug'], ['3.5.debug-a1'])
+        self.assertEqual([r['id'] for r in calls if r['task'] == '3.5.audit'], ['3.5.audit-a2'])
+        data = self.get('/api/metrics')
+        for key, who, attempt, model, total in [('3.5.debug', 'debug', 1, 'debug-model', 117),
+                                                ('3.5.audit', 'auditor', 2, 'audit-model', 40)]:
+            step, = [s for s in data['stages'][1]['steps'] if s['id'] == key]
+            row, = step['tasks']
+            self.assertEqual((row['attempt'], row['model'], row['actor']), (attempt, model, who))
+            actor, = [r for r in data['actors'] if r['actor'] == who]
+            for level in (step, actor):
+                usage = level['usage']
+                self.assertEqual((usage['jobs'], usage['reported'], usage['total']), (1, 1, total))
+        self.assertEqual(data['usage']['total'], 157)
 
     def test_budget_blocked_review_seats_are_not_agent_calls(self):
         config = test_server.read_json(self.config)

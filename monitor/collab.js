@@ -1,0 +1,437 @@
+'use strict';
+
+// 每个公开视图与流程图共用 /api/status，作者尚未收件时也按协作事件序号更新。
+const collabSides = {design:'设计',verification:'验证',system:'调度器',both:'双方',unknown:'待确认'};
+const poolStates = {open:'未认领',claimed:'已认领',pending_verification:'待复验',verified:'复验通过',reopened:'重新打开'};
+const collabOps = {put:'更新白板',confirm:'确认版本',claim:'认领',release:'释放认领',submit:'提交复验',
+  verify:'复验通过',reopen:'重新打开'};
+const collabRoute = () => /^#collab(?:\/(?:chat|board|units(?:\/[A-Za-z]\w{0,95})?|pool(?:\/[\w.:-]+){0,2}|audit(?:\/[1-9]\d*(?:\/[\w.-]+)?)?))?$/.test(location.hash);
+const poolRoute = (batch,id) => '#collab/pool'+(batch ? '/'+batch+(id ? '/'+id : '') : '');
+const auditRoute = (attempt,id) => '#collab/audit'+(attempt ? '/'+attempt+(id ? '/'+id : '') : '');
+const auditNode = snapshot => snapshot.nodes.find(n=>n.id==='3.5.audit');
+const auditVerdict = v => v==='PASS' ? '通过' : '未通过';
+
+function auditIssueRoute(book,batch,issue) {
+  const record = book.audits?.find(a=>a.batch_id===batch);
+  if (!record) return;
+  const point = record.points.find(p=>p.id===issue.point_id && p.requirement_id===issue.requirement_id);
+  if (point) return auditRoute(record.attempt,point.id);
+}
+
+function auditSummary(record) {
+  const passed = record.points.filter(p=>p.verdict==='PASS').length;
+  return '第 '+record.round+' 轮 · '+auditVerdict(record.verdict)+' · '+passed+'/'+record.points.length+' 个功能点通过';
+}
+
+function auditMatches(point,query,filter) {
+  return (filter==='all' || point.verdict===filter) && (!query ||
+    Object.values(point).some(v=>String(v).toLowerCase().includes(query)));
+}
+
+// 仅当前审查和公开目录内完全匹配的文件可定位。历史引用不能借用后续修订的同名源码。
+function auditSource(snapshot,record,ref) {
+  const node = auditNode(snapshot);
+  if (!node || node.attempt!==record.attempt || !['DONE','FAIL'].includes(node.status)) return;
+  const match = /^(docs\/[^/]+\.md|engineering\/(?:design|verification)\/[^#]+)#L([1-9]\d*)$/.exec(ref);
+  if (!match) return;
+  const path = match[1].replace(/^docs\//,'documents/');
+  const file = snapshot.files.find(f=>f.path===path && !f.delivery);
+  if (file) return {file,line:Number(match[2])};
+}
+
+function poolIssue(book,batch,id) {
+  return book?.workspace?.pool?.find(i=>i.batch_id===batch && (i.issue_id===id || i.ledger_ids.includes(id)));
+}
+
+function poolOwners(issue) {
+  if (!issue?.owners.length) return '尚未认领';
+  return issue.owners.length===2 ? '设计与验证共同认领' : collabSides[issue.owners[0]]+'侧认领';
+}
+
+function collabTarget(task,batch) {
+  if (['2.split','2.units','planner'].includes(task)) return '#collab/units';
+  if (['auditor','3.5.audit'].includes(task)) return auditRoute();
+  if (batch || ['debug','3.5.debug','3.5','3.3','3.4'].includes(task)) return poolRoute(batch);
+  return task==='3.sync' ? '#collab/board' : '#collab/chat';
+}
+
+function collabTime(stamp) {
+  const valid = Number.isFinite(Date.parse(stamp));
+  const label = valid ? new Date(stamp).toLocaleTimeString('zh-CN',{hour12:false}) : '—';
+  const node = el('time','',label);
+  if (valid) {
+    node.dateTime = stamp;
+    node.title = new Date(stamp).toLocaleString('zh-CN',{hour12:false});
+  }
+  return node;
+}
+
+function collabHistory(events,label) {
+  const box = el('details','cs-history');
+  box.append(el('summary','',label+' · '+events.length));
+  for (const event of [...events].reverse()) {
+    const row = el('div','cs-event');
+    row.dataset.seq = event.seq;
+    const op = collabOps[event.op]+(event.version ? ' v'+event.version : '');
+    row.append(el('span','',collabSides[event.side]+' · '+op),collabTime(event.at));
+    if (event.text) row.append(el('p','',event.text));
+    box.append(row);
+  }
+  return box;
+}
+
+function chatMessage(event) {
+  const row = el('article','cs-message');
+  row.dataset.seq = event.seq;
+  row.dataset.side = event.side;
+  const head = el('div','cs-head');
+  head.append(el('b','',collabSides[event.side]+'侧'),collabTime(event.at));
+  if (event.side==='system') head.firstChild.textContent = collabSides.system;
+  if (event.round) head.append(el('small','','第 '+event.round+' 轮'));
+  row.append(head,el('p','',event.text));
+  if (event.batch_id) row.append(journeyLink(poolRoute(event.batch_id),'查看所属批次'));
+  return row;
+}
+
+function boardEntry({row,events}) {
+  const box = el('article','cs-card');
+  box.dataset.boardKey = row.key;
+  const head = el('div','cs-head');
+  head.append(el('strong','',row.key),el('code','','v'+row.version));
+  const names = el('div','cs-confirm');
+  for (const side of ['design','verification']) {
+    const done = row.confirmed.includes(side);
+    const label = el('span','',collabSides[side]+(done ? '已确认' : '待确认'));
+    label.dataset.confirmed = done;
+    names.append(label);
+  }
+  const source = el('div','cs-meta');
+  source.append(el('span','',(collabSides[row.author] || '未知')+'侧撰写 · 最近更新'),collabTime(row.updated_at));
+  box.append(head,source,el('p','',row.text),names);
+  if (events.length) box.append(collabHistory(events,'版本与确认历史'));
+  return box;
+}
+
+function issueEntry({row,events,routes}) {
+  const box = el('article','cs-card cs-issue');
+  box.dataset.issueId = row.issue_id;
+  box.dataset.status = row.status;
+  const head = el('div','cs-head');
+  head.append(el('strong','',row.check_ids.join('、') || row.issue_id),el('span','cs-status',poolStates[row.status]));
+  const owner = el('div','cs-owner');
+  const audit = row.origin==='audit';
+  owner.append(el('strong','',poolOwners(row)),el('span','',(audit ? '审查建议' : 'Debug 建议')+' · '+collabSides[row.suggested_side]));
+  const links = el('div','issue-refs');
+  for (const id of row.ledger_ids) links.append(journeyLink('#issue/'+encodeURIComponent(id),id,'small-ref'));
+  box.append(head);
+  if (audit) {
+    const target = auditIssueRoute(latest.collab,row.batch_id,row);
+    const source = ['独立审查',row.point_id,row.requirement_id].filter(Boolean).join(' · ');
+    box.append(target ? journeyLink(target,source) : el('div','cs-meta',source));
+  }
+  box.append(el('p','',row.root_cause),owner,links);
+  for (const route of routes || []) box.append(unitRepairLink(route));
+  if (events.length) box.append(collabHistory(events,'认领与复验历史'));
+  return box;
+}
+
+// 仅替换内容变化的卡片。刷新后保留已展开的历史、键盘焦点和当前可见条目。
+function updateCollabList(node,rows,key,build,empty) {
+  const current = new Map(Array.from(node.children,child=>[child.dataset.rowKey,child]));
+  const top = node.scrollTop;
+  const start = node.getBoundingClientRect().top;
+  const anchor = Array.from(node.children).find(child=>child.getBoundingClientRect().bottom>start);
+  const offset = anchor?.getBoundingClientRect().top;
+  const items = rows.length ? rows : [null];
+  for (const [i,row] of items.entries()) {
+    const id = row ? String(key(row)) : '';
+    const signature = JSON.stringify(row || empty);
+    const previous = current.get(id);
+    current.delete(id);
+    let child = previous;
+    const focused = previous?.contains(document.activeElement);
+    if (previous?.signature !== signature) {
+      child = row ? build(row) : el('p','cs-empty',empty);
+      child.dataset.rowKey = id;
+      child.signature = signature;
+      if (previous?.querySelector('details')?.open && child.querySelector('details')) child.querySelector('details').open = true;
+      if (previous) previous.replaceWith(child);
+    }
+    if (node.children[i] !== child) node.insertBefore(child,node.children[i] || null);
+    if (focused && previous!==child) child.querySelector('summary')?.focus({preventScroll:true});
+  }
+  for (const old of current.values()) old.remove();
+  node.scrollTop = top;
+  if (anchor?.isConnected && top>0) node.scrollTop += anchor.getBoundingClientRect().top-offset;
+}
+
+function auditPoint(snapshot,record,point) {
+  const box = $('audit-point');
+  const key = JSON.stringify([snapshot.run_id,record.attempt,point.id]);
+  const scroll = box.dataset.item===key ? box.scrollTop : 0;
+  box.dataset.item = key;
+  const head = el('div','audit-heading');
+  const verdict = el('strong','',auditVerdict(point.verdict));
+  verdict.dataset.verdict = point.verdict;
+  head.append(verdict,el('code','',point.id),journeyLink(requirementRoute(point.requirement_id),point.requirement_id));
+  const checks = el('div','issue-refs');
+  checks.append(el('span','','关联检查点'));
+  for (const check of point.check_ids) checks.append(el('code','',check));
+  if (!point.check_ids.length) checks.append(el('span','attention','未关联'));
+  const trail = el('div','issue-refs audit-trail');
+  trail.append(el('span','','历次结论'));
+  for (const audit of snapshot.collab.audits) {
+    const same = audit.points.find(p=>p.id===point.id && p.requirement_id===point.requirement_id);
+    if (!same) continue;
+    const link = journeyLink(auditRoute(audit.attempt,same.id),'第 '+audit.round+' 轮 · '+auditVerdict(same.verdict),'small-ref');
+    if (audit===record) link.setAttribute('aria-current','true');
+    trail.append(link);
+  }
+  trail.hidden = trail.childElementCount<3;
+  const reason = el('section','audit-reason');
+  reason.dataset.verdict = point.verdict;
+  reason.append(el('strong','','审查结论'),el('p','',point.reason || '未提供说明'));
+  if (point.verdict==='FAIL') {
+    const ticket = snapshot.collab.workspace?.pool.find(i=>i.batch_id===record.batch_id &&
+      i.origin==='audit' && i.point_id===point.id && i.requirement_id===point.requirement_id);
+    const hint = el('div','audit-heading');
+    hint.append(el('span','','建议处理方 · '+collabSides[point.suggested_side]));
+    if (ticket) hint.append(journeyLink(poolRoute(ticket.batch_id,ticket.issue_id),
+      '问题池 · '+poolOwners(ticket)+' · '+poolStates[ticket.status]));
+    if (ticket && snapshot.flow==='hierarchical') {
+      for (const route of issueRoutes(snapshot.hierarchy.routes,ticket)) hint.append(unitRepairLink(route));
+    }
+    reason.append(hint);
+  }
+  function reference(label,ref) {
+    const line = el('div','audit-reference');
+    const source = auditSource(snapshot,record,ref);
+    line.append(el('span','',label));
+    if (source) {
+      const button = el('button','',ref);
+      button.title = '预览当前文件 · 第 '+source.line+' 行';
+      button.onclick = () => preview(source.file,source.line);
+      line.append(button);
+    } else line.append(el('code',ref ? '' : 'attention',ref || '未提供引用'));
+    return line;
+  }
+  const comparison = el('div','audit-comparison');
+  const design = el('section'), verification = el('section');
+  design.append(el('strong','','设计侧'),reference('设计方案',point.design_ref),reference('RTL 实现',point.rtl_ref));
+  verification.append(el('strong','','验证侧'),reference('验证方案',point.verification_ref),
+    reference('TB 激励',point.stimulus_ref),reference('Checker',point.tb_ref));
+  comparison.append(design,verification);
+  box.replaceChildren(head,el('h3','',point.behavior),checks,trail,reason,reference('规格依据',point.spec_ref),
+    comparison,reference('执行证据',point.evidence_ref),
+    el('p','soft-note','引用来自本次审查记录。蓝色路径可打开当前版本，历史版本及未公开的材料只显示位置。'));
+  box.scrollTop = scroll;
+}
+
+function createAuditView() {
+  const history = $('audit-round'), search = $('audit-query'), filters = $('audit-filters');
+  const list = $('audit-list'), panel = $('audit-pane'), entry = $('audit-entry');
+  let snapshot, record, query='', filter='all', target, stamp;
+  history.onchange = () => { location.hash = auditRoute(history.value); };
+  search.oninput = () => { query=search.value.trim().toLowerCase(); populate(); };
+  for (const control of filters.children) control.onclick = () => {
+    filter = control.dataset.verdict;
+    populate();
+  };
+
+  function populate() {
+    const hits = record.points.filter(p=>auditMatches(p,query,'all'));
+    const rows = hits.filter(p=>filter==='all' || p.verdict===filter);
+    const selected = rows.find(p=>p.id===target) || rows.find(p=>p.verdict==='FAIL') || rows[0];
+    for (const button of filters.children) {
+      const kind = button.dataset.verdict;
+      const count = kind==='all' ? hits.length : hits.filter(p=>p.verdict===kind).length;
+      button.textContent = (kind==='all' ? '全部' : auditVerdict(kind))+' '+count;
+      button.setAttribute('aria-pressed',kind===filter);
+    }
+    const fragment = document.createDocumentFragment();
+    const active = document.activeElement?.dataset.point;
+    let chosen;
+    for (const p of rows) {
+      const link = journeyLink(auditRoute(record.attempt,p.id),'','req-option');
+      link.dataset.point = p.id;
+      const title = el('div','option-name');
+      title.append(el('i',p.verdict==='PASS' ? 'pass' : 'failed'),el('code','',p.id),el('small','',auditVerdict(p.verdict)));
+      link.append(title,el('p','',p.behavior),el('small','',p.requirement_id));
+      link.title = p.behavior;
+      if (p===selected) {
+        chosen=link;
+        link.setAttribute('aria-current','true');
+      }
+      fragment.append(link);
+    }
+    list.replaceChildren(fragment);
+    if (!selected) {
+      $('audit-point').replaceChildren(el('p','empty','没有匹配的功能点。请调整搜索词或结果筛选。'));
+      return;
+    }
+    if (active) [...list.children].find(a=>a.dataset.point===active)?.focus({preventScroll:true});
+    if (chosen.offsetTop < list.scrollTop || chosen.offsetTop+chosen.offsetHeight > list.scrollTop+list.clientHeight) {
+      list.scrollTop = chosen.offsetTop;
+    }
+    auditPoint(snapshot,record,selected);
+  }
+
+  return function sync(view,pane,attempt,id) {
+    const node = auditNode(view);
+    const records = view.collab.audits || [];
+    const current = node?.status==='DONE' && records.find(r=>r.attempt===node.attempt);
+    $('audit-tab').hidden = !node;
+    entry.hidden = !node || pane!=='all';
+    panel.hidden = pane!=='audit';
+    if (!node) {
+      $('audit-summary').textContent = '此运行没有独立审查步骤。';
+      $('audit-workspace').hidden = true;
+      history.disabled = true;
+      history.replaceChildren();
+      $('audit-state').textContent = '';
+      stamp = null;
+      return;
+    }
+    const state = node.status==='SKIPPED' ? '本轮跳过' : current ? auditSummary(current) : labels[node.status];
+    $('audit-now').textContent = state;
+    $('audit-history-count').textContent = '审查历史 '+records.length+' 次';
+    $('audit-state').textContent = current ? '当前步骤 · '+labels[node.status] : state;
+    if (panel.hidden) { stamp=null; return; }
+    const key = JSON.stringify([view.run_id,view.updated,view.collab.workspace?.seq,attempt,id]);
+    if (key===stamp) return;
+    const changed = snapshot?.run_id!==view.run_id;
+    snapshot = view;
+    const next = attempt ? records.find(r=>r.attempt===Number(attempt)) : records.at(-1);
+    if (!stamp || changed || record?.attempt!==next?.attempt || (id && id!==target && !next?.points.some(p=>p.id===id && auditMatches(p,query,filter)))) {
+      search.value = query = '';
+      filter = 'all';
+      list.scrollTop = 0;
+    }
+    stamp=key;
+    record=next;
+    target=id;
+    history.disabled = !records.length;
+    history.replaceChildren(...[...records].reverse().map(r=>new Option('第 '+r.round+' 轮 · a'+r.attempt+' · '+auditVerdict(r.verdict),r.attempt)));
+    if (!history.options.length) history.append(new Option('暂无记录',''));
+    history.value = record?.attempt || '';
+    const summary = $('audit-summary');
+    $('audit-workspace').hidden = !record;
+    if (!record) {
+      summary.textContent = attempt ? '未找到此版本的审查记录，请选择其他轮次。' :
+        '仿真达到门槛后，独立审查 Agent 对照 SPEC 逐项核查设计、验证与执行证据。未达标时由 Debug Agent 查因。';
+      return;
+    }
+    const score = el('strong','',(record!==current ? '历史记录 · ' : '')+auditSummary(record));
+    score.dataset.verdict = record.verdict;
+    summary.replaceChildren(score,journeyLink('#agents/3.5.audit-a'+record.attempt,'查看审查任务'));
+    if (record.batch_id) summary.append(journeyLink(poolRoute(record.batch_id),'问题池 · '+record.batch_id));
+    if (id && !record.points.some(p=>p.id===id)) {
+      summary.append(el('span','attention','本轮未找到指定功能点，已显示此轮列表。'));
+    }
+    populate();
+  };
+}
+
+function createCollaboration() {
+  const page = $('collab-view'), chat = $('collab-chat'), board = $('collab-board'), pool = $('collab-pool');
+  const select = $('pool-batch'), bottom = $('chat-new');
+  const audit = createAuditView();
+  const hierarchy = createHierarchyView();
+  let run, version, lastBatch, lastTarget;
+  const atEnd = () => chat.scrollHeight-chat.scrollTop-chat.clientHeight < 32;
+  const follow = () => { chat.scrollTop = chat.scrollHeight; bottom.hidden = true; };
+  chat.onscroll = () => { if (atEnd()) bottom.hidden = true; };
+  bottom.onclick = follow;
+  select.onchange = () => { location.hash = poolRoute(select.value); };
+
+  function sync() {
+    if (!data) return;
+    const enabled = isCollaborative(data.flow), layered = data.flow==='hierarchical';
+    hierarchy.sync(demoTimer ? latest : data);
+    $('collab-tab').hidden = !enabled;
+    $('collab-entry').hidden = !enabled || layered || $('workflow').hidden || !!demoTimer;
+    if (!enabled) return;
+    const book = (demoTimer ? latest : data).collab;
+    const space = book.workspace || {seq:0,events:[],board:{},pool:[],blocked:[]};
+    const key = JSON.stringify([data.run_id,data.updated,space.seq,space.live,data.hierarchy?.routes,location.hash,!!demoTimer]);
+    if (version===key) return;
+    const reset = run !== data.run_id;
+    run = data.run_id;
+    version = key;
+    if (reset) {
+      lastBatch = lastTarget = null;
+      for (const scroll of [chat,board,pool]) scroll.replaceChildren();
+    }
+    const entries = Object.values(space.board);
+    const complete = entries.filter(r=>r.confirmed.length===2).length;
+    const chatRows = space.events.filter(e=>e.op==='send');
+    const batches = [...new Set(space.pool.map(i=>i.batch_id))];
+    $('collab-now').textContent = space.blocked.length ? space.blocked.length+' 项待协调' :
+      space.live ? '实时更新' : '第 '+book.round+' 轮';
+    $('collab-counts').textContent = '聊天 '+chatRows.length+'　白板确认 '+complete+'/'+entries.length+'　问题池 '+batches.length+' 批'+
+      (auditNode(data) ? '　审查 '+(book.audits?.length || 0)+' 次' : '');
+    $('collab-entry').classList.toggle('attention',!!space.blocked.length);
+    if (page.hidden) return;
+    const [,pane='all',batch,target] = location.hash.split('/');
+    page.dataset.pane = pane;
+    $('audit-tab').textContent = layered ? '总审查' : '独立审查';
+    const auditTitle = layered ? '顶层功能点总审查' : '独立功能点审查';
+    $('audit-entry').querySelector('strong').textContent = $('audit-pane').querySelector('h2').textContent = auditTitle;
+    $('audit-pane').setAttribute('aria-label',auditTitle);
+    audit(demoTimer ? latest : data,pane,batch,target);
+    for (const link of $('collab-tabs').children) {
+      if (link.hash===('#collab'+(pane==='all' ? '' : '/'+pane))) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    $('collab-source').textContent = pane==='units' ? '模块与集成进度 · 只读' :
+      (demoTimer ? '整次模拟运行' : space.live ? '实时记录' : '检查点记录')+
+      (layered ? ' · 顶层集成' : '')+' · 第 '+book.round+' 轮 · 只读';
+    const blocked = $('collab-blocked');
+    blocked.hidden = !space.blocked.length;
+    blocked.textContent = space.blocked.length ? (layered ? '集成侧待协调　' : '待协调　')+space.blocked.join('　·　') : '';
+    $('chat-count').textContent = chatRows.length+' 条';
+    $('board-count').textContent = complete+'/'+entries.length+' 双方确认';
+    if (pane==='chat' || pane==='all') {
+      const newChat = reset || !chat.childElementCount || atEnd();
+      const newMessage = chat.lastElementChild?.dataset.seq !== String(chatRows.at(-1)?.seq);
+      updateCollabList(chat,chatRows,e=>e.seq,chatMessage,'暂无聊天消息。双方发送消息后会在这里显示。');
+      if (newChat) follow();
+      else if (newMessage) bottom.hidden = false;
+    }
+    if (pane==='board' || pane==='all') {
+      const boardRows = entries.map(row=>({row,events:space.events.filter(e=>e.key===row.key)}));
+      updateCollabList(board,boardRows,t=>t.row.key,boardEntry,'白板暂无内容。可在这里查看接口约定及双方确认的版本。');
+    }
+    if (pane!=='pool' && pane!=='all') return;
+    const ids = JSON.stringify(batches);
+    if (select.dataset.ids!==ids) {
+      select.dataset.ids = ids;
+      select.replaceChildren(...batches.map((id,i)=>new Option('第 '+(i+1)+' 批 · '+
+        (space.pool.some(item=>item.batch_id===id && item.origin==='audit') ? '独立审查 · ' : '')+id,id)).reverse());
+    }
+    select.parentElement.hidden = !batches.length;
+    const selected = batch || space.batch_id || batches.at(-1);
+    select.value = selected || '';
+    const rows = space.pool.filter(i=>i.batch_id===selected).map(row=>({row,
+      routes:layered ? issueRoutes(data.hierarchy.routes,row) : undefined,
+      events:space.events.filter(e=>e.batch_id===row.batch_id && e.issue_id===row.issue_id)}));
+    const passed = rows.filter(item=>item.row.status==='verified').length;
+    $('pool-count').textContent = rows.length ? '本批复验通过 '+passed+'/'+rows.length : '暂无批次';
+    if (selected!==lastBatch) pool.replaceChildren();
+    updateCollabList(pool,rows,t=>t.row.issue_id,issueEntry,batch ? '此批次没有可用的问题记录。' : '尚无问题批次。问题提交后，在这里查看双方认领与复验进度。');
+    if (selected!==lastBatch) pool.scrollTop = 0;
+    const focusKey = selected+'/'+target;
+    for (const entry of pool.children) {
+      const focus = !!target && entry.dataset.issueId===target;
+      entry.classList.toggle('cs-focused',focus);
+      if (focus && lastTarget!==focusKey) {
+        const details = entry.querySelector('details');
+        if (details) details.open = true;
+        pool.scrollTop += entry.getBoundingClientRect().top-pool.getBoundingClientRect().top-8;
+      }
+    }
+    lastBatch = selected;
+    lastTarget = focusKey;
+  }
+  return {sync};
+}

@@ -1,0 +1,136 @@
+/* 在共用的行网格中对齐长代码和自动换行的中文报告。 */
+#file-diff {
+  width:min(96vw,1740px); height:90vh; max-height:94vh; background:#0c131e; overflow:hidden;
+  --diff-red:#ff8c9e; --diff-green:#67eac3; --row-gap:1px;
+}
+#file-diff::backdrop {background:#040813b3; backdrop-filter:blur(7px)}
+.diff-bar,.diff-picker,.diff-nav,#diff-stats,#diff-back,.diff-sides>div {
+  display:flex; align-items:center; gap:9px
+}
+.diff-bar {
+  flex:none; padding:13px 18px; background:linear-gradient(105deg,#201f37,#111c2c 60%,#101823);
+  border-bottom:1px solid #29364b; gap:18px
+}
+.diff-bar button:disabled {opacity:.38; cursor:default}
+#diff-back {font-size:13px; color:#cebaff; flex:none; gap:5px; padding-right:16px; border-right:1px solid #38425d; height:24px}
+#diff-back:hover {color:white}
+#diff-back svg {transform:rotate(180deg)}
+.diff-picker {min-width:0; gap:6px; color:var(--cyan)}
+#diff-picker {
+  background:#141f30; color:#e4efff; border-radius:7px; border:1px solid #30435a; min-width:0;
+  max-width:min(38vw,540px); padding:7px 9px; font:13px var(--mono); text-overflow:ellipsis;
+  cursor:pointer; overflow:hidden; white-space:nowrap
+}
+#diff-picker:disabled {opacity:1; cursor:default}
+#diff-picker:focus-visible,#diff-grid:focus-visible {outline:1px solid var(--cyan); outline-offset:-1px}
+#diff-stats {font:13px var(--mono); margin-right:auto; gap:12px}
+#diff-stats .negative {color:var(--diff-red)}
+#diff-mode {flex:none; margin:0; white-space:nowrap}
+.diff-nav {flex:none; gap:3px}
+.diff-nav button {color:#bac9e2; width:28px; height:28px; display:grid; place-items:center; border-radius:6px}
+.diff-nav button:hover:enabled {background:#223046; color:white}
+#diff-prev svg {transform:rotate(-90deg)}
+#diff-next svg {transform:rotate(90deg)}
+#diff-count {min-width:54px; font:12px var(--mono); text-align:center; color:#b6c8de}
+#diff-close {margin:0}
+.diff-sides,.diff-line {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+.diff-sides {flex:none; font-size:13px; font-weight:500; background:#111b29; border-bottom:1px solid #243145}
+.diff-sides>div {padding:10px 18px; color:#e5edf8}
+.diff-sides>div::before {content:''; width:7px; height:7px; border-radius:50%; background:var(--diff-red)}
+.diff-sides>div:last-child::before {background:var(--diff-green)}
+.diff-sides small {font-weight:400; color:#91a5c1; font-size:12px; margin-left:3px}
+.diff-sides>div+div,.diff-cell+.diff-cell {border-left:1px solid #304055}
+#diff-grid {
+  overflow:auto; overscroll-behavior:contain; scrollbar-color:#394960 transparent; scrollbar-gutter:stable;
+  font:13px/1.62 var(--mono); tab-size:4; flex:1; position:relative; font-variant-ligatures:none
+}
+.diff-line {color:#c3d0e4}
+.diff-cell {min-width:0; display:grid; grid-template-columns:70px minmax(0,1fr); align-items:stretch}
+.diff-cell.spacer {
+  background:repeating-linear-gradient(125deg,transparent 0 4px,#b9d6ff07 4px 5px),#0d1521
+}
+.diff-cell code {white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; padding:var(--row-gap) 12px; min-width:0}
+.diff-cell .gutter {
+  background:#141e2b; color:#6f85a0; font-weight:400; padding:var(--row-gap) 0;
+  border-right:1px solid #253045; user-select:none; text-align:right
+}
+.diff-cell .gutter i {display:inline-block; width:22px; font-style:normal; font-weight:600; text-align:center}
+.diff-cell.removed {background:#2d1a26; color:#ffe0e6}
+.diff-cell.added {background:#0c2a2b; color:#d1fff0}
+.diff-cell.removed .gutter {background:#45202e; color:var(--diff-red); border-color:#562a3b}
+.diff-cell.added .gutter {background:#103b36; color:var(--diff-green); border-color:#1c4945}
+.diff-cell mark {background:#7c2b44; color:#fff2f6; border-radius:3px; padding:1px 0}
+.diff-cell.added mark {background:#11604e; color:#effffa}
+.diff-line.position .gutter {box-shadow:inset 3px 0 var(--violet)}
+.diff-cell.diff-target {outline:1px solid var(--violet); outline-offset:-1px; background-image:linear-gradient(90deg,#b59aff1c,transparent)}
+.diff-line:hover .diff-cell:not(.spacer) {box-shadow:inset 0 0 0 9999px #b6ddff07}
+.line-end {padding:1px 6px; margin-left:8px; color:var(--amber); font:11px var(--mono); background:#212938; border-radius:3px}
+.diff-fold {
+  display:flex; gap:7px; width:100%; align-items:center; justify-content:center; color:#90b9de;
+  font:12px/30px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; background:#142336;
+  border-block:1px solid #223853
+}
+.diff-fold svg {height:13px; transform:rotate(90deg)}
+.diff-fold:hover {color:var(--cyan); background:#19304a}
+.diff-retry {display:block; color:var(--cyan); margin:auto}
+.diff-filter,.diff-summary {
+  font:13px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; color:#9cb2cb;
+  display:flex; align-items:center; gap:12px
+}
+.diff-filter {
+  flex:none; justify-content:space-between; background:#111f30; padding:7px 18px;
+  border-bottom:1px solid #20364d
+}
+.diff-summary {
+  flex-direction:column; justify-content:center; min-height:100%; text-align:center;
+  padding:22px 16px; background:radial-gradient(ellipse 55% 48% at 50% 48%,#14263c88,transparent)
+}
+.diff-summary>svg {
+  color:var(--cyan); width:44px; height:44px; padding:10px; background:#103043;
+  border:1px solid #244a65; border-radius:13px; margin-bottom:4px
+}
+.diff-summary strong {font-size:18px; color:#e0eafa; font-weight:550}
+.diff-summary p {margin:-8px 0 2px}
+.diff-reasons {display:flex; flex-wrap:wrap; justify-content:center; gap:7px; margin-bottom:10px}
+.diff-reasons span {
+  font-size:12px; font-variant-numeric:tabular-nums; color:#afc4da; background:#192539;
+  padding:3px 10px; border-radius:6px
+}
+.diff-toggle-meta {
+  color:var(--cyan); border:1px solid #29506b; border-radius:7px;
+  padding:4px 11px; flex:none; background:#103043
+}
+.diff-summary .diff-toggle-meta {padding:7px 16px}
+.diff-toggle-meta:hover {background:#1b435a; color:white}
+@media (max-width:900px) {
+  .diff-bar {gap:10px; padding-inline:12px}
+  #diff-picker {font-size:12px; max-width:30vw}
+  .diff-cell {grid-template-columns:56px minmax(0,1fr)}
+  .diff-cell code {padding-inline:7px}
+  #diff-grid {font-size:12px}
+}
+@media (max-width:735px) {
+  #file-diff {width:98vw; height:94dvh; border-radius:12px}
+  .diff-bar {display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; padding:9px; gap:8px 6px}
+  #diff-back {padding-right:6px; font-size:12px; gap:1px}
+  .diff-picker {grid-column:2/4}
+  .diff-picker svg {display:none}
+  #diff-picker {max-width:100%; width:100%}
+  #diff-close {grid-column:4; grid-row:1}
+  #diff-stats {grid-column:1; font-size:11px; gap:4px}
+  #diff-mode {grid-column:2; justify-self:start}
+  #diff-mode button {font-size:11px; padding-inline:5px}
+  .diff-nav {grid-column:3/5; gap:0}
+  .diff-nav button {width:21px}
+  #diff-count {font-size:11px; min-width:43px}
+  .diff-sides>div {padding:8px 9px; font-size:12px; gap:6px}
+  .diff-sides small {font-size:11px}
+  #diff-grid {font-size:11px; line-height:1.55; tab-size:2}
+  .diff-cell {grid-template-columns:38px minmax(0,1fr)}
+  .diff-cell .gutter {font-size:9px; padding-top:3px}
+  .diff-cell .gutter i {width:10px}
+  .diff-cell code {padding-inline:5px}
+  .diff-filter {font-size:11px; padding:6px 8px; gap:6px}
+  .diff-filter button {padding-inline:7px}
+  .diff-reasons {max-width:256px}
+}

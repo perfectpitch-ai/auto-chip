@@ -124,6 +124,11 @@ def view(baseline, task):
     if 'scope_sha' not in baseline:
         return {}
     group=task.get('review_group', '')
+    if baseline.get('flow') in ('dual','collab','hierarchical'):
+        if task['id'] in ('3.1','2.split'):
+            return {'scope/design.json':baseline['design_scope_sha']}
+        if task['id'] in ('3.2','3.5.debug','3.5.audit'):
+            return {'scope/approved.json':baseline['scope_sha']}
     if task['id'] in ('2.1','2.3.offer') or group=='2.4':
         return {'scope/design.json':baseline['design_scope_sha']}
     if task['id'] in ('1','2.2','2.3.confirm','2.3.judge','2.6') or group in ('2.5','3.5'):
@@ -180,7 +185,7 @@ def check_matrix(block,state,spec):
     if scope['regression_matrix']!=spec.get('regression_matrix',[]):
         raise a.HarnessError('配置或种子与已确认必跑组合不一致')
     # Interface confirmation may add checks. Removing an earlier link requires revising 2.2.
-    first=state['tasks']['2.2'].get('output_map',{}).get('contracts/acceptance.json')
+    first=state['tasks'].get('2.2',{}).get('output_map',{}).get('contracts/acceptance.json')
     if first:
         plan=json.loads(a.Store(block).get(first['sha256']))
         for row in plan['requirements']:
@@ -208,13 +213,13 @@ def instructions(state,task):
     if files:
         additions.append('读取 /input/'+next(iter(files))+'。方案逐项写明本侧必验条款的完整编号、实施位置或可执行检查与判据。不得删项、改变范围或调整覆盖门槛。')
     opts=policy(state)
-    if opts.get('requirements') and (task.get('role_type') in ('verification_plan','verification_impl','result_reviewer') or task.get('review_group')=='2.5'):
+    if (opts.get('requirements') or state.get('unit_context', {}).get('witnesses')) and (task.get('role_type') in ('verification_plan','verification_impl','verification_check','result_reviewer','collab_verification') or task.get('review_group')=='2.5'):
         additions.append('严格验收要求方案明确每个条款与检查 ID 的对应关系、触发条件和计数点。simulate 模式结束标记之前，按每一条款和检查组合各输出一次 HARNESS_WITNESS <完整条款ID> <检查ID> <已实际比较次数正整数>。不得用常数、全局比较数或覆盖率代替真实触发计数。只在该场景已执行判定时计数。')
-    if task.get('role_type')=='verification_plan' and opts.get('rtl_checks'):
+    if task.get('role_type') in ('verification_plan','collab_verification') and opts.get('rtl_checks'):
         additions.append('验收矩阵 required_tools 还须包含 '+','.join(opts['rtl_checks'])+'。')
     if opts.get('implementation'):
-        if task.get('role_type')=='design_plan':
+        if task.get('role_type') in ('design_plan','collab_design'):
             additions.append('在外部接口与时序章节按 Markdown 表格逐行列出全部顶层端口，前三列依次为信号名称、方向（输入或输出）、位宽（十进制正整数）。')
-        if task.get('role_type')=='verification_impl':
+        if task.get('role_type') in ('verification_impl','collab_verification'):
             additions.append('每项检查须有对应的真实判定。TB 中以字符串常量列出检查 ID 或使用 HARNESS_CHECK <ID> 标记，并输出明确的 PASS/FAIL。')
     return ('\n'+'\n'.join(additions)+'\n') if additions else ''

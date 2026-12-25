@@ -110,7 +110,7 @@ def alignment_issues(request, offer):
     return known, issues
 
 
-def _check_alignment(block, state):
+def check_alignment(block, state):
     bindings = {'request': plan.REQ, 'offer': plan.OBS, 'design': plan.DP,
                 'verification': plan.VP, 'acceptance': plan.ACC}
     receipt = json.loads(_contents(block, state, ALIGNMENT))
@@ -191,7 +191,7 @@ def validate(name, value, block, state):
         raise a.HarnessError('只有全量检查通过时必须提交核对条款清单')
     if (action == 'revise') != bool(value['findings']):
         raise a.HarnessError('只有返修时必须提交具体的分侧问题')
-    _check_alignment(block, state)
+    check_alignment(block, state)
     if action == 'revise':
         _check_findings(block, state, value)
     elif action == 'approve':

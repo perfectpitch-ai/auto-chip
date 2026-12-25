@@ -1,0 +1,315 @@
+"""协作流程的公开视图。只取共享的留言、就绪状态、已广播的批次与功能点审查记录。"""
+import hashlib
+import json
+import re
+
+FLOWS = ("collab", "hierarchical")
+UNIT_STEPS = {"2.split": "模块拆分", "2.units": "子模块协作"}
+STEPS = {
+    "1": "统一输入检查", "3.1": "设计 Agent", "3.2": "验证 Agent", "3.sync": "双方 Ready",
+    "3.3": "构建与自检", "3.4": "仿真与回归", "3.5.debug": "Debug Agent",
+    "3.5.audit": "独立功能点审查", "3.5": "结果裁决", "4": "验收交付",
+}
+AUTHORS = {"3.1": "design", "3.2": "verification"}
+GOALS = {
+    "2.split": "依据 SPEC 拆分子模块，明确接口、各模块的需求和顶层集成场景。",
+    "2.units": "并行调度各子模块的设计、验证和审查，全部通过后交给顶层集成。",
+    "3.1": "根据 SPEC 和双方留言编写或修订设计方案与 RTL，说明本轮进展并提交 Ready 状态。",
+    "3.2": "根据 SPEC 和双方留言编写或修订验证方案、矩阵与 TB，说明本轮进展并提交 Ready 状态。",
+    "3.sync": "交换双方留言。双方均 Ready 后进入构建，否则将意见传给双方继续协作。",
+    "3.5.debug": "独立只读分析失败证据，归纳根因和建议处理侧，提交一批待修复问题。",
+    "3.5.audit": "仿真达标后，独立对照 SPEC 逐项核查设计方案、RTL、验证方案、TB 和执行证据。",
+    "3.5": "调度器核对验收条件。通过后冻结本轮版本，否则把同一批问题发给两位作者。",
+}
+OUTPUTS = {"contracts/module-plan.json": "模块拆分方案",
+           "contracts/integration-tests.json": "集成场景与检查映射",
+           "integration/routing.json": "集成问题修复去向",
+           "contracts/design-sync.json": "设计侧留言与 Ready 状态",
+           "contracts/verification-sync.json": "验证侧留言与 Ready 状态",
+           "contracts/debug-batch.json": "根因分析与问题批次",
+           "contracts/spec-audit.json": "独立功能点审查结论"}
+LIVE_LIMIT = 4 * 1024 * 1024
+OPERATIONS = {"send", "put", "confirm", "claim", "release", "submit", "verify", "reopen"}
+POOL_STATES = {"open", "claimed", "pending_verification", "verified", "reopened"}
+SOURCE_REF = r"[^#\\\x00-\x1f]+\.(?i:sv|svh|v|vh|vhd|vhdl|py|cc|cpp|c|h)"
+AUDIT_REFS = {
+    "spec_ref": r"sources/(?:BlockSPEC|Block需求|设计约束|验证约束)\.md",
+    "design_ref": r"docs/详细设计方案\.md", "verification_ref": r"docs/验证方案\.md",
+    "rtl_ref": "engineering/design/" + SOURCE_REF,
+    "stimulus_ref": "engineering/verification/" + SOURCE_REF,
+    "tb_ref": "engineering/verification/" + SOURCE_REF,
+    "evidence_ref": (r"evidence/(?:regression\.json|raw/3\.4-a[1-9]\d*/[A-Za-z0-9_.-]+/"
+                     r"vcs/simulate\.log)"),
+}
+
+
+def steps(state):
+    # 未启动时显示新版流程。历史检查点只展示当时实际存在的分支。
+    keys = list(STEPS)
+    if state.get("flow") == "hierarchical":
+        keys[1:1] = UNIT_STEPS
+    if (state.get("run_id") or state.get("tasks")) and "3.5.audit" not in state.get("tasks", {}):
+        keys.remove("3.5.audit")
+    return keys
+
+
+def identifier(value):
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}", value):
+        return value
+
+
+def _number(value, default=None):
+    return value if type(value) is int and 0 <= value < 2**53 else default
+
+
+def _text(value, size=2000):
+    return value[:size] if isinstance(value, str) else ""
+
+
+def _sides(value):
+    return [side for side in AUTHORS.values() if isinstance(value, list) and side in value]
+
+
+def _ids(value):
+    return [v for v in value if identifier(v)] if isinstance(value, list) else []
+
+
+def _audit_id(value):
+    if identifier(value) and ":" not in value:
+        return value
+
+
+def _reference(field, value):
+    # 引用仅作定位，不据此打开文件。禁止绝对路径、隐藏文件、上级目录及未授权的证据类型。
+    if (isinstance(value, str) and len(value) <= 512
+            and re.fullmatch(AUDIT_REFS[field] + r"#L[1-9][0-9]{0,9}", value)
+            and all(part and not part.startswith(".") for part in value.partition("#")[0].split("/"))):
+        return value
+    return ""
+
+
+def _point(row):
+    if not isinstance(row, dict) or row.get("verdict") not in ("PASS", "FAIL"):
+        return None
+    key, requirement = _audit_id(row.get("id")), _audit_id(row.get("requirement_id"))
+    if not key or not requirement:
+        return None
+    hint = row.get("suggested_side")
+    return dict(id=key, requirement_id=requirement, behavior=_text(row.get("behavior"), 800),
+                check_ids=_ids(row.get("check_ids")), verdict=row["verdict"], reason=_text(row.get("reason"), 1600),
+                suggested_side=hint if hint in ("design", "verification", "both") else "unknown",
+                **{key: _reference(key, row.get(key)) for key in AUDIT_REFS})
+
+
+def audits(state, *, attempt=None):
+    records = []
+    for row in state.get("collab", {}).get("audits", []):
+        if not isinstance(row, dict) or row.get("verdict") not in ("PASS", "FAIL"):
+            continue
+        rnd, version = _number(row.get("round")), _number(row.get("attempt"))
+        if attempt is not None and version != attempt:
+            continue
+        points = row.get("points")
+        if not (rnd and version and isinstance(points, list) and points):
+            continue
+        public = [_point(p) for p in points]
+        if None not in public:  # 不隐去异常条目后以缩小的分母展示通过数。
+            records.append(dict(round=rnd, attempt=version, verdict=row["verdict"], points=public,
+                                batch_id=identifier(row.get("batch_id"))))
+    return records
+
+
+def current_audit(state):
+    task = state["tasks"].get("3.5.audit", {})
+    if task.get("status") == "DONE" and _number(task.get("attempt")):
+        records = audits(state, attempt=task["attempt"])
+        return records[-1] if records else None
+
+
+def audit_result(record):
+    failures = sum(p["verdict"] == "FAIL" for p in record["points"])
+    total = len(record["points"])
+    return f"审查通过 · {total} 个功能点" if record["verdict"] == "PASS" else f"审查未通过 · {failures}/{total} 项失败"
+
+
+def audit_issue(row):
+    if row.get("origin") == "audit":
+        return dict(origin="audit", point_id=_audit_id(row.get("point_id")),
+                    requirement_id=_audit_id(row.get("requirement_id")))
+    return {}
+
+
+def _live(state, read, sequence):
+    """两位作者的中间进度可先于收件。已结束或其他运行、轮次的临时记录均不能覆盖检查点。"""
+    if (not read or state.get("status") != "RUNNING" or
+            not any(state["tasks"].get(key, {}).get("status") == "RUNNING" for key in AUTHORS)):
+        return None
+    book = state.get("collab", {})
+    try:
+        raw = read(f'runs/{state["run_id"]}/collab/live.json', LIVE_LIMIT + 1)
+        if len(raw) > LIVE_LIMIT:
+            return None
+        live = json.loads(raw)
+        if "checksum" in live:
+            checksum = live.pop("checksum")
+            encoded = json.dumps(live, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+            if hashlib.sha256(encoded).hexdigest() != checksum:
+                return None
+        workspace = live["workspace"]
+        batch = book.get("active_batch") or None
+        if (live["run_id"] == state["run_id"] and _number(live["epoch"]) == state["epoch"]
+                and _number(live["round"]) == book["round"] and live["batch_id"] == batch
+                and _number(workspace.get("round", live["round"])) == book["round"]
+                and workspace.get("batch_id", batch) == batch
+                and _number(workspace.get("seq"), -1) >= sequence
+                and all(isinstance(workspace.get(k), list) for k in ("events", "pool", "blocked"))
+                and isinstance(workspace.get("board"), dict)):
+            return workspace
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    return None
+
+
+def workspace(state, read):
+    """只返回协作双方可见内容。省略运行时身份、请求去重信息及原始证据引用。"""
+    book = state.get("collab", {})
+    saved = book.get("workspace") or {}
+    newer = _live(state, read, _number(saved.get("seq"), 0))
+    snapshot = newer or saved
+    seq = _number(snapshot.get("seq"), 0)
+    events, board, pool = [], {}, []
+    for item in snapshot.get("events", []):
+        if not isinstance(item, dict):
+            continue
+        op, side = _text(item.get("op"), 20), item.get("side")
+        n = _number(item.get("seq"))
+        if op not in OPERATIONS or side not in ("design", "verification", "system") or not n or n > seq:
+            continue
+        event = dict(seq=n, op=op, side=side, at=_text(item.get("at"), 48), round=_number(item.get("round")),
+                     batch_id=identifier(item.get("batch_id")), issue_id=identifier(item.get("issue_id")))
+        if op in ("put", "send"):
+            event["text"] = _text(item.get("text"))
+        if op in ("put", "confirm"):
+            event.update(key=_text(item.get("key"), 96), version=_number(item.get("version")))
+        events.append(event)
+    for key, row in snapshot.get("board", {}).items():
+        if (not isinstance(row, dict) or not isinstance(key, str) or not 1 <= len(key) <= 96
+                or key in ("__proto__", "prototype", "constructor")):
+            continue
+        author = row.get("author")
+        board[key] = dict(key=key, text=_text(row.get("text")), version=_number(row.get("version")),
+                          author=author if author in AUTHORS.values() else None,
+                          confirmed=_sides(row.get("confirmed")), updated_at=_text(row.get("updated_at"), 48))
+    for item in snapshot.get("pool", []):
+        if not isinstance(item, dict):
+            continue
+        batch, issue = identifier(item.get("batch_id")), identifier(item.get("issue_id"))
+        status, hint = _text(item.get("status"), 32), item.get("suggested_side")
+        if not batch or not issue or status not in POOL_STATES:
+            continue
+        pool.append(dict(batch_id=batch, issue_id=issue, root_cause=_text(item.get("root_cause"), 1600),
+                         ledger_ids=_ids(item.get("ledger_ids")) or [issue], check_ids=_ids(item.get("check_ids")),
+                         suggested_side=hint if hint in ("design", "verification", "both") else "unknown",
+                         owners=_sides(item.get("owners")), status=status, **audit_issue(item)))
+    return dict(seq=seq, live=newer is not None, round=_number(snapshot.get("round"), book.get("round", 1)),
+                batch_id=identifier(snapshot.get("batch_id")), events=events, board=board, pool=pool,
+                blocked=[_text(v) for v in snapshot.get("blocked", []) if isinstance(v, str)])
+
+
+def exchange(item):
+    """只取公开留言与回复，不转发原始任务包或私有说明。"""
+    result = dict(round=item.get("round"), batch_id=identifier(item.get("batch_id")))
+    if item.get("blocked"):
+        result["blocked"] = [_text(v) for v in item["blocked"] if isinstance(v, str)]
+    for side in AUTHORS.values():
+        note = item.get(side, {})
+        text = note.get("message")
+        actions = [dict(issue_id=row["issue_id"], action=row["action"], reason=row["reason"][:2000])
+                   for row in note.get("actions", []) if identifier(row.get("issue_id"))
+                   and row.get("action") in ("fix", "no_change", "discuss") and isinstance(row.get("reason"), str)]
+        result[side] = dict(ready=note.get("ready") is True, actions=actions,
+                            message=text[:8000] if isinstance(text, str) else "")
+    return result
+
+
+def summary(state, read=None):
+    book = state.get("collab", {})
+    messages = [exchange(item) for item in book.get("messages", [])]
+    batches = []
+    for batch in book.get("batches", []):
+        key = identifier(batch.get("batch_id"))
+        if not key:
+            continue
+        issues = []
+        for issue in batch.get("issues", []):
+            if not identifier(issue.get("issue_id")):
+                continue
+            ledger = issue.get("ledger_ids") or [issue["issue_id"]]
+            hint = issue.get("suggested_side")
+            issues.append(dict(issue_id=issue["issue_id"], root_cause=_text(issue.get("root_cause"), 1600),
+                               check_ids=_ids(issue.get("check_ids")), ledger_ids=_ids(ledger),
+                               suggested_side=hint if hint in ("design", "verification", "both") else "unknown",
+                               **audit_issue(issue)))
+        batches.append(dict(batch_id=key, issues=issues,
+                            deferred=[v for v in batch.get("deferred", []) if identifier(v)]))
+        if batch.get("origin") == "audit":
+            batches[-1]["origin"] = "audit"
+    return dict(round=book.get("round", 1), messages=messages, batches=batches,
+                audits=audits(state), workspace=workspace(state, read))
+
+
+def progress(state, key, status, space=None):
+    book = state.get("collab", {})
+    messages = book.get("messages", [])
+    last = messages[-1] if messages else {}
+    current = book.get("round", 1)
+    task = state["tasks"].get(key, {})
+    detail = GOALS[key]
+    if status == "WAITING":
+        text = "等待人工处理"
+    elif key in AUTHORS:
+        label = "设计方案与 RTL" if key == "3.1" else "验证方案与 TB"
+        received = task.get("pool_ids", task.get("issue_ids", []))
+        pool = [i for i in (space or {}).get("pool", []) if i["batch_id"] == task.get("repair_origin")]
+        owned = sum(AUTHORS[key] in item["owners"] for item in pool)
+        if pool:
+            label = f"已认领 {owned}/{len(pool)} 项"
+        elif received:
+            label = f"收到 {len(received)} 项"
+        if status == "DONE":
+            # 未经同步的当轮留言不能提前展示，也不能沿用上一轮 Ready。
+            note = last.get(AUTHORS[key], {}) if last.get("round") == current else {}
+            label = ("Ready" if note.get("ready") else "继续协商") if note else "已提交，待同步"
+            if note.get("ready"):
+                actions = {item.get("action") for item in note.get("actions", [])}
+                if pool:
+                    label = f"认领 {owned} 项 · Ready" if owned else "无需改动 · Ready"
+                elif actions == {"no_change"}:
+                    label = "无需改动 · Ready"
+                elif "fix" in actions:
+                    label = "已修复 · Ready"
+                else:
+                    label = "RTL · Ready" if key == "3.1" else "TB · Ready"
+        text = f"第 {current} 轮 · {label}"
+    elif key == "3.sync":
+        if status == "DONE":
+            text = f"第 {current} 轮已同步 · 进入构建"
+        elif status == "RUNNING":
+            text = "正在核对双方 Ready"
+        else:
+            submitted = sum(state["tasks"].get(t, {}).get("status") == "DONE" for t in AUTHORS)
+            text = f"第 {current} 轮 · 已提交 {submitted}/2"
+    elif key == "3.5.debug":
+        skip = "环境异常，等待处理" if task.get("gate", {}).get("infra_error") else "仿真达标，无需查因"
+        text = {"SKIPPED": skip, "RUNNING": "只读分析失败证据",
+                "DONE": "已提交根因分析", "READY": "失败待查因"}.get(status, "仅失败时调用")
+    elif key == "3.5.audit":
+        text = {"SKIPPED": "未满足审查条件", "RUNNING": "逐项核对 SPEC 与证据",
+                "DONE": "已提交，待裁决", "READY": "仿真达标，待审查"}.get(status, "仿真达标后审查")
+        record = current_audit(state)
+        if record:
+            text = audit_result(record)
+    else:
+        text = {"DONE": "验收门槛已满足", "RUNNING": "核对结果与证据", "READY": "待程序裁决"}.get(
+            status, "通过交付，失败按批返修")
+    return dict(summary=text, detail=detail)

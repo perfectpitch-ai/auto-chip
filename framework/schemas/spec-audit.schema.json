@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "collab 独立功能点审查",
+  "type": "object",
+  "properties": {
+    "verdict": {"enum": ["PASS", "FAIL"]},
+    "points": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+          "requirement_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+          "behavior": {"type": "string", "minLength": 1, "maxLength": 800},
+          "check_ids": {
+            "type": "array", "minItems": 1,
+            "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}
+          },
+          "spec_ref": {"type": "string", "minLength": 1, "maxLength": 512},
+          "design_ref": {"type": "string", "maxLength": 512},
+          "rtl_ref": {"type": "string", "maxLength": 512},
+          "verification_ref": {"type": "string", "maxLength": 512},
+          "stimulus_ref": {"type": "string", "maxLength": 512},
+          "tb_ref": {"type": "string", "maxLength": 512},
+          "evidence_ref": {"type": "string", "maxLength": 512},
+          "verdict": {"enum": ["PASS", "FAIL"]},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 1600},
+          "suggested_side": {"enum": ["design", "verification", "both", "unknown"]}
+        },
+        "required": ["id", "requirement_id", "behavior", "check_ids", "spec_ref",
+                     "design_ref", "rtl_ref", "verification_ref", "stimulus_ref",
+                     "tb_ref", "evidence_ref", "verdict", "reason", "suggested_side"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["verdict", "points"],
+  "additionalProperties": false
+}

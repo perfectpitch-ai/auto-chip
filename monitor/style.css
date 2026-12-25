@@ -18,6 +18,8 @@
   --board: calc(var(--row) * var(--rows) + 44px);
 }
 :root.legacy {--rows:9; --plan-rows:3fr}
+:root:is(.dual,.collab) {--rows:8}
+:is(.dual,.collab) .stages {grid-template-rows:1fr 6fr 1fr}
 * {box-sizing: border-box}
 [hidden] {display:none !important}
 body {
@@ -75,6 +77,67 @@ h2 {font-size:16px; font-weight:590; letter-spacing:.2px}
 .legend span:nth-child(5)::before {background:#53647a}
 #reuse-key::before {background:#86b4fb}
 .legend:has(#reuse-key:not([hidden])) {gap:12px}
+/* 两个颜色只标记任务归属，完成、执行、受阻仍用原状态图标。 */
+#workflow [data-author=design], #workflow [data-actor=design], #dispatch [data-actor=design] {--author:#6bc8ff}
+#workflow [data-author=verification], #workflow [data-actor=verification], #dispatch [data-actor=verification] {--author:#ffc085}
+#dispatch .recipient-role {color:var(--author,var(--muted))}
+:is(.dual,.collab) #workflow .legend {display:none}
+#authors {display:flex; align-items:center; gap:14px; margin-left:7px; padding-left:16px; border-left:1px solid #2b3849}
+#authors button {display:flex; gap:6px; align-items:center; font-size:12px; color:var(--author); white-space:nowrap}
+#authors button svg {width:16px; height:16px}
+#authors button small {font-size:11px; color:#a7b6cc; font-variant-numeric:tabular-nums}
+#authors button.active svg {filter:drop-shadow(0 0 4px var(--author))}
+#authors button:is(:hover,[aria-pressed=true]) {box-shadow:0 2px var(--author)}
+#authors button[aria-pressed=true] small {color:inherit}
+:is(.dual,.collab) #workflow #pair-timing {margin-left:auto}
+:is(.dual,.collab) #workflow a.inspect-link[href="#rtl"] {margin-left:0}
+#graph .node:is([data-actor=design],[data-actor=verification],[data-actor=debug],[data-actor=auditor])::before {
+  content:""; position:absolute; height:51%; width:3px; left:-1px; top:24.5%;
+  background:var(--author); border-radius:0 3px 3px 0
+}
+#graph .node.involved:not(.tracing,[data-state=RUNNING],[data-state=WAITING]) {
+  border-color:var(--author); background:color-mix(in srgb,var(--author) 9%,#0f1927)
+}
+#graph .node.outside:not(:hover,:focus-visible,.tracing,[data-state=RUNNING],[data-state=WAITING]) {opacity:.6}
+#graph #edges path[data-actor] {stroke:var(--author)}
+.node .sequence {display:flex; gap:4px; align-items:center}
+.sequence svg {width:12px; height:12px; color:#6e819e}
+.sequence span[data-state=DONE] {color:var(--author,var(--mint))}
+.sequence span[data-state=RUNNING] {color:var(--text); text-decoration:underline; text-underline-offset:2px}
+#handoffs {padding:5px 14px 11px; border-bottom:1px solid var(--edge); flex:none}
+#scope:has(+ #handoffs:not([hidden])) {margin-bottom:0}
+.handoff,.current-code {display:flex; align-items:center; gap:10px; font-size:12px; padding:7px 9px; border-radius:6px; text-decoration:none; color:#bfd0e5}
+.handoff small {font-size:11px; color:var(--author,#9db2ca)}
+.handoff span:last-of-type {margin-left:auto; color:var(--tone,var(--muted)); font-size:11px}
+.handoff svg,.current-code svg {width:13px; height:13px}
+a.handoff:hover,.current-code:hover {background:#1d2c40; color:white}
+.current-code {color:var(--cyan); width:100%; justify-content:space-between}
+@media (max-width:1170px) {
+  :is(.dual,.collab) #workflow>.panel:first-child .panel-head {gap:7px; padding-inline:14px}
+  #authors {gap:9px; padding-left:10px; margin-left:3px}
+  #authors button {gap:4px}
+}
+@media (min-width:816px) and (max-width:1080px), (max-width:670px) {
+  :is(.dual,.collab) #workflow>.panel:first-child .panel-head {flex-wrap:wrap; height:auto; padding-block:10px; gap:9px}
+  #authors {order:1; flex-basis:100%; justify-content:space-evenly; margin:0; border:none; padding:5px 0 0}
+  #authors button {gap:7px}
+}
+@media (min-width:816px) and (max-width:1080px) {
+  :is(.dual,.collab) #workflow {grid-template-rows:auto}
+  :is(.dual,.collab) #workflow #files {height:auto; min-height:0; max-height:calc(var(--board) + 85px)}
+}
+@media (max-width:580px) {
+  .node .sequence {justify-content:center}
+  :is(.dual,.collab) #workflow #pair-timing, :is(.dual,.collab) #workflow .inspect-link {font-size:11px; padding-inline:6px}
+  :is(.dual,.collab) #workflow>.panel:first-child .panel-head {padding-inline:10px; gap:6px}
+  :is(.dual,.collab) #graph .node:not(.single) {gap:5px}
+  :is(.dual,.collab) #graph .node:not(.single) .metric {font-size:10px}
+}
+@media (max-width:370px) {
+  :is(.dual,.collab) #workflow>.panel:first-child .panel-head>svg, :is(.dual,.collab) #workflow .inspect-link svg {display:none}
+  :is(.dual,.collab) #graph .node:not(.single) {gap:3px}
+  :is(.dual,.collab) #graph .node:not(.single) b {font-size:11px}
+}
 #replay {display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#94dffa; padding:4px}
 #replay svg {width:14px; height:14px; fill:currentColor}
 #replay:hover {color:white}
@@ -644,4 +707,68 @@ button.material:hover {background:#1b293b}
   #token-summary {gap:13px; margin-inline:12px}
   #model-usage {margin-inline:12px}
   .lane {grid-template-columns:118px minmax(12px,1fr) 52px 72px; font-size:10px}
+}
+
+/* 两位作者提交工程。仿真未达标时 Debug 查因，达标后独立审查。 */
+#workflow [data-author=debug],#workflow [data-actor=debug],#dispatch [data-actor=debug] {--author:#c5a3ff}
+#workflow [data-author=auditor],#workflow [data-actor=auditor],#dispatch [data-actor=auditor] {--author:var(--mint)}
+.audited #workflow>.panel:first-child .panel-head {height:auto; min-height:var(--head); flex-wrap:wrap; padding-block:10px; gap:8px}
+.audited #authors {margin:0; padding:0; border:0; gap:10px; flex-wrap:wrap; justify-content:space-evenly}
+.audited #authors button {gap:4px}
+.audited #authors button svg {display:none}
+#graph .branch {gap:7px; padding-inline:10px}
+#graph .branch small {font-size:11px}
+#graph .branch .metric {left:34px}
+#graph .audit-failed .state-icon {color:var(--red); border-color:#bb6578; background:#381f2a}
+#graph .audit-failed .metric {color:var(--red)}
+#exchange-log>.journey-link {padding-block:6px; text-decoration:none}
+@media (min-width:816px) and (max-width:1250px), (max-width:735px) {
+  .audited #authors {order:1; flex-basis:100%}
+}
+@container (max-width:184px) {
+  #graph .branch .artifacts {display:none}
+}
+@container (max-width:154px) {
+  #graph .branch small {font-size:10px}
+  #graph .branch b {font-size:12px}
+}
+.collab #authors {gap:10px; padding-left:10px; margin-left:2px}
+.collab #graph {column-gap:clamp(26px,3vw,50px)}
+.collab #edges .exchange-arrow {stroke:#8cb1d4; stroke-width:1.6}
+.collab #edges .bypass {stroke-dasharray:3 4}
+.collab #edges .bypass.linked {stroke:var(--mint); stroke-dasharray:none}
+.collab #edges .bypass-label {fill:#8db6ad}
+.collab .node[data-state=SKIPPED] {border-style:dashed; opacity:.7}
+#collab-log {background:#111e2e; border-bottom:1px solid #263a51; font-size:12px; flex:none}
+#collab-log summary {cursor:pointer; color:#c1dcf7; padding:11px 20px}
+#collab-log summary strong {font-weight:560}
+#exchange-count {color:#9cb7d1; margin-left:12px}
+#exchange-log {max-height:clamp(156px,24vh,300px); padding:0 18px 8px; overflow:auto; scrollbar-width:thin}
+.exchange-entry,.batch-entry {padding:10px 0; border-top:1px solid #273b52; overflow-wrap:anywhere}
+.exchange-entry b {display:block; margin:8px 0 3px; color:var(--author); font-weight:500}
+.exchange-entry p {color:#c7d5e8; white-space:pre-wrap; line-height:1.65}
+.exchange-entry .action-note {padding:6px 9px; margin:6px 0; border-left:2px solid #3b5168; background:#0b1521}
+.action-note strong {display:block; font-weight:540; color:#a7e3cb}
+.batch-entry p {margin:7px 0 4px; color:var(--text)}
+.batch-entry>span {display:block; color:var(--muted)}
+#dispatch :is(.batch-entry,.exchange-entry) {margin-top:12px; font-size:13px}
+@media (min-width:1081px) and (max-width:1260px), (min-width:671px) and (max-width:760px) {
+  .collab #workflow>.panel:first-child .panel-head {gap:6px; padding-inline:10px}
+  .collab #authors button svg {display:none}
+}
+@media (max-width:580px) {
+  .collab #authors {gap:5px; margin:0; padding-inline:0}
+  .collab #authors button {gap:4px}
+  .collab #graph .single[data-step="3.5.debug"] {width:min(79%,280px)}
+  .collab #graph .node[data-step="3.5.debug"] small {font-size:10px}
+  .audited #graph .branch {padding-inline:3px}
+  #graph .branch .metric {left:2px}
+  .audited #authors {display:grid; grid-template-columns:1fr 1fr; justify-items:center; gap:6px}
+}
+@media (max-width:370px) {
+  .audited #graph .branch .state-icon {display:none}
+}
+@media (max-width:395px) {
+  .collab #authors button svg {display:none}
+  .collab #authors button {font-size:11px}
 }

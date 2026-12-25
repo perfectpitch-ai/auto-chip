@@ -21,7 +21,7 @@ class VcsPromptTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.block = Path(tmp.name).resolve() / "block"
         self.ctl = Controller(self.block, FRAMEWORK)
-        self.ctl.initialize("vcs-prompt")
+        self.ctl.initialize("vcs-prompt", flow="classic")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 合成检查。")
         tools = artifacts.read_json(self.block / "config/tools.yaml")
         tools["environment"] = {"LICENSE_SERVER": "private-site.invalid", "TOKEN": "synthetic-secret"}

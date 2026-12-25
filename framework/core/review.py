@@ -145,7 +145,11 @@ def assignment(state, task):
     group = task['review_group']
     challenge = _challenge(state, group)
     common = COMMON[group]
-    specialty = FOCUS[group][int(task['id'][-1]) - 1]
+    if task['id'] == '3.5.check':
+        common = dict(common, implementation='按 SPEC、验证方案与约定观测核对 TB 及采样语义。仅据执行证据定位设计偏差。')
+        specialty = 'reproduction'
+    else:
+        specialty = FOCUS[group][int(task['id'][-1]) - 1]
     focus = common[specialty]
     if group == '3.5' and specialty == 'evidence':
         focus += '，结合静态检查深查 RTL/TB 实现语义与方案的一致性'
@@ -158,8 +162,8 @@ def assignment(state, task):
         loc = target['location']
         if loc and loc['path'] not in available:
             loc = None
-        refs = sorted({ref for h in issue['history'] for v in h.get('votes', [])
-                       for ref in v['evidence_refs'] if ref in available})
+        refs = sorted({ref for h in issue['history'] for v in h.get('votes', [h.get('diagnosis', {})])
+                       for ref in v.get('evidence_refs', []) if ref in available})
         questions.append(dict(issue_id=key, check_ids=target['check_ids'], feedback=target['feedback'],
                               config=target['config'], location=loc, evidence_refs=refs))
     return dict(common=common, specialty=specialty, focus=focus, questions=questions)
@@ -358,8 +362,11 @@ def adjudicate(ctx, item, records, gate):
     if challenge and challenge['snapshot'] != snapshot:
         raise HarnessError('初审和复核材料版本不同')
     cycle = state['review_cycles'].get(group, 0)
-    result = tally(records, group, gate, cycle, state['baseline']['configs']['workflow'],
-                   prior=prior, locked=challenge.get('locked'), rechecking=bool(challenge))
+    if state.get('flow') == 'dual' and group == '3.5' and item['deps'] == ['3.5.check']:
+        result = ballot.diagnose(records, gate, cycle, prior, bool(challenge))
+    else:
+        result = tally(records, group, gate, cycle, state['baseline']['configs']['workflow'],
+                       prior=prior, locked=challenge.get('locked'), rechecking=bool(challenge))
     result['snapshot'] = snapshot
     for row in result['issue_decisions']:
         if row.get('carried'):
@@ -383,7 +390,8 @@ def adjudicate(ctx, item, records, gate):
 
 
 def recheck(ctx, item, decision):
-    """同一材料下只重启本组三个独立评审，已形成多数的问题不再重复计票。"""
-    locked = {row['issue_id']: row for row in decision['issue_decisions'] if row['status'] == 'confirmed'}
+    """双 Agent 作者复核全部未决问题，经典流程保留已形成多数的结论。"""
+    locked = {row['issue_id']: row for row in decision['issue_decisions']
+              if row['status'] == 'confirmed' and 'votes' in row}
     ctx.invalidate(item['deps'])
     item['challenge'] = dict(attempt=item['attempt'], snapshot=decision['snapshot'], locked=locked)

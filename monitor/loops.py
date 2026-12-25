@@ -3,6 +3,11 @@ import hashlib
 import json
 import re
 
+if __package__:
+    from . import collab
+else:
+    import collab
+
 
 ROUTES = {"design": "3.1", "verification": "3.2", "revise_design_plan": "2.1",
           "revise_verification_plan": "2.2", "revise_interface": "2.3"}
@@ -15,10 +20,12 @@ MANUAL = {**{"replan-" + k: v for k, v in REPLAN.items()},
           "retest": ["3.3"]}
 REVIEWS = PANELS | {"3.5"}
 PAIRS = (AUTHORS, PANELS, {"3.1", "3.2"})
-STEPS = {"1", "3.3", "3.4", "3.5", "4"}.union(CHECKS, *PAIRS)
+STEPS = set(collab.STEPS).union(collab.UNIT_STEPS, CHECKS, *PAIRS)
 
 
 def _step(task):
+    if task == "3.5.check":
+        return "3.5"
     if task in ("2.3.request", "2.3.offer", "2.3.confirm"):
         return "2.3"
     group = task.split(".r", 1)[0]
@@ -76,23 +83,32 @@ class _Loop:
         self.gates = set()
         self.routes = []
         self.returning = False
+        # 详情与流程图共用同一次路径判定，不按 attempt 或整个时间窗猜测归属。
+        self.origins = {}
+        self.starts = []
+        self.returns = {}
 
-    def add(self, source, targets):
+    def add(self, source, targets, origin):
+        self.origins[source] = origin
+        if source == "3.5" and collab.identifier(origin.get("batch_id")):
+            self.row["batch_id"] = origin["batch_id"]
         self.gates.add(source)
         if source in AUTHORS and set(targets) == AUTHORS:
             self.gates.update(AUTHORS)
         self.routes.extend([source, t] for t in targets)
 
-    def decision(self, source):
+    def decision(self, source, entry):
         if source in self.gates:
+            self.returns[source] = entry
             self.gates.remove(source)
             self.returning = True
             self.row["closed"] = not self.gates
 
-    def start(self, step):
+    def start(self, step, index):
         # 一侧已经再次裁决时，下一轮的返修不能混入尚在等另一侧裁决的旧回路。
         if (self.returning or self.row["kind"] == "recheck") and step not in self.gates:
             return
+        self.starts.append(index)
         _append(self.row["steps"], step)
         for edge in self.routes:
             if edge[1] == step and edge not in self.row["edges"]:
@@ -103,6 +119,13 @@ class _Loop:
 
 
 def history(state, read=None):
+    return [loop.row for loop in traces(state, read)]
+
+
+def traces(state, read=None):
+    collaborative = state.get("flow") in collab.FLOWS
+    audit_batches = {b["batch_id"] for b in state.get("collab", {}).get("batches", [])
+                     if b.get("origin") == "audit" and collab.identifier(b.get("batch_id"))}
     events = [(event["at"], index, event) for index, event in enumerate(state.get("events", []), 1)
               if event.get("at") and event.get("event", "").startswith(
                   ("task_started:", "human_required", "human_resolution", "seed_extension_scheduled"))]
@@ -124,12 +147,15 @@ def history(state, read=None):
                     blocked.discard(source)
             # 回到原评审并作出新裁决，就结束这条路径。新裁决仍可能要求再次返工。
             for loop in opened:
-                loop.decision(source)
+                loop.decision(source, entry)
             opened = [loop for loop in opened if loop.gates]
-            if source in REVIEWS | CHECKS:
+            if source in REVIEWS | CHECKS and (not collaborative or source == "3.5"):
                 kind, targets = _review_targets(source, entry, blocked)
+                if state.get("flow") == "hierarchical" and source == "3.5" and kind == "repair":
+                    # 同一批也会供集成双方查阅。以首次真正启动的修复步骤判断是否先回派子线。
+                    targets = ["2.units", *targets]
                 if targets:
-                    pending[source] = kind, targets
+                    pending[source] = kind, targets, entry
                 else:
                     pending.pop(source, None)
             continue
@@ -137,6 +163,11 @@ def history(state, read=None):
         event = entry["event"]
         if event == "human_required":
             wait = index
+            continue
+        if collaborative and event in ("human_resolution", "seed_extension_scheduled"):
+            if entry.get("input_changed"):
+                pending.clear()
+                opened.clear()
             continue
         if event == "human_resolution":
             targets = ["1"] if entry.get("input_changed") else MANUAL.get(entry.get("route"))
@@ -147,31 +178,35 @@ def history(state, read=None):
                     loop.routes.clear()
                 owner = _wait_owner(read, state.get("run_id"), wait) if read and wait else None
                 if owner in REVIEWS | CHECKS | AUTHORS | {"1"} and targets[0] <= owner:
-                    pending[owner] = "manual", targets
+                    pending[owner] = "manual", targets, state["events"][wait - 1]
             wait = None
             continue
         if event == "seed_extension_scheduled":
-            pending["3.4"] = "seeds", ["3.4"]
+            pending["3.4"] = "seeds", ["3.4"], entry
             continue
 
         step = _step(event.split(":", 1)[1])
         if step not in STEPS:
             continue
         # 已决定但还在等对侧或被预算拦下的任务，直到出现启动事件才画。
-        for source, (kind, targets) in list(pending.items()):
+        for source, (kind, targets, origin) in list(pending.items()):
             if step not in targets:
                 continue
+            if "2.units" in targets:
+                targets = ["2.units"] if step == "2.units" else [k for k in targets if k != "2.units"]
             del pending[source]
             # 设计可先返修，验证仍在投票或补评。同一轮从首个返修启动合并至对齐开始。
             merge = source in PANELS and kind == "revise"
             loop = panel_revision if merge else None
             if loop is None:
                 loop = _Loop(kind)
-                result.append(loop.row)
+                result.append(loop)
                 opened.append(loop)
                 if merge:
                     panel_revision = loop
-            loop.add(source, targets)
+            loop.add(source, targets, origin)
+            if loop.row.get("batch_id") in audit_batches:
+                loop.row["origin"] = "audit"
         if step == "2.3":
             panel_revision = None
             # 未实际派发的作者返修只能属于本轮，不能等下一轮其他裁决启动作者再连边。
@@ -180,5 +215,5 @@ def history(state, read=None):
         for loop in opened:
             if loop is panel_revision and step in PANELS:
                 continue
-            loop.start(step)
+            loop.start(step, index)
     return result

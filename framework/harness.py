@@ -14,15 +14,17 @@ from core import VERSION
 from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from core import agent_runner, eda_runner, scope
-from core.controller import CLI_PROFILES, Controller, framework_hash
+from core.controller import CLI_PROFILES, FLOWS, Controller, framework_hash
 
 FRAMEWORK=Path(__file__).resolve().parent
 
 
-def doctor(block):
+def doctor(block, flow=None):
     cfg=configs(block)
     problems=[]
-    problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block)]
+    flow=Controller(block,FRAMEWORK).selected_flow(flow, cfg)
+    problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
+                                                           check_reviewers=flow=='classic')]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
     options=cfg['project'].get('assurance',{})
     if options.get('multi_model') and not cfg['agents'].get('reviewer_models'):
@@ -54,7 +56,7 @@ def doctor(block):
     from core.artifacts import INPUTS
     ignored=[name for key,name in INPUTS.items()
              if scope[key]=='not_provided' and (Path(block)/'inputs'/name).exists()]
-    return {'ready':not problems,'version':VERSION,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
+    return {'ready':not problems,'version':VERSION,'flow':flow,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
             'note':'doctor 仅检查配置与依赖；部署后还需 isolation-probe 和真实 Block 端到端验收。'}
 
 
@@ -65,6 +67,9 @@ def main(argv=None):
     for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe','scope-draft','add-seeds'):
         command=sub.add_parser(name)
         command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
+        if name in ('init', 'run', 'doctor'):
+            command.add_argument('--flow',choices=FLOWS,
+                                 help='collab 自主协作（默认），hierarchical 子模块并行与黑盒集成，dual 双 Agent 对齐，classic 三席独立评审。首次 run 固定。')
         if name=='init':
             command.add_argument('--name',required=True)
             command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
@@ -74,8 +79,9 @@ def main(argv=None):
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
         if name=='run':
             command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
-            command.add_argument('--until-stage',choices=['1','2'],help='在指定阶段通过时返回，不派发下一阶段')
+            command.add_argument('--until-stage',choices=['1','2'],help='1 在输入通过时返回，2 在 hierarchical 子线全部通过、collab 双方 Ready、dual 对齐或 classic 终检后返回')
         if name=='resume':
+            command.add_argument('--unit',help='hierarchical 恢复指定子模块，其余子线保留检查点')
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
             command.add_argument('--retry',action='store_true',help='创建新尝试；不使用同一个已结束外部作业')
@@ -91,7 +97,7 @@ def main(argv=None):
         if args.command=='status':
             result=Controller(block,FRAMEWORK).summary()
         elif args.command=='doctor':
-            result=doctor(block)
+            result=doctor(block, args.flow)
         elif args.command=='scope-draft':
             result=scope.draft(block,configs(block))
         elif args.command=='pause':
@@ -101,14 +107,14 @@ def main(argv=None):
         else:
             with lock(block):
                 scheduler=Controller(block,FRAMEWORK)
-                if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile)
+                if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile,flow=args.flow)
                 elif args.command=='add-seeds':
                     from core.seed_extension import schedule
                     result=schedule(scheduler,args.config,args.seed)
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
-                    result=scheduler.run(args.max_steps, until_stage=args.until_stage)
-                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None)
+                    result=scheduler.run(args.max_steps, until_stage=args.until_stage, flow=args.flow)
+                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,unit=args.unit)
                 elif args.command=='archive':
                     if not scheduler.state:raise HarnessError('尚未启动')
                     result=clean(block,scheduler.state,args.apply)

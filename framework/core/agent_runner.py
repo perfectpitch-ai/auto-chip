@@ -72,9 +72,15 @@ def _isolated(state):
     return "reviewer_models" in cfg["agents"] or policy.get("isolation", False)
 
 
+def independent(task):
+    """双 Agent 的 3.5.check 复用结果提交格式和锁定机制，由验证作者本人承担。"""
+    return (task.get("kind") == "review" and task["id"] != "3.5.check"
+            or task["id"] in ("3.5.audit", "2.split") or task["id"] in plan_history.INDEPENDENT)
+
+
 def task_config(config, task):
     """先在完整基线上核对凭据，再仅为本次评审选择模型，绝不改动基线。"""
-    if "reviewer_models" not in config:
+    if "reviewer_models" not in config or task["id"] == "3.5.check":
         return config
     match = re.fullmatch(r"(2\.4|2\.5|3\.5)\.r([123])", task["id"])
     if not match and task.get("kind") != "review":
@@ -91,11 +97,11 @@ def task_config(config, task):
 def _check_workspace(block, state, task):
     """角色身份来自阶段定义。不得将其他角色或旧尝试的路径替换为本次挂载。"""
     from .controller import definitions
-    original = definitions().get(task["id"])
+    original = definitions(state.get("flow", "classic")).get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
     expected = original["role_base"] + "-e" + str(state["epoch"])
-    if task["kind"] == "review" or task["id"] in plan_history.INDEPENDENT:
+    if independent(task):
         expected += "-a" + str(task["attempt"])
     if task["role"] != expected:
         raise NeedsHuman("任务角色、基线或评审尝试不一致")
@@ -160,19 +166,19 @@ def _audit_job(state, task, config, record):
     audit["status"] = "confirmed" if confirmed else "unverified"
 
 
-def run(block, framework, state, task):
+def run(block, framework, state, task, *, owner=None):
     baseline = state["baseline"]["configs"]["agents"]
     config = task_config(baseline, task)
-    reviewer = task.get("kind") == "review"
+    reviewer = task.get("kind") == "review" and independent(task)
     task["model_audit"] = dict(requested_model=config.get("model"), actual_model=None,
                                expected_model=agent_auth.expected_model(config) if config.get("model") else None,
                                strict=reviewer and "reviewer_models" in config, status="unavailable")
     isolated = _isolated(state)
     if isolated:
-        task["model_audit"]["probe"] = require_probe(block, framework, baseline)
+        task["model_audit"]["probe"] = require_probe(owner or block, framework, baseline)
         _check_workspace(block, state, task)
     reviewer_model = config["model"] if reviewer and "reviewer_models" in baseline else None
-    errors, key = _preflight(baseline, agent=True, block=block, reviewer_model=reviewer_model)
+    errors, key = _preflight(baseline, agent=True, block=owner or block, reviewer_model=reviewer_model)
     if errors:
         task["model_audit"]["error"] = "preflight_failed"
         raise NeedsHuman("；".join(errors))
@@ -191,11 +197,12 @@ def run(block, framework, state, task):
                 raise NeedsHuman("未启动的任务已有工作文件或提交，拒绝混用")
         base, outbox = prepare(block, framework, state, task)
     # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
-    fresh = reviewer or task['id'] in plan_history.INDEPENDENT or (isolated and task.get("mode") == "repair")
+    paired = state.get("flow") in ("collab","hierarchical","dual") and task.get("role_base") in ("design", "verification", "debug")
+    fresh = independent(task) or (isolated and not paired and task.get("mode") == "repair")
     scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
     if fresh:
         scope.extend([task["id"], task["attempt"]])
-    author = task['id'] in plan_history.AUTHORS
+    author = paired or task['id'] in plan_history.AUTHORS
     suffix = "" if key is None and not (isolated or fresh or author) else "-" + digest(scope)[:24]
     session_id = task["role"] + suffix
     session_home = Path(block)/"workspaces"/task["role"]/("session" + suffix)
@@ -250,10 +257,10 @@ JOB_KIND = 'agent'
 禁止静默退回宿主执行。镜像必须按摘要固定；只挂载本任务输入和输出。
 网络是否仅允许模型端点/许可证服务由部署者落实并明确确认。
 """
-def preflight(config, agent=False, *, block=None):
+def preflight(config, agent=False, *, block=None, check_reviewers=True):
     errors, _ = _preflight(config, agent, block=block)
     # doctor 一次检查所有独立凭据，实际派发仅读取所选评审位的凭据。
-    if agent:
+    if agent and check_reviewers:
         for model in config.get("reviewer_api_key_env", {}):
             try:
                 agent_auth.credential(config, block=block, reviewer_model=model)
@@ -463,7 +470,7 @@ def _reserve(ctx, task, *, checked_groups=None):
     if _isolated(ctx.state):
         if ctx.agent_backend is not None:
             raise NeedsHuman("启用隔离验收时不接受注入后端的模型或隔离声明")
-        require_probe(ctx.block, ctx.framework, ctx.state["baseline"]["configs"]["agents"])
+        require_probe(getattr(ctx, "owner", None) or ctx.block, ctx.framework, ctx.state["baseline"]["configs"]["agents"])
     budget=ctx.state['baseline']['configs']['project']['max_agent_calls']
     charged=task.get('charged_attempt')==task['attempt']
     if not charged and (budget is None or ctx.state['counters']['agent_calls']>=budget):
@@ -514,10 +521,20 @@ def _collect(ctx, task, packet, outbox):
     return record
 
 
+def _backend(ctx):
+    if ctx.agent_backend:
+        return ctx.agent_backend
+    if getattr(ctx, 'owner', None):
+        # 子线只在宿主读取父 Block 的凭据与探针，不把密钥复制到子工程。
+        from functools import partial
+        return partial(run, owner=ctx.owner)
+    return run
+
+
 def execute_task(ctx, task):
     """单步和串行路径与并行路径使用相同的预留与收件规则。"""
     _reserve(ctx, task)
-    packet, outbox = (ctx.agent_backend or run)(ctx.block, ctx.framework, ctx.state, task)
+    packet, outbox = _backend(ctx)(ctx.block, ctx.framework, ctx.state, task)
     return _collect(ctx, task, packet, outbox)
 
 
@@ -525,7 +542,7 @@ def _merge_session(current, original, worker, task):
     changes = {k: v for k, v in worker.items() if original.get(k) != v}
     if not changes:
         return
-    if task['kind'] == 'review' or task['id'] in plan_history.INDEPENDENT or len(changes) != 1:
+    if independent(task) or len(changes) != 1:
         raise NeedsHuman('本次任务不能更新其他角色的会话')
     name, value = next(iter(changes.items()))
     if (not (name == task['role'] or name.startswith(task['role']+'-'))
@@ -553,7 +570,7 @@ def execute_parallel(ctx, tasks, refill=None):
     def launch(pool, reserved):
         for task in reserved:
             state = copy.deepcopy(ctx.state)
-            future = pool.submit(ctx.agent_backend or run, ctx.block, ctx.framework,
+            future = pool.submit(_backend(ctx), ctx.block, ctx.framework,
                                  state, state['tasks'][task['id']])
             jobs[future] = task, state, ctx.state['sessions'].copy()
     reserved, failures = reserve(tasks)

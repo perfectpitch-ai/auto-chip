@@ -20,7 +20,7 @@ class OptionalInputTests(unittest.TestCase):
         self.block = Path(self.tmp.name) / 'block'
         self.backend = SyntheticBackend()
         self.controller = Controller(self.block, F, self.backend.agent, self.backend.eda)
-        self.controller.initialize('optional-test')
+        self.controller.initialize('optional-test', flow='classic')
         self.configure({'spec'})
 
     def tearDown(self):

@@ -1,4 +1,4 @@
-"""按问题计票。先锁定同一材料上的独立提议，再对每个事实和归因分别计票。"""
+"""逐项处理独立评审票或验证作者诊断，共用问题标识、执行门槛和返修路由。"""
 from collections import Counter
 from .artifacts import HarnessError, digest
 
@@ -83,8 +83,8 @@ def _resolve(row, gate, prior, legacy_pass):
         row.update(status='verified', measures={k: gate['measures'][k] for k in prior['check_ids']})
 
 
-def ballots(records, group, gate, prior, locked, legacy_pass):
-    """未提及不计反对。只沿用当前材料同一轮中无需复核的已锁定多数。"""
+def _collect(records, group, prior, locked):
+    """按精确目标合并新发现和对旧问题的答复，未提及的旧问题保留空答复。"""
     rows = {key: {'issue_id': key, 'target': i['target'], 'votes': []} for key, i in prior.items()}
     legacy_refs = {}
     for record in records:
@@ -111,6 +111,12 @@ def ballots(records, group, gate, prior, locked, legacy_pass):
                 raise HarnessError('复核票引用了非本轮问题: ' + key)
             rows[key]['votes'].append(_vote(record, vote['position'], vote['attribution'],
                                             vote['evidence_refs'], vote['rationale']))
+    return rows
+
+
+def ballots(records, group, gate, prior, locked, legacy_pass):
+    """未提及不计反对。只沿用当前材料同一轮中无需复核的已锁定多数。"""
+    rows = _collect(records, group, prior, locked)
     for key, row in rows.items():
         if key in locked:
             # 复核期间同一材料上的既定结论不能与新票合并；新的反证转人工。
@@ -130,6 +136,45 @@ def ballots(records, group, gate, prior, locked, legacy_pass):
         elif row['status'] == 'rejected':
             row['minority'] = [v['role'] for v in row['votes'] if v['position'] != 'reject']
     return list(rows.values())
+
+
+def diagnose(records, gate, supplement_rounds, prior, rechecking):
+    """双 Agent 流程只记录验证作者的一份诊断。程序独立判断执行门槛及问题关闭。"""
+    if len(records) != 1 or records[0]['packet']['task_id'] != '3.5.check':
+        raise HarnessError('双 Agent 结果归因须由本轮验证作者提交一次')
+    packet = records[0]['packet']
+    review = packet['review']
+    valid = eligible(packet)
+    # 执行未过门槛时按实际缺口补跑。执行通过时，未引执行证据的 ready 不能关闭旧问题。
+    if gate['passed'] and review['verdict'] == 'ready' and not any(
+            path.startswith('evidence/') for path in review['evidence_refs']):
+        valid = False
+    ready = valid and review['verdict'] == 'ready'
+    conflict = valid and review['fact_conflict']
+    rows = _collect(records if valid else [], '3.5', prior, {})
+    for key, row in rows.items():
+        responses = row.pop('votes')
+        if len(responses) > 1:
+            raise HarnessError('验证作者对同一问题重复归因: ' + key)
+        response = responses[0] if responses else {}
+        failed = sorted(set(row['target']['check_ids']) & set(gate['failures']))
+        row.update(diagnosis=response, failed_targets=failed, status='disputed', verdict=None)
+        cause = response.get('attribution')
+        confirmed = response.get('position') == 'confirm' and cause in ROUTES
+        if confirmed and cause in ('input', 'human'):
+            row.update(status='confirmed', verdict=cause)
+        elif gate.get('infra_error'):
+            row.update(status='awaiting_evidence')
+        elif conflict:
+            continue
+        elif confirmed:
+            row.update(status='confirmed', verdict=cause)
+        elif response.get('position') == 'reject' and not failed:
+            row.update(status='rejected')
+        elif not response and ready and 'findings' not in review and _prior_verification(prior[key], gate):
+            row.update(status='verified', measures={k: gate['measures'][k] for k in prior[key]['check_ids']})
+    result = dict(verdict=None, issue_decisions=list(rows.values()))
+    return _route(result, gate, supplement_rounds, rechecking, conflict, 'ready' if ready else None, dual=True)
 
 
 def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
@@ -155,6 +200,12 @@ def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
                 row.update(status='awaiting_evidence', verdict=None)
             elif not rechecking and (len(row['counts']) > 1 or conflict):
                 row.update(status='disputed', verdict=None)
+    return _route(result, gate, supplement_rounds, rechecking, conflict, majority, dual=False)
+
+
+def _route(result, gate, supplement_rounds, rechecking, conflict, verdict, *, dual):
+    """两种归因共用补证、人工出口、先返修方案再修实现和硬性验收规则。"""
+    rows = result['issue_decisions']
     confirmed = [r for r in rows if r['status'] == 'confirmed']
     needs_human = next((r for r in confirmed if r['verdict'] in ('input', 'human')), None)
     pending = [r['issue_id'] for r in rows if r['status'] == 'disputed']
@@ -164,9 +215,10 @@ def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
     elif gate.get('infra_error'):
         result.update(action='supplement' if supplement_rounds < 1 else 'human',
                       reason='执行异常或证据不足，禁止消耗实现修复轮次')
-    elif pending or conflict or (not confirmed and majority not in POSITIVE):
+    elif pending or conflict or (not confirmed and verdict not in POSITIVE):
         reason = ('逐项确认事实与归因: ' + ','.join(pending) if pending else
-                  '评审提出需核实的事实或证据冲突' if conflict else '没有有效多数，或结论为证据不足')
+                  '评审提出需核实的事实或证据冲突' if conflict else
+                  '验证作者的诊断或执行证据引用不足' if dual else '没有有效多数，或结论为证据不足')
         result.update(action='human' if rechecking else 'supplement', reason=reason, recheck=True)
     elif confirmed:
         # 方案变化会使本轮实现失效。先改方案，未派发的实现问题留在账本等待新版本复核。
@@ -175,7 +227,8 @@ def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
         batches = {}
         for row in selected:
             batches.setdefault(row['verdict'], []).append(row['issue_id'])
-        reason = f'{len(selected)} 项问题分别获得有效多数，按归因合并派发'
+        basis = '由验证作者诊断' if dual else '分别获得有效多数'
+        reason = f'{len(selected)} 项问题{basis}，按归因合并派发'
         if len(selected) < len(confirmed):
             reason += '。方案变更后重新核实实现问题'
         result.update(action='revise' if revisions else 'repair', batches=batches,
@@ -183,8 +236,10 @@ def decide(records, group, gate, supplement_rounds, prior, locked, rechecking):
         if len(selected) == 1:
             result['issue_id'] = selected[0]['issue_id']
     elif not gate['passed']:
+        reason = '硬性验收条件未满足，验证作者不能豁免: ' if dual else '硬性验收条件未满足，多数票不能豁免: '
         result.update(action='supplement' if supplement_rounds < 1 else 'human',
-                      reason='硬性验收条件未满足，多数票不能豁免: ' + ','.join(gate['failures']))
+                      reason=reason + ','.join(gate['failures']))
     else:
-        result.update(action='advance', verdict=majority, reason='有效多数通过，逐项异议已处理且本阶段门槛满足')
+        reason = '验证作者确认就绪，逐项问题已关闭且硬性验收通过' if dual else '有效多数通过，逐项异议已处理且本阶段门槛满足'
+        result.update(action='advance', verdict=verdict, reason=reason)
     return result

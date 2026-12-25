@@ -140,7 +140,7 @@ class PlanHistory(unittest.TestCase):
         self.s.agent_backend = agent
         first = self.s.run(100)
         self.assertEqual(first['wait']['failed_tasks'], ['2.4.r2'])
-        self.assertFalse(any(x.startswith('feedback/') for t in definitions().values() for x in t['sources']))
+        self.assertFalse(any(x.startswith('feedback/') for t in definitions('classic').values() for x in t['sources']))
         self.s = Controller(self.block, fixture.F, agent, self.backend.eda)
         self.s.resume('retry failed seat', retry=True)
         result = self.s.run(100)

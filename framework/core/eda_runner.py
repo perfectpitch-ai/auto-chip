@@ -13,7 +13,9 @@ from tools.tool_driver import INFRA_KINDS, error_kind
 
 
 def source_fingerprint(state):
+    # 根因与独立审查均在执行后提交，不参与生成被审工程的指纹。
     return digest({key:value['sha256'] for key,value in state['artifacts'].items()
+                   if not (state.get('flow') in ('collab','hierarchical') and key in ('contracts/debug-batch.json', 'contracts/spec-audit.json'))
                    if key.startswith(('engineering/','contracts/')) or key in ('docs/详细设计方案.md','docs/验证方案.md')})
 
 

@@ -1,4 +1,6 @@
 {
+  "flow": "collab",
+  "max_sync_rounds": 6,
   "reviewers": 3,
   "minimum_score": 5,
   "majority": 2,

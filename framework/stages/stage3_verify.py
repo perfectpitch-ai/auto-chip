@@ -10,10 +10,12 @@ from .stage2_plan import DP, VP, OBS, ACC, revise
 
 DESIGN_ISSUES = 'docs/设计实现问题清单.md'
 VERIFICATION_ISSUES = 'docs/验证实现问题清单.md'
+RESULT_OPTIONS = ['ready','design','verification','input','revise_design_plan',
+                  'revise_verification_plan','revise_interface','inconclusive','human']
 
 
-def definitions():
-    items = [
+def implementation_tasks():
+    return [
         task('3.1','agent','design-impl','design_impl',['2.6'],[DP],
              ['engineering/design/*',DESIGN_ISSUES], '依据已批准方案和 AGENTS.md 中的 RTL 编码规范实现并自查 RTL 与观测适配，阻塞记录后进入 3.5。'),
         task('3.2','agent','verification-impl','verification_impl',['2.6'],[VP],
@@ -23,6 +25,10 @@ def definitions():
         task('3.4','eda','executor','',['3.3'],['engineering:*',VP,ACC,'?input:verification_constraints'],[],
              '执行验证与回归；任何结束状态在保存执行结果与覆盖率信息后进入 3.5。'),
     ]
+
+
+def definitions():
+    items = implementation_tasks()
     sources=ORIGINALS+['?'+DP,'?'+VP,'?'+OBS,'?'+ACC,'engineering:*','evidence:*','repairs:*',
                        '?'+DESIGN_ISSUES,'?'+VERIFICATION_ISSUES,
                        '?issues/design-impl.json','?issues/verification-impl.json',
@@ -32,8 +38,7 @@ def definitions():
         items.append(task('3.5.r'+str(i),'review','result-'+str(i),'result_reviewer',
                           ['3.1','3.2','3.3','3.4'],sources,[],
                           '独立审查本轮现有材料。实现/检查未完成也应审查；未执行不得视为通过。',
-                          review_options=['ready','design','verification','input','revise_design_plan',
-                                          'revise_verification_plan','revise_interface','inconclusive','human'],review_group='3.5'))
+                          review_options=RESULT_OPTIONS.copy(),review_group='3.5'))
     items.append(task('3.5','decision','scheduler','',['3.5.r1','3.5.r2','3.5.r3'],[],[],
                       '结果评分、归因、投票与停止条件判断',review_group='3.5'))
     return items
@@ -52,6 +57,10 @@ def implementation_problem(ctx,item,reason):
     value={'task_id':item['id'],'attempt':item['attempt'],'basis_hash':item['basis_hash'],
            'outcome':item.get('outcome'),'reason':reason}
     ctx.artifact('issues/'+side+'-impl.json',a.canonical(value),item)
+    if ctx.state.get('flow') == 'dual' and side == 'design':
+        # 只传实现状态，设计作者的自由文本留在本侧。
+        public = {k:value[k] for k in ('task_id','attempt','outcome')}
+        ctx.artifact('issues/design-status.json',a.canonical(public),item)
     if name not in item.get('output_map',{}):
         ctx.artifact(name,a.issue_document(name[5:-3],item,reason or '未报告阻塞'),item)
     if item.get('mode')=='repair':
@@ -60,7 +69,7 @@ def implementation_problem(ctx,item,reason):
             ctx.artifact(repair,a.issue_document(repair[5:-3],item,reason or '本轮修复未提交完整工程'),item)
     # Both implementations may finish independently, but incomplete engineering
     # must not be executed or silently replaced by the previous passing revision.
-    if item.get('outcome')!='COMPLETE':
+    if any(ctx.state['tasks'][k].get('outcome')=='BLOCKED' for k in ('3.1','3.2')):
         for key in ('3.3','3.4'):
             ctx.state['tasks'][key].update(status='SKIPPED',outcome='NOT_RUN')
 
@@ -166,10 +175,27 @@ def repair_batches(ctx, batches, gate, manual_feedback=None):
                 target['sources'].append(name)
         if repair not in target['outputs']:
             target['outputs'].append(repair)
-        target['purpose'] = '按已批准方案和本侧代码处理全部受控反馈，逐项记录修复情况，不改变原始要求或检查门槛。'
+        target['purpose'] = '按已确认方案和本侧代码处理全部受控反馈，逐项记录修复情况，不改变原始要求或检查门槛。'
         if side == 'design':
             target['purpose'] += '修复后的完整 RTL 须按 AGENTS.md 中的 RTL 编码规范自查。'
     return True
+
+
+def freeze_delivery(ctx,item):
+    # Freeze the actual container tool entry and configured adapter sources
+    # along with engineering, so delivery does not point to a mutable host script.
+    ctx.artifact('replay/tool_driver.py',(ctx.framework/'tools/tool_driver.py').read_bytes(),item)
+    for path in sorted((ctx.framework/'adapters').rglob('*')):
+        if path.is_file():
+            raw=a.safe_file(ctx.framework/'adapters',str(path.relative_to(ctx.framework/'adapters'))).read_bytes()
+            ctx.artifact('replay/adapters/'+str(path.relative_to(ctx.framework/'adapters')),raw,item)
+    ctx.artifact('replay/README.md',
+        '# 固定工具执行入口\n\n在原有镜像中运行 python3 /harness-tools/tool_driver.py。\n'
+        '只读挂载本目录到 /harness-tools、adapters/ 到 /adapters，冻结工程到 /source，\n'
+        '对应 evidence/raw/ 中的 job.json 到 /job/job.json；创建新可写 /work。\n'
+        '镜像、网络和资源配置见 replay.json。工具重放生成新结果，不改本交付验收结论。\n',item)
+    ctx.complete(item)
+    ctx.state['approved_snapshot']=a.freeze_manifest(ctx.block,ctx.state)
 
 
 def result_review(ctx,item):
@@ -188,20 +214,7 @@ def result_review(ctx,item):
     ctx.artifact('docs/'+name+'.md',body,item)
     action=decision['action']
     if action=='advance':
-        # Freeze the actual container tool entry and configured adapter sources
-        # along with engineering, so delivery does not point to a mutable host script.
-        ctx.artifact('replay/tool_driver.py',(ctx.framework/'tools/tool_driver.py').read_bytes(),item)
-        for path in sorted((ctx.framework/'adapters').rglob('*')):
-            if path.is_file():
-                raw=a.safe_file(ctx.framework/'adapters',str(path.relative_to(ctx.framework/'adapters'))).read_bytes()
-                ctx.artifact('replay/adapters/'+str(path.relative_to(ctx.framework/'adapters')),raw,item)
-        ctx.artifact('replay/README.md',
-            '# 固定工具执行入口\n\n在原有镜像中运行 python3 /harness-tools/tool_driver.py。\n'
-            '只读挂载本目录到 /harness-tools、adapters/ 到 /adapters，冻结工程到 /source，\n'
-            '对应 evidence/raw/ 中的 job.json 到 /job/job.json；创建新可写 /work。\n'
-            '镜像、网络和资源配置见 replay.json。工具重放生成新结果，不改本交付验收结论。\n',item)
-        ctx.complete(item)
-        ctx.state['approved_snapshot']=a.freeze_manifest(ctx.block,ctx.state)
+        freeze_delivery(ctx,item)
     elif action=='human':
         ctx.wait(item,decision['reason'],'input' if decision['verdict']=='input' else 'decision')
     elif action=='repair':
@@ -217,6 +230,17 @@ def result_review(ctx,item):
 
 
 def execute(ctx,item):
+    if item['id']=='3.5.check':
+        # 设计侧的私有说明只交给人。双方已经完成收件，SPEC 争议不消耗实现修复次数。
+        conflicts = []
+        for key in ('3.1','3.2'):
+            author = ctx.state['tasks'][key]
+            notes = author.get('record',{}).get('packet',{}).get('notes','')
+            if author.get('outcome')=='BLOCKED' and notes.lstrip().startswith('SPEC'):
+                conflicts.append(key+' '+notes)
+        if conflicts:
+            ctx.wait(item, '；'.join(conflicts), 'spec')
+            return
     if item['kind']=='decision':
         result_review(ctx,item)
     elif item['kind'] in ('agent','review'):

@@ -1,0 +1,193 @@
+"""按实际同步与派发恢复协作视图，区分交流轮次、返修批次和任务版本。"""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import collab
+import comparison
+import interactions
+import loops
+import metrics
+import quality
+import server
+
+
+class CollabTests(unittest.TestCase):
+    def test_live_only_for_current_author_round_and_nondecreasing_sequence(self):
+        saved = dict(round=2, batch_id="B1", seq=5, events=[], pool=[], board={}, blocked=[])
+        state = dict(flow="collab", status="RUNNING", run_id="test", epoch=1,
+                     tasks={"3.2": dict(status="RUNNING")},
+                     collab=dict(round=2, active_batch="B1", workspace=saved))
+        current = dict(saved, seq=6, events=[dict(seq=6, op="send", side="design", text="公开消息",
+                                                  private="私有", round=2)])
+        live = dict(run_id="test", epoch=1, round=2, batch_id="B1", workspace=current, receipts=["私有"])
+
+        def view(payload):
+            def read(path, limit):
+                self.assertEqual(path, "runs/test/collab/live.json")
+                self.assertEqual(limit, collab.LIVE_LIMIT+1)
+                return payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            return collab.summary(state, read)["workspace"]
+
+        result = view(live)
+        self.assertTrue(result["live"])
+        self.assertEqual(result["events"][0]["text"], "公开消息")
+        self.assertNotIn("私有", json.dumps(result, ensure_ascii=False))
+        self.assertTrue(view(dict(live, workspace=saved))["live"])
+        for change in [dict(run_id="other"), dict(epoch=0), dict(round=1), dict(batch_id="B2"),
+                       dict(workspace=dict(current, seq=4)), dict(workspace=dict(current, batch_id="B2")),
+                       dict(checksum="tampered"), dict(workspace=None)]:
+            self.assertFalse(view(dict(live, **change))["live"])
+        for invalid in (b"{", b" " * (collab.LIVE_LIMIT+1)):
+            self.assertEqual(view(invalid)["seq"], 5)
+        state["status"] = "PAUSED"
+        self.assertFalse(view(live)["live"])
+        state["status"] = "RUNNING"
+        state["tasks"] = {"3.2": dict(status="DONE"), "3.5.debug": dict(status="RUNNING")}
+        self.assertFalse(view(live)["live"])
+
+    def test_pool_owner_is_distinct_from_suggestion_and_receipt(self):
+        issue = dict(issue_id="I1", batch_id="B1", check_ids=["C1"], ledger_ids=["I1"],
+                     suggested_side="verification", owners=["design"], status="claimed",
+                     root_cause="时序不符", evidence_refs=["私有"], notes="私有")
+        work = dict(seq=2, round=2, batch_id="B1", pool=[issue],
+                    events=[dict(seq=1, op="claim", issue_id="I1", side="design", batch_id="B1", notes="私有"),
+                            dict(seq=2, op="private", side="design", text="私有")],
+                    board={"接口": dict(version=2, confirmed=["verification"], author="verification",
+                                      text="已更新", notes="私有")}, blocked=["白板待确认 接口 v2"])
+        tasks = {k: dict(attempt=2, repair_origin="B1", pool_ids=["I1"], issue_ids=[]) for k in collab.AUTHORS}
+        state = dict(flow="collab", tasks=tasks, collab=dict(round=2, workspace=work))
+        visible = collab.workspace(state, None)
+        self.assertNotIn("私有", json.dumps(visible, ensure_ascii=False))
+        self.assertEqual(visible["pool"][0]["owners"], ["design"])
+        self.assertEqual(visible["board"]["接口"]["confirmed"], ["verification"])
+        self.assertEqual(len(visible["events"]), 1)
+        self.assertIn("认领 1/1", collab.progress(state, "3.1", "RUNNING", visible)["summary"])
+        self.assertIn("认领 0/1", collab.progress(state, "3.2", "RUNNING", visible)["summary"])
+        self.assertEqual(comparison._dispatch(state, "task_started:3.2"), ("3.2-a2", {"I1"}, "B1"))
+        issue["owners"].append("verification")
+        self.assertEqual(collab.workspace(state, None)["pool"][0]["owners"], ["design", "verification"])
+
+    def test_default_flow_and_untagged_checkpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            block = Path(d)
+            (block / "config").mkdir()
+            (block / "config/workflow.yaml").write_text("{}")
+            project = block / "config/project.yaml"
+            project.write_text("{}")
+            view = server.snapshot(block)
+            self.assertEqual(view["flow"], "collab")
+            self.assertEqual([n["id"] for n in view["nodes"]], list(collab.STEPS))
+            self.assertFalse((block / "state").exists())
+            project.write_text('{"assurance":{"multi_model":true}}')
+            self.assertEqual(server.snapshot(block)["flow"], "classic")
+            project.write_text("{}")
+            (block / "state").mkdir()
+            (block / "state/state.json").write_text(json.dumps(dict(
+                status="READY", run_id="test", tasks={}, artifacts={})))
+            self.assertEqual(server.snapshot(block)["flow"], "classic")
+            (block / "state/state.json").write_text(json.dumps(dict(
+                status="READY", run_id="test", flow="collab", tasks={"3.5.debug": dict(status="SKIPPED")},
+                artifacts={})))
+            self.assertNotIn("3.5.audit", [n["id"] for n in server.snapshot(block)["nodes"]])
+
+    def test_audit_whitelist_and_skipped_recheck(self):
+        row = dict(id="F1", requirement_id="R1", verdict="FAIL", reason="原" * 1700,
+                   behavior="值" * 900, suggested_side="both", check_ids=["C:1", "非法/编号"],
+                   spec_ref="sources/BlockSPEC.md#L7", design_ref="docs/详细设计方案.md#L1",
+                   rtl_ref="engineering/design/../私有.sv#L1", verification_ref="/私有/验证方案.md#L1",
+                   stimulus_ref="engineering/verification/tb.sv#L7", tb_ref="engineering/verification/tb.sv#L12",
+                   evidence_ref="evidence/raw/3.4-a7/simulate-base-1/vcs/simulate.log#L1", notes="私有")
+        record = dict(round=3, attempt=7, points=[row], verdict="FAIL", batch_id="B1", notes="私有")
+        task = dict(status="DONE", attempt=7)
+        state = dict(flow="collab", run_id="test", tasks={"3.5.audit": task},
+                     events=[dict(event="agent_budget_reserved:3.5.audit")], collab=dict(audits=[record]))
+        public, = collab.summary(state)["audits"]
+        self.assertNotIn("私有", json.dumps(public, ensure_ascii=False))
+        point, = public["points"]
+        self.assertEqual((len(point["behavior"]), len(point["reason"])), (800, 1600))
+        self.assertEqual(point["check_ids"], ["C:1"])
+        for key in collab.AUDIT_REFS:
+            self.assertEqual(point[key], "" if key in ("rtl_ref", "verification_ref") else row[key])
+        self.assertEqual(quality._review(state)["audit"]["failed"], 1)
+        self.assertIn("审查未通过", collab.progress(state, "3.5.audit", "DONE")["summary"])
+        task.update(status="SKIPPED", attempt=8)
+        self.assertEqual(quality._review(state)["audit"], dict(calls=1, status="SKIPPED", job=None,
+                                                               verdict=None, points=None, failed=None))
+        self.assertEqual(collab.summary(state)["audits"], [public])
+
+    def test_exchange_and_public_files_hide_private_submission(self):
+        msg = dict(ready=True, message="本轮同步", notes="私有说明",
+                   actions=[dict(issue_id="BUG-A", action="no_change", reason="本侧不变", notes="私有说明")])
+        batch = dict(batch_id="B-01", issues=[dict(issue_id="BUG-A", evidence_refs=["私有说明"])],
+                     deferred=["F-2"])
+        note = dict(round=1, batch_id=None, design=msg, verification=dict(msg, ready=False))
+        state = dict(flow="collab", collab=dict(round=2, messages=[note], batches=[batch]),
+                     run_id="test", status="READY", tasks={"3.2": dict(attempt=1)},
+                     artifacts={key: dict(task_id="3.2", attempt=1, sha256="a"*64)
+                                for key in (*collab.OUTPUTS, "docs/验证方案.md", "contracts/acceptance.json")})
+        public = collab.summary(state)
+        self.assertNotIn("私有说明", json.dumps(public, ensure_ascii=False))
+        self.assertEqual(public["messages"][0]["design"], dict(message="本轮同步", ready=True,
+                         actions=[dict(issue_id="BUG-A", action="no_change", reason="本侧不变")]))
+        self.assertEqual(public["batches"][0]["issues"][0]["ledger_ids"], ["BUG-A"])
+        self.assertEqual(public["batches"][0]["deferred"], ["F-2"])
+        self.assertEqual(collab.progress(state, "3.2", "DONE")["summary"], "第 2 轮 · 已提交，待同步")
+        files = server.files_for(state)
+        self.assertEqual({f["name"] for f in files}, {"验证方案.md", "acceptance.json"})
+        self.assertTrue(all(f["node"] == "3.2" for f in files))
+
+    def test_discussions_in_a_batch_and_same_issue_in_another_batch(self):
+        repair = dict(stage="3.5", at="00", action="repair", batch_id="B-01",
+                      batches={"design": ["BUG-A"], "verification": ["BUG-A"]})
+        discuss = dict(stage="3.sync", at="04", action="discuss")
+        ready = dict(stage="3.sync", at="08", action="advance")
+        done = dict(stage="3.5", at="12", action="advance")
+        seq = [(1, "3.1"), (2, "3.2"), (3, "3.sync"), (5, "3.1"), (6, "3.2"), (7, "3.sync"),
+               (9, "3.3"), (10, "3.4"), (11, "3.5")]
+        events = [dict(event="task_started:"+key, at=f"{i:02d}") for i, key in seq]
+        state = dict(flow="collab", events=events, decisions=[discuss, ready])
+        self.assertEqual(loops.history(state), [])
+        self.assertIn("继续协作", interactions._decision(discuss))
+        state["decisions"] = [repair, discuss, ready, done]
+        loop, = loops.traces(state)
+        self.assertEqual(loop.row["batch_id"], "B-01")
+        self.assertTrue(loop.row["closed"])
+        self.assertEqual(loop.row["edges"], [["3.5", "3.1"], ["3.5", "3.2"]])
+        self.assertEqual(loop.row["steps"], [["3.1", "3.2"], ["3.sync"], ["3.1", "3.2"], ["3.sync"],
+                                              ["3.3"], ["3.4"], ["3.5"]])
+
+        def snapshot(index):
+            attempt = 2 if index < 4 else 3
+            batch = "B-02" if index == 5 else "B-01"
+            task = dict(attempt=attempt, repair_origin=batch, issue_ids=["BUG-A"])
+            dispatch = comparison._dispatch(dict(flow="collab", tasks={seq[index-1][1]: task}),
+                                            events[index-1]["event"])
+            return {}, {}, dispatch
+
+        service = comparison.Comparisons(None, None, server.public_path)
+        link, = service._issue_links(loop, {}, [], {"BUG-A": False}, {"BUG-A": True}, snapshot,
+                                     None, [(key, None) for _, key in seq])
+        self.assertEqual(link["dispatches"], ["3.1-a2", "3.2-a2", "3.1-a3"])
+        self.assertTrue(link["closed"])
+
+    def test_debug_is_independent_and_skipping_does_not_create_a_call(self):
+        state = dict(flow="collab", run_id="test", status="READY", tasks={})
+        state["tasks"]["3.5.debug"] = dict(status="SKIPPED", attempt=1)
+        state["tasks"]["3.5"] = dict(status="DONE")
+        state["decisions"] = [dict(stage="3.5", action="advance")]
+        self.assertEqual(quality._review(state)["diagnosis"]["status"], "SKIPPED")
+        meter = metrics.Metrics(None, server.TASK_STEP)
+        self.assertEqual(meter.collect(state)["usage"]["jobs"], 0)
+        state["tasks"]["3.5.debug"].update(status="DONE")
+        state["events"] = [dict(event=op + ":3.5.debug")
+                           for op in ("task_started", "agent_budget_reserved", "task_boundary")]
+        data = meter.collect(state)
+        self.assertEqual([s["id"] for s in data["stages"]], ["1", "3", "4"])
+        self.assertEqual([s["id"] for stage in data["stages"] for s in stage["steps"]],
+                         [key for key in collab.STEPS if key != "3.5.audit"])
+        self.assertNotIn("audit", quality._review(state))
+        self.assertEqual({a["actor"]:a["usage"]["jobs"] for a in data["actors"]},
+                         {"design":0, "verification":0, "debug":1, "input_check":0})
+        self.assertEqual(quality._review(state)["diagnosis"]["job"], "3.5.debug-a1")

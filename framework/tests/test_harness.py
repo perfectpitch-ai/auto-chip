@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 F=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(F))
-from core.artifacts import Store, clean
+from core.artifacts import INPUTS, Store, clean
 from core.artifacts import prepare, allowed_sources
 from core.artifacts import HarnessError, configs, read_json, safe_file, write_json
 from core.review import tally, identify_issue, evaluate_progress, stop_reason
@@ -21,6 +21,7 @@ from core.eda_runner import acceptance_gate, source_fingerprint, collect_tool
 from core.review import sanitize
 from core.agent_runner import container_args
 from core.controller import Controller
+from core.scope import IDENT
 from core.artifacts import collect
 from core.artifacts import validate
 
@@ -52,6 +53,42 @@ class SyntheticBackend:
         self.fail_rounds=fail_rounds;self.coverage=coverage;self.false_ready=false_ready
         self.coverage_steps=coverage_steps;self.regressions=0;self.agent_calls=[]
 
+    @staticmethod
+    def _collab_actions(base, task):
+        batch = base/'input/feedback/batch.json'
+        if not batch.is_file():
+            return []
+        side = {'3.1':'design', '3.2':'verification'}[task['id']]
+        actions = []
+        for issue in read_json(batch)['issues']:
+            fix = issue['suggested_side'] in (side, 'both')
+            actions.append(dict(issue_id=issue['issue_id'], action='fix' if fix else 'no_change',
+                                reason='修正本侧首拍时序' if fix else '已核对本侧采样和时序，无需改动'))
+        return actions
+
+    @staticmethod
+    def _spec_audit(inputs):
+        """根据授权矩阵与当前材料生成合成审查，检查点身份跨轮保持不变。"""
+        matrix = read_json(inputs/'contracts/acceptance.json')
+        points = []
+        for row in matrix['requirements']:
+            source = 'sources/' + INPUTS[row['source']]
+            lines = (inputs/source).read_text().splitlines()
+            line = next((i for i, text in enumerate(lines, 1) if row['id'] in IDENT.findall(text)), None)
+            if line is None:
+                continue
+            points.append(dict(id='POINT-%03d' % (len(points) + 1), requirement_id=row['id'],
+                               behavior=row['id'] + ' 对应的输入和输出行为', check_ids=row['checks'],
+                               spec_ref=source + '#L' + str(line),
+                               design_ref='docs/详细设计方案.md#L5',
+                               rtl_ref='engineering/design/dut.sv#L3',
+                               verification_ref='docs/验证方案.md#L5',
+                               stimulus_ref='engineering/verification/dut.sv#L4',
+                               tb_ref='engineering/verification/dut.sv#L5',
+                               evidence_ref='evidence/regression.json#L1', verdict='PASS',
+                               reason='合成案例已关联当前两侧方案、代码和执行记录。', suggested_side='unknown'))
+        return dict(verdict='PASS', points=points)
+
     def agent(self,block,framework,state,task):
         self.agent_calls.append(task['id'])
         reference='REQ-001' if 'requirements' in state['baseline']['inputs'] else 'SPEC-001'
@@ -67,13 +104,34 @@ class SyntheticBackend:
                               'check_ids':['COV-CODE'] if self.coverage_steps else ['CHK-001'],
                               'fact_conflict':False,'feedback':feedback(reference)}
             return packet,outbox
+        collab = state.get('flow') == 'collab'
+        actions = self._collab_actions(base, task) if collab and task['id'] in ('3.1','3.2') else []
         for name in task['outputs']:
             if name.endswith('*'):
                 name=name[:-1]+'dut.sv'
-                content='// synthetic fixture only\n// task '+task['id']+' attempt '+str(task['attempt'])+'\nmodule dut; endmodule\n'
+                if actions and all(item['action']=='no_change' for item in actions):
+                    content=(base/'work'/name).read_text()
+                elif collab:
+                    source = ('module dut(input logic a, output logic y); assign y = a; endmodule\n'
+                              if task['id']=='3.1' else
+                              'module tb; logic a, y; dut u (.*);\n'
+                              "  initial begin a = 1'b1; #1;\n"
+                              '    assert (y == a); end\nendmodule\n')
+                    content='// synthetic fixture only\n// attempt '+str(task['attempt'])+'\n'+source
+                else:
+                    content='// synthetic fixture only\n// task '+task['id']+' attempt '+str(task['attempt'])+'\nmodule dut; endmodule\n'
+            elif collab and name in ('contracts/design-sync.json','contracts/verification-sync.json'):
+                content=json.dumps(dict(ready=True, message='按 SPEC 对齐', actions=actions))
+            elif collab and name=='contracts/debug-batch.json':
+                issue=dict(root_cause='复位后首拍输出滞后一拍', check_ids=['CHK-001'],
+                           evidence_refs=['evidence/regression.json'], suggested_side='design')
+                content=json.dumps(dict(issues=[issue], deferred=[]))
+            elif collab and name=='contracts/spec-audit.json':
+                content=json.dumps(self._spec_audit(base/'input'))
             elif name.startswith('docs/'):
                 headings=read_json(F/'templates/sections.json')[Path(name).stem]
-                content='# '+Path(name).stem+'\n\n'+'\n'.join('## '+h+'\n\n合成测试内容，引用 REQ-001；此文件不用于真实设计。\n' for h in headings)
+                cited = reference if collab else 'REQ-001'
+                content='# '+Path(name).stem+'\n\n'+'\n'.join('## '+h+'\n\n合成测试内容，引用 '+cited+'；此文件不用于真实设计。\n' for h in headings)
             elif name.endswith('acceptance.json'):
                 content=json.dumps(acceptance_spec(state['baseline']['inputs']))
             elif name.endswith(('observation-request.json','observation.json')):
@@ -132,7 +190,7 @@ class HarnessTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.block=Path(self.tmp.name)/'block'
         self.backend=SyntheticBackend()
         self.s=Controller(self.block,F,self.backend.agent,self.backend.eda)
-        self.s.initialize('unit-test')
+        self.s.initialize('unit-test', flow='classic')
         for name in ('Block需求.md','设计约束.md','验证约束.md'):(self.block/'inputs'/name).touch()
         for p in (self.block/'inputs').glob('*.md'):p.write_text('# '+p.stem+'\nREQ-001 SPEC-001 DC-001 VC-001 合成控制测试，不能用作实际设计。\n')
         cfg=read_json(self.block/'config/project.yaml');cfg.update(max_agent_calls=200,max_storage_bytes=100000000)
@@ -536,7 +594,8 @@ class HarnessTests(unittest.TestCase):
         write_json(self.block/'config/project.yaml',value)
         with self.assertRaises(HarnessError):configs(self.block)
         sections=read_json(F/'templates/sections.json')
-        self.assertEqual(len(sections),21)
+        self.assertEqual(len(sections),22)
+        self.assertIn('验证结果归因报告',sections)
         self.assertTrue(all((F/'templates'/(n+'.md')).is_file() for n in sections))
         self.assertFalse((F/'core/isolation.py').exists())
 

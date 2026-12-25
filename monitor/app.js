@@ -9,18 +9,41 @@ const labels = {
   PARTIAL: '部分完成', SKIPPED: '已跳过', BLOCKED: '受阻', FAIL: '执行失败',
   INFRA_ERROR: '环境异常', REUSED: '复用已批准结论',
 };
-const legacyParents = {
+const collabParents = {
+  '3.1':['1'], '3.2':['1'], '3.sync':['3.1','3.2'], '3.3':['3.sync'],
+  '3.4':['3.3'], '3.5.debug':['3.4'], '3.5':['3.5.debug'], '4':['3.5'],
+};
+const auditedParents = {...collabParents, '3.5.audit':['3.4'], '3.5':['3.5.debug','3.5.audit']};
+const dualParents = {
   '2.1': ['1'], '2.2': ['1'], '2.3': ['2.1', '2.2'],
-  '2.4': ['2.3'], '2.5': ['2.3'], '3.1': ['2.4'], '3.2': ['2.5'],
+  '3.1': ['2.3'], '3.2': ['2.3'],
   '3.3': ['3.1', '3.2'], '3.4': ['3.3'], '3.5': ['3.4'], '4': ['3.5'],
+};
+const legacyParents = {
+  ...dualParents, '2.4': ['2.3'], '2.5': ['2.3'], '3.1': ['2.4'], '3.2': ['2.5'],
 };
 const parents = {
   ...legacyParents, '2.3.judge': ['2.3'], '2.4': ['2.3.judge'], '2.5': ['2.3.judge'],
   '2.6': ['2.4', '2.5'], '3.1': ['2.6'], '3.2': ['2.6'],
 };
-const single = ['1', '2.3', '2.3.judge', '2.6', '3.3', '3.4', '3.5', '4'];
+const single = ['1', '2.split', '2.units', '2.3', '2.3.judge', '2.6', '3.sync', '3.3', '3.4', '3.5.debug', '3.5', '4'];
 const settled = state => state === 'DONE' || state === 'REUSED';
 const hasAudit = snapshot => snapshot.nodes.some(n => n.id === '2.6');
+const authorRoles = ['planner','design','verification','debug','auditor'];
+const byActor = snapshot => snapshot.flow==='dual' || isCollaborative(snapshot.flow);
+const handoffLabels = {
+  '2.3.request':'验证提需', '2.3.offer':'设计回应', '2.3.confirm':'验证确认',
+  '3.5.check':'验证归因', '3.5':'调度器复核',
+};
+function actorOf(task) {
+  return data.nodes.flatMap(n => n.parts || []).find(p => p.task === task)?.actor;
+}
+function authorSteps(author) {
+  return data.nodes.flatMap(n => n.parts || []).filter(p => p.actor === author);
+}
+function startsOf(parts) {
+  return parts.reduce((sum, p) => sum + p.starts, 0);
+}
 function stepLabel(id) {
   return id === '2.3.judge' ? '2.3 出口' : id;
 }
@@ -61,12 +84,36 @@ function icon(id) {
 
 function summary() {
   const {block, status, run_id, updated, nodes, acceptance} = data;
+  const dual = data.flow === 'dual', collab = isCollaborative(data.flow), hierarchical = data.flow==='hierarchical';
+  const legacy = !byActor(data) && !hasAudit(data);
+  const classes = document.documentElement.classList;
+  const audited = collab && !!auditNode(data);
+  if (classes.contains('legacy') !== legacy || classes.contains('dual') !== dual ||
+      classes.contains('collab') !== collab || classes.contains('audited') !== audited ||
+      classes.contains('hierarchical') !== hierarchical) {
+    classes.toggle('legacy', legacy);
+    classes.toggle('dual', dual);
+    classes.toggle('collab', collab);
+    classes.toggle('hierarchical', hierarchical);
+    classes.toggle('audited', audited);
+    $('graph').querySelectorAll('.node').forEach(button => button.remove());
+  }
+  $('flow-name').hidden = false;
+  $('flow-name').textContent = hierarchical ? 'hierarchical · 分层协作' :
+    collab ? 'collab · 协作' : dual ? 'dual · 双 Agent' : 'classic · 独立评审';
+  const timing = collab ? '协作时间轴' : dual ? '双 Agent 时间轴' : '评审时间轴';
+  $('pair-timing').lastChild.textContent = timing;
+  $('timing-title').textContent = $('review-link').textContent = timing;
+  $('review-view').setAttribute('aria-label', timing);
+  $('workflow').classList.toggle('completed', status === 'COMPLETE');
   document.title = block + ' · Auto-Chip';
   $('block').textContent = block;
   $('status').hidden = false;
   $('status').dataset.state = status;
   $('status').textContent = demoTimer ? '动效演示' : data.spec_wait ? 'SPEC 待用户决策' :
-    data.plan_ready ? '方案已冻结 · 待继续' : status === 'READY' ? '待继续' : labels[status] || status;
+    data.plan_ready ? (hierarchical ? '子模块通过 · 待集成' :
+      collab ? '双方 Ready · 待继续' : dual ? '已对齐 · 待继续' : '方案已冻结 · 待继续') :
+    status === 'READY' ? '待继续' : labels[status] || status;
   $('demo').hidden = !data.demo;
   $('replay').hidden = !latest.demo || latest.status !== 'COMPLETE';
   $('replay').replaceChildren(icon(demoTimer ? 'stop' : 'play'), demoTimer ? '结束演示' : '播放动效');
@@ -77,8 +124,10 @@ function summary() {
       month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false,
     });
   }
-  $('done').textContent = nodes.filter(n => settled(n.status)).length;
-  $('total').textContent = nodes.length;
+  const counted = nodes.filter(n => !collab || n.status !== 'SKIPPED');
+  $('done').textContent = counted.filter(n => settled(n.status)).length;
+  $('total').textContent = counted.length;
+  $('total').parentNode.title = collab ? '已完成步骤 / 本轮步骤（不含跳过）' : '已完成和已复用的步骤 / 全部步骤';
   $('reuse-key').hidden = !nodes.some(n => n.status === 'REUSED');
   const current = nodes.filter(n => ['RUNNING', 'WAITING'].includes(n.status));
   const next = nodes.filter(n => ['READY', 'PARTIAL'].includes(n.status));
@@ -92,7 +141,7 @@ function summary() {
   }
   $('detail').textContent = detail;
   $('detail').dataset.state = acceptance || '';
-  $('segments').replaceChildren(...nodes.map(n => {
+  $('segments').replaceChildren(...counted.map(n => {
     const bar = el('i');
     bar.dataset.state = n.status;
     bar.dataset.phase = phase(n);
@@ -109,6 +158,18 @@ function nodeDescription(n) {
 
 function metric(n) {
   const line = el('span', 'metric');
+  if (n.parts?.length > 1 && !['WAITING','BLOCKED','SKIPPED','FAIL','INFRA_ERROR'].includes(n.status)) {
+    line.classList.add('sequence');
+    for (const part of n.parts) {
+      if (line.childNodes.length) line.append(icon('arrow'));
+      const gate = part.task === '3.5' && n.status === 'DONE';
+      const stage = el('span','',gate ? n.progress.summary : handoffLabels[part.task]);
+      stage.dataset.actor = part.actor;
+      stage.dataset.state = part.status;
+      line.append(stage);
+    }
+    return line;
+  }
   const summary = n.progress?.summary || labels[n.status];
   for (const part of summary.split(/(\d+(?:\.\d+)?%|\d+\/\d+|\d+)/)) {
     if (part) line.append(/^\d/.test(part) ? el('strong', '', part) : part);
@@ -132,6 +193,14 @@ const purposes = {
   '3.5': '综合执行证据和评审意见，决定交付、补证或返工。',
   '4': '核对冻结版本，整理验收结论和交付清单。',
 };
+const dualPurposes = {
+  ...purposes,
+  '2.1': '设计 Agent 根据 SPEC 编写详细设计方案和首版 RTL。',
+  '2.2': '验证 Agent 根据 SPEC 编写验证方案、验收矩阵和首版 TB。',
+  '3.1': '原设计 Agent 按对齐结果定稿 RTL，并负责后续设计修复。',
+  '3.2': '原验证 Agent 按对齐结果定稿 TB，并负责后续验证修复。',
+  '3.5': '验证 Agent 根据执行证据归因，调度器复核验收门槛，决定交付、补证或返修。',
+};
 const tip = $('step-tip');
 let tipAnchor = null, tipTimer;
 
@@ -151,7 +220,9 @@ function updateTip() {
   $('tip-status').dataset.state = n.status;
   $('tip-status').dataset.phase = phase(n);
   $('tip-status').textContent = phases[phase(n)] || labels[n.status];
-  $('tip-purpose').textContent = n.id === '2.3' && !hasAudit(data) ? '双方确认观测信号、采样时机和接口约定。' : purposes[n.id];
+  $('tip-purpose').textContent = isCollaborative(data.flow) ? n.progress?.detail && !['3.3','3.4','4'].includes(n.id)
+    ? n.progress.detail : purposes[n.id] : data.flow === 'dual' ? dualPurposes[n.id] :
+    n.id === '2.3' && !hasAudit(data) ? '双方确认观测信号、采样时机和接口约定。' : purposes[n.id];
   const progress = n.progress || {};
   const result = ['3.3','3.4'].includes(n.id) ? progress.detail : '';
   const reason = n.status === 'WAITING' && data.wait;
@@ -220,6 +291,12 @@ function routeSteps() {
 }
 
 function loopName(loop) {
+  if (data.flow==='hierarchical' && loop.kind==='repair') {
+    return loop.edges.some(edge=>edge[1]==='2.units') ? '模块回派' : '集成修复';
+  }
+  if (loop.origin==='audit') return '审查返修';
+  if (loop.batch_id) return '同批返修';
+  if (isCollaborative(data.flow) && loop.kind === 'supplement') return '环境补跑';
   const targets = new Set(loop.edges.map(edge => edge[1]));
   if (loop.kind === 'revise') {
     const from = loop.edges[0][0];
@@ -229,7 +306,7 @@ function loopName(loop) {
   if (loop.kind === 'repair') {
     return targets.size > 1 ? '双侧修复' : targets.has('3.1') ? '设计修复' : '验证修复';
   }
-  return {supplement:'补充证据', recheck:'原组复核',
+  return {supplement:'补充证据', recheck:data.flow === 'dual' ? '验证侧复核' : '原组复核',
     seeds:'追加种子', manual:'人工回退'}[loop.kind];
 }
 
@@ -238,18 +315,20 @@ function loopBar() {
   $('loop').hidden = !loop;
   if (!loop) return;
   $('trace').hidden = !!demoTimer;
+  $('compare-loop').hidden = !!demoTimer;
   const total = data.loops.length;
   $('earlier').hidden = $('later').hidden = total < 2;
   $('earlier').disabled = roundIndex === 0;
   $('later').disabled = roundIndex === total - 1;
   $('round').textContent = '第 ' + (roundIndex + 1) + (total > 1 ? '/' + total : '') + ' 轮';
   $('loop-kind').textContent = loopName(loop);
-  const completed = loop.kind === 'seeds' ? '已重跑' :
+  const completed = loop.kind === 'seeds' ? '已重跑' : isCollaborative(data.flow) ? '已重验' : data.flow === 'dual' ? '已复核' :
     ['1','2.3','2.3.judge','2.6'].includes(loop.edges[0][0]) ? '已复查' : '已复评';
   $('loop-status').textContent = loop.closed ? completed :
     data.status === 'RUNNING' ? '进行中' : '未结束';
   $('route').replaceChildren();
   const trip = routeSteps();
+  $('loop-kind').title = trip.map(group => group.map(stepLabel).join(' / ')).join(' → ');
   trip.forEach((group, i) => {
     const step = el('span', '', group.map(stepLabel).join(' / '));
     step.title = group.map(id => data.nodes.find(n => n.id === id).title).join('、');
@@ -262,7 +341,31 @@ function loopBar() {
 
 function changeRound(delta) {
   roundIndex += delta;
+  if ($('comparison').open) history.replaceState(null,'','#loop-' + (roundIndex+1));
   graph();
+  insights.sync();
+}
+
+function authors(dual) {
+  $('authors').hidden = $('pair-timing').hidden = !dual;
+  if (!dual) return;
+  for (const control of $('authors').children) {
+    const author = control.dataset.author;
+    const parts = authorSteps(author);
+    control.hidden = !parts.length;
+    if (control.hidden) continue;
+    const scoped = {design:'集成设计',verification:'黑盒验证',auditor:'总审查'};
+    if (scoped[author]) control.childNodes[1].textContent =
+      (data.flow==='hierarchical' ? scoped[author] : author==='auditor' ? '独立审查' : DUAL_ACTOR_NAMES[author])+' ';
+    const total = startsOf(parts);
+    const label = DUAL_ACTOR_NAMES[author] + ' · 已启动 ' + total + ' 次任务，查看本侧步骤和文件';
+    control.title = label;
+    control.setAttribute('aria-label',label);
+    control.setAttribute('aria-pressed', selected === author);
+    control.classList.toggle('active', parts.some(p => p.status === 'RUNNING') && data.status === 'RUNNING');
+    control.querySelector('small').textContent = total + ' 次';
+    control.onclick = () => selectNode(selected === author ? null : author);
+  }
 }
 
 $('earlier').onclick = () => changeRound(-1);
@@ -271,19 +374,28 @@ $('later').onclick = () => changeRound(1);
 function graph() {
   stopTrace();
   loopBar();
-  const legacy = !hasAudit(data);
-  if (document.documentElement.classList.contains('legacy') !== legacy) {
-    document.documentElement.classList.toggle('legacy', legacy);
-    $('graph').querySelectorAll('.node').forEach(button => button.remove());
-  }
+  const dual = data.flow === 'dual', collab = data.flow === 'collab';
+  const hierarchical = data.flow === 'hierarchical';
+  authors(byActor(data));
   for (const [i, stage] of document.querySelectorAll('.stages div').entries()) {
+    if (i === 1) {
+      stage.firstElementChild.textContent = dual ? 'STAGE 02+03' : 'STAGE 02';
+      stage.lastChild.textContent = hierarchical ? '拆分与子模块' : dual ? '双 Agent 协作' : '方案与评审';
+    }
+    if (i === 2) {
+      stage.firstElementChild.textContent = collab ? 'STAGE 02+03' : 'STAGE 03';
+      stage.lastChild.textContent = hierarchical ? '顶层集成' : collab ? '协作与仿真' : '实现与验证';
+    }
+    stage.hidden = (dual && i === 2) || (collab && i === 1);
     stage.classList.toggle('current', data.nodes.some(n =>
-      Number(n.id[0]) === i + 1 && ['RUNNING', 'WAITING'].includes(n.status)));
+      (Number(n.id[0]) === i + 1 || (dual && i === 1 && n.id[0] === '3')) &&
+      ['RUNNING', 'WAITING'].includes(n.status)));
   }
   for (const n of data.nodes) {
     let button = $('step-' + n.id);
+    const branch = auditNode(data) && ['3.5.debug','3.5.audit'].includes(n.id);
     if (!button) {
-      button = el('button', single.includes(n.id) ? 'node single' : 'node');
+      button = el('button', branch ? 'node branch' : single.includes(n.id) ? 'node single' : 'node');
       button.id = 'step-' + n.id;
       button.dataset.step = n.id;
       bindTip(button);
@@ -295,19 +407,30 @@ function graph() {
     }
     const count = data.files.filter(f => f.node === n.id).length;
     const state = el('span', 'state-icon');
+    const auditFailed = n.id==='3.5.audit' && n.status==='DONE' &&
+      data.collab.audits?.find(a=>a.attempt===n.attempt)?.verdict==='FAIL';
+    button.classList.toggle('audit-failed',!!auditFailed);
     const action = phase(n);
     if (action) state.append(el('i'), el('i'), el('i'));
-    if (n.status === 'DONE') state.append(icon('check'));
+    if (auditFailed) state.textContent = '!';
+    else if (n.status === 'DONE') state.append(icon('check'));
     if (n.status === 'REUSED') state.append(icon('cycle'));
     if (['WAITING','BLOCKED','FAIL','INFRA_ERROR'].includes(n.status)) state.textContent = '!';
     if (n.status === 'SKIPPED') state.textContent = '–';
     if (['PAUSED','AWAITING_PEER'].includes(n.status)) state.textContent = 'Ⅱ';
-    const desc = nodeDescription(n) + ' · ' + count + ' 个文件';
+    const actors = [...new Set((n.parts || []).map(p => p.actor))];
+    const owner = actors.map(a => DUAL_ACTOR_NAMES[a]).join('、');
+    const desc = (owner ? owner + ' · ' : '') + nodeDescription(n) + ' · ' + count + ' 个文件';
+    const targeted = authorRoles.includes(selected) && actors.includes(selected);
+    button.dataset.actor = targeted ? selected : actors.length === 1 ? actors[0] : '';
+    button.classList.toggle('involved', targeted);
+    button.classList.toggle('outside', authorRoles.includes(selected) && !targeted);
     button.setAttribute('aria-label', desc);
     button.setAttribute('aria-pressed', selected === n.id);
     button.dataset.state = n.status;
     button.dataset.phase = action;
-    button.replaceChildren(state, el('small', '', stepLabel(n.id)), el('b', '', n.title));
+    const title = branch ? (n.id==='3.5.debug' ? 'Debug' : hierarchical ? '总审查' : '独立审查') : n.title;
+    button.replaceChildren(state, el('small', '', stepLabel(n.id)), el('b', '', title));
     if (action) {
       button.append(el('span', 'action', phases[action]));
     } else if (['FAIL', 'INFRA_ERROR', 'SKIPPED', 'BLOCKED', 'AWAITING_PEER'].includes(n.status)) {
@@ -370,6 +493,49 @@ function drawReturns(bounds, edges) {
   }
 }
 
+function drawCollab(bounds, edges) {
+  const rect = id => $('step-'+id).getBoundingClientRect();
+  const design = rect('3.1'), verification = rect('3.2');
+  const left = design.right-bounds.left+4, right = verification.left-bounds.left-4;
+  const mid = design.top+design.height/2-bounds.top;
+  // 双方通过同步点交换意见，交流次数和返修批次分开统计。
+  edges.push(svgPart('path','exchange-arrow',{d:
+    'M'+left+' '+(mid-3)+' H'+right+' l-4 -3 M'+right+' '+(mid+3)+' H'+left+' l4 3'}));
+  const skipped = id => $('step-'+id).dataset.state === 'SKIPPED';
+  const source = skipped('3.4') ? '3.3' : '3.4';
+  const target = skipped('3.4') && !skipped('3.5.debug') ? '3.5.debug' : '3.5';
+  const from = rect(source), to = rect(target);
+  // 有独立审查时，达标和未达标各走一侧。只有构建失败或环境异常才绕行。
+  if (auditNode(data)) {
+    if (!skipped('3.4') && !(skipped('3.5.debug') && skipped('3.5.audit'))) return;
+    const left = from.left-bounds.left+12, x = bounds.width/2;
+    const end = to.left-bounds.left+to.width/2;
+    const y = from.bottom-bounds.top, bottom = to.top-bounds.top;
+    const path = skipped('3.4') ?
+      'M'+left+' '+y+' v6 H10 V'+(rect('3.4').bottom-bounds.top+6)+' H'+end+' V'+bottom :
+      'M'+x+' '+y+' V'+bottom;
+    const line = svgPart('path','bypass',{d:path});
+    line.dataset.source = source;
+    line.dataset.target = target;
+    line.classList.add('linked');
+    edges.push(line);
+    return;
+  }
+  const skip = skipped('3.5.debug') || skipped('3.4');
+  const x = from.right-bounds.left-13, end = to.right-bounds.left-12;
+  const y = from.bottom-bounds.top, bottom = to.top-bounds.top;
+  const rail = Math.min(bounds.width-13, rect(skipped('3.4') ? '3.4' : '3.5.debug').right-bounds.left+28);
+  const bypass = svgPart('path','bypass',{d:
+    'M'+x+' '+y+' v6 H'+rail+' V'+(bottom-6)+' H'+end+' V'+bottom});
+  bypass.dataset.source = source;
+  bypass.dataset.target = target;
+  if (skip) bypass.classList.add('linked');
+  const label = svgPart('text','bypass-label',{x:rail+17,y:(y+bottom)/2+4});
+  label.textContent = $('step-'+source).dataset.state === 'INFRA_ERROR' ? '异常' : skipped('3.4') ? '失败' : '通过';
+  edges.push(bypass);
+  if (rail+36 < bounds.width) edges.push(label);
+}
+
 let drawnWidth, drawnHeight;
 function drawEdges() {
   if (!data || $('workflow').hidden) return;
@@ -378,8 +544,11 @@ function drawEdges() {
   drawnHeight = bounds.height;
   const edges = [];
   const loop = currentLoop();
-  const modern = hasAudit(data);
-  for (const [child, sources] of Object.entries(modern ? parents : legacyParents)) {
+  const audited = isCollaborative(data.flow) && !!auditNode(data);
+  const base = audited ? auditedParents : collabParents;
+  const graphParents = data.flow === 'hierarchical' ? moduleGraph(base) : data.flow === 'collab' ? base :
+    data.flow === 'dual' ? dualParents : hasAudit(data) ? parents : legacyParents;
+  for (const [child, sources] of Object.entries(graphParents)) {
     const target = $('step-' + child);
     const b = target.getBoundingClientRect();
     for (const source of sources) {
@@ -393,15 +562,18 @@ function drawEdges() {
       line.dataset.target = child;
       line.setAttribute('d', Math.abs(end - x) < 1 ? `M${x} ${y}V${bottom}` :
         `M${x} ${y} Q${x} ${mid} ${x+r} ${mid} H${end-r} Q${end} ${mid} ${end} ${bottom}`);
-      if (settled(from.dataset.state)) line.classList.add('linked');
+      const followed = settled(from.dataset.state) ||
+        (audited && from.dataset.state==='FAIL' && (child==='3.5.debug' || child==='3.5'));
+      if (followed && target.dataset.state !== 'SKIPPED') line.classList.add('linked');
+      if (from.classList.contains('involved') && target.classList.contains('involved')) line.dataset.actor = selected;
       if (from.dataset.state === 'REUSED' || target.dataset.state === 'REUSED') line.classList.add('reused');
       const returning = loop && !loop.closed && loop.edges.some(edge => edge[1] === child);
-      if (target.dataset.state === 'RUNNING' && settled(from.dataset.state) && !returning) {
+      if (target.dataset.state === 'RUNNING' && followed && !returning) {
         line.classList.add('live');
       }
       edges.push(line);
       // 两侧评审必须都完成，任一侧才可以开始实现。
-      if (!modern && child === '3.1') {
+      if (graphParents === legacyParents && child === '3.1') {
         const other = $('step-2.5');
         const right = other.getBoundingClientRect();
         const join = document.createElementNS(svgNS, 'path');
@@ -411,6 +583,7 @@ function drawEdges() {
       }
     }
   }
+  if (isCollaborative(data.flow)) drawCollab(bounds, edges);
   drawReturns(bounds, edges);
   $('edges').replaceChildren(...edges);
 }
@@ -444,12 +617,133 @@ function fileButton(file) {
   return button;
 }
 
+// 当前轮只链接已派发的任务。派发次数来自启动日志，不把流程失效产生的版本号当成次数。
+function handoffs(focus, author) {
+  const panel = $('handoffs');
+  const parts = author ? authorSteps(author) : focus?.parts?.length > 1 ? focus.parts : [];
+  panel.replaceChildren();
+  for (const part of parts) {
+    const node = data.nodes.find(n => n.parts.includes(part));
+    const task = handoffLabels[part.task] || node.title;
+    const row = el(part.dispatch ? 'a' : 'div','handoff');
+    if (part.dispatch) {
+      row.href = '#agents/' + part.dispatch;
+      row.title = '查看本轮交接 · ' + part.dispatch;
+    }
+    row.dataset.actor = part.actor;
+    row.dataset.state = part.status;
+    const state = part.status === 'RUNNING' && node.status !== 'RUNNING' ? node.status : part.status;
+    const who = author ? node.id : DUAL_ACTOR_NAMES[part.actor];
+    row.append(el('small','',who), el('span','',task), el('span','',labels[state] || state));
+    if (part.dispatch) row.append(icon('arrow'));
+    panel.append(row);
+  }
+  // 首稿与定稿共用工程路径。不要把最新代码当成 2.1 或 2.2 的历史版本。
+  const next = focus?.parts && {'2.1':'3.1','2.2':'3.2'}[focus.id];
+  if (next && data.files.some(f => f.node === next && f.kind === 'code')) {
+    const link = el('button','current-code','查看 ' + next + ' 最新 ' + (next === '3.1' ? 'RTL' : '验证工程'));
+    link.append(icon('arrow'));
+    link.onclick = () => selectNode(next);
+    panel.append(link);
+  }
+  panel.hidden = !panel.childElementCount;
+}
+
+function exchangeEntry(item) {
+  const entry = el('section','exchange-entry');
+  entry.append(el('strong','','第 '+item.round+' 轮'+(item.batch_id ? ' · '+item.batch_id : '')));
+  if (item.blocked?.length) entry.append(el('p','attention','待协调　'+item.blocked.join('、')));
+  for (const actor of ['design','verification']) {
+    const note = item[actor];
+    const label = el('b','',DUAL_ACTOR_NAMES[actor]+' · '+(note.ready ? 'Ready' : '继续协商'));
+    label.dataset.actor = actor;
+    entry.append(label,el('p','',note.message || '未留言'));
+    for (const reply of note.actions) {
+      const action = {fix:'修复',no_change:'无需改动',discuss:'继续讨论'}[reply.action];
+      const line = el('p','action-note');
+      line.append(journeyLink('#issue/'+encodeURIComponent(reply.issue_id),reply.issue_id,'small-ref'),
+        el('strong','',action+' · '+reply.action),reply.reason);
+      entry.append(line);
+    }
+  }
+  return entry;
+}
+
+function batchEntry(batch) {
+  const row = el('section','batch-entry');
+  const index = data.loops.findIndex(r=>r.batch_id === batch.batch_id);
+  const audit = batch.origin==='audit';
+  const name = batch.batch_id+' · '+(audit ? '独立审查 · '+batch.issues.length+' 个问题' : batch.issues.length+' 项根因');
+  row.append(index < 0 ? el('strong','',name) : journeyLink('#loop-'+(index+1),name));
+  for (const issue of batch.issues) {
+    const point = audit && auditIssueRoute(data.collab,batch.batch_id,issue);
+    if (point) row.append(journeyLink(point,[issue.point_id,issue.requirement_id].filter(Boolean).join(' · ') || '查看审查'));
+    const hint = {design:'设计侧',verification:'验证侧',both:'双方',unknown:'待确认'}[issue.suggested_side];
+    row.append(el('p','',issue.root_cause),el('span','','建议处理方　'+hint+' · '+issue.check_ids.join('、')));
+    const ticket = poolIssue(data.collab,batch.batch_id,issue.issue_id);
+    if (ticket) row.append(journeyLink(poolRoute(batch.batch_id,ticket.issue_id),
+      poolOwners(ticket)+' · '+poolStates[ticket.status]));
+    if (data.flow==='hierarchical') {
+      for (const route of issueRoutes(data.hierarchy.routes,{...issue,batch_id:batch.batch_id})) row.append(unitRepairLink(route));
+    }
+    const refs = el('div','issue-refs');
+    for (const id of issue.ledger_ids) refs.append(journeyLink('#issue/'+encodeURIComponent(id),id,'small-ref'));
+    row.append(refs);
+  }
+  if (batch.deferred.length) row.append(el('span','','暂缓处理　'+batch.deferred.join('、')));
+  return row;
+}
+
+function collaborationLog() {
+  const log = $('collab-log');
+  log.hidden = !isCollaborative(data.flow);
+  if (log.hidden) return;
+  const {messages,batches,audits=[]} = data.collab;
+  $('exchange-count').textContent = messages.length+' 轮同步 · '+batches.length+' 个返修批次'+(audits.length ? ' · '+audits.length+' 次审查' : '');
+  const content = $('exchange-log');
+  const scroll = content.scrollTop;
+  const fragment = document.createDocumentFragment();
+  for (const record of [...audits].reverse()) {
+    fragment.append(journeyLink(auditRoute(record.attempt),'独立审查 · '+auditSummary(record)));
+  }
+  const groups = new Map();
+  for (const note of [...messages].reverse()) {
+    if (!groups.has(note.batch_id)) groups.set(note.batch_id,[]);
+    groups.get(note.batch_id).push(note);
+  }
+  for (const batch of [...batches].reverse()) {
+    fragment.append(batchEntry(batch));
+    for (const note of groups.get(batch.batch_id) || []) fragment.append(exchangeEntry(note));
+  }
+  for (const note of groups.get(null) || []) fragment.append(exchangeEntry(note));
+  if (!messages.length && !batches.length) fragment.append(el('p','','双方首次同步后显示公开留言。'));
+  content.replaceChildren(fragment);
+  content.scrollTop = scroll;
+  if (log.dataset.forStep !== (selected || '')) {
+    log.open = ['3.sync','3.5.debug','3.5.audit','3.5','debug','auditor'].includes(selected);
+    log.dataset.forStep = selected || '';
+  }
+}
+
 function files(keepPosition = false) {
   const list = $('list');
   const scroll = keepPosition ? list.scrollTop : 0;
   const focus = data.nodes.find(n => n.id === selected);
-  $('scope').hidden = !focus;
-  if (focus) {
+  const author = byActor(data) && authorRoles.includes(selected) ? selected : null;
+  $('collab-related').hidden = !isCollaborative(data.flow) || !selected;
+  if (!$('collab-related').hidden) $('collab-related').href = collabTarget(selected);
+  $('collab-related').textContent = ['planner','2.split','2.units'].includes(selected) ? '查看模块分工' :
+    ['auditor','3.5.audit'].includes(selected) ? '查看功能点审查' : '查看协作';
+  $('scope').hidden = !focus && !author;
+  if (author) {
+    const parts = authorSteps(author);
+    $('focus-name').textContent = DUAL_ACTOR_NAMES[author];
+    $('focus-info').textContent = '累计启动 ' + startsOf(parts) + ' 次任务 · 下方为本轮状态';
+    $('focus-progress').textContent = isCollaborative(data.flow) ? data.nodes.find(n=>n.parts[0]?.actor===author)?.progress.detail :
+      author === 'design' ? '从 SPEC 编写方案和 RTL，回应接口需求并修复设计。' :
+      '从 SPEC 编写方案和 TB，确认接口、分析回归结果并修复验证工程。';
+    $('review-link').hidden = false;
+  } else if (focus) {
     $('focus-name').textContent = stepLabel(focus.id) + '  ' + focus.title;
     let info = (phases[phase(focus)] || labels[focus.status]) + '  ·  a' + focus.attempt;
     if (focus.total > 1 && focus.status !== 'REUSED') info += '  ·  子任务 ' + focus.finished + '/' + focus.total;
@@ -459,17 +753,23 @@ function files(keepPosition = false) {
     const reviewers = Object.entries(focus.activity || {}).filter(([key]) => /\.r\d+$/.test(key));
     if (reviewers.length) info += '  ·  ' + reviewers.map(([key, action]) =>
       key.split('.').pop() + ' ' + phases[action]).join(' / ');
-    $('focus-info').textContent = info;
+    const who = focus.parts?.length === 1 ? DUAL_ACTOR_NAMES[focus.parts[0].actor] : '';
+    $('focus-info').textContent = who ? who + ' · ' + info : info;
     $('focus-progress').textContent = focus.progress?.detail || focus.progress?.summary || '';
+    $('review-link').hidden = byActor(data) ? !focus.parts.some(p => authorRoles.includes(p.actor)) :
+      !['2.4','2.5','3.5'].includes(focus.id);
   }
+  handoffs(focus, author);
+  collaborationLog();
   document.querySelectorAll('#files .tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
-  const visible = data.files.filter(f => (!selected || selected === f.node) && (kind === 'all' || f.kind === kind));
+  const visible = data.files.filter(f => (author ? actorOf(f.producer) === author : !selected || selected === f.node)
+    && (kind === 'all' || f.kind === kind));
   $('count').textContent = visible.length;
   const content = document.createDocumentFragment();
   for (const n of [...data.nodes].reverse()) {
     const group = visible.filter(f => f.node === n.id);
     if (!group.length) continue;
-    if (!selected) {
+    if (!focus) {
       const heading = el('h3');
       heading.append(el('small', '', stepLabel(n.id)), n.title);
       content.append(heading);
@@ -479,7 +779,8 @@ function files(keepPosition = false) {
   }
   if (!visible.length) {
     const empty = el('p', 'empty');
-    const msg = kind !== 'all' ? '没有符合条件的文件' : focus ? '此步骤暂无可预览的产物' : '等待生成首份文件';
+    const msg = kind !== 'all' ? '没有符合条件的文件' : author ? '本侧尚未发布文件' :
+      focus ? '此步骤暂无可预览的产物' : '等待生成首份文件';
     empty.append(icon('folder'), msg);
     content.append(empty);
   }
@@ -512,7 +813,7 @@ function readReport(text) {
   flush();
 }
 
-async function preview(file) {
+async function preview(file, line) {
   hideTip();
   openFile = file.id;
   $('filename').textContent = file.name;
@@ -529,7 +830,27 @@ async function preview(file) {
     if (openFile !== file.id) return;
     $('notice').hidden = !result.truncated;
     const text = result.text ?? result.error;
-    if (response.ok && file.name.endsWith('.md')) {
+    if (response.ok && Number.isInteger(line) && file.kind==='code') {
+      const lines = text.split('\n');
+      const fragment = document.createDocumentFragment();
+      $('content').className = 'rtl-source';
+      let selectedLine;
+      lines.forEach((raw,i) => {
+        const row = el('div','rtl-code-line');
+        row.append(el('span','',i+1),el('code','',raw));
+        if (i+1 === line) {
+          row.classList.add('at-line');
+          selectedLine = row;
+        }
+        fragment.append(row);
+      });
+      $('content').replaceChildren(fragment);
+      if (selectedLine) selectedLine.scrollIntoView({block:'center'});
+      else {
+        $('notice').hidden = false;
+        $('notice').textContent = '所选位置超出当前源码预览范围。';
+      }
+    } else if (response.ok && file.name.endsWith('.md')) {
       $('toggle').hidden = false;
       $('toggle').onclick = () => {
         const reading = $('content').classList.toggle('reading');
@@ -538,7 +859,18 @@ async function preview(file) {
         else $('content').textContent = text;
         $('content').scrollTop = 0;
       };
-      $('toggle').click();
+      if (Number.isInteger(line) && line > 0 && line <= text.split('\n').length) {
+        const lines = text.split('\n'), mark = el('mark','preview-line',lines[line-1]);
+        $('content').replaceChildren(lines.slice(0,line-1).join('\n') + (line>1 ? '\n' : ''),mark,'\n'+lines.slice(line).join('\n'));
+        $('toggle').textContent = '排版';
+        mark.scrollIntoView({block:'center'});
+      } else {
+        if (Number.isInteger(line)) {
+          $('notice').hidden = false;
+          $('notice').textContent = '所选位置超出当前文档预览范围。';
+        }
+        $('toggle').click();
+      }
     } else {
       $('content').textContent = text;
     }
@@ -621,7 +953,7 @@ function showChanges(previous) {
     const row = $('list').querySelector('[data-id="' + file.id + '"]');
     if (row) row.animate([{backgroundColor:'#173c3b'}, {backgroundColor:'transparent'}],
       {delay:760, duration:1600});
-    const sender = demoTimer || file.producer === 'system' || file.producer === '2.3.judge' ? file.node :
+    const sender = demoTimer || isCollaborative(data.flow) || file.producer === 'system' || file.producer === '2.3.judge' ? file.node :
       file.producer.split('.').slice(0, 2).join('.');
     if (sent.has(sender)) continue;
     sent.add(sender);
@@ -647,15 +979,26 @@ function showChanges(previous) {
 
 function render(update, animate = true) {
   const previous = data;
-  const sameRun = previous && previous.run_id === update.run_id;
+  const sameRun = previous && previous.run_id === update.run_id && previous.flow === update.flow;
   if (!sameRun) { selected = null; kind = 'all'; }
-  if (!sameRun || previous.loops?.length !== update.loops?.length) {
-    roundIndex = (update.loops?.length || 0) - 1;
+  if (!sameRun || roundIndex >= update.loops.length || previous.loops?.length !== update.loops.length) {
+    roundIndex = requestedRound(update);
   }
-  data = update;
+  // 顶层步骤与子模块共用任务号，在流程图、交互和用量视图中标明集成职责。
+  data = update.flow==='hierarchical' ? {...update,nodes:update.nodes.map(n=>
+    integrationTitles[n.id] ? {...n,title:integrationTitles[n.id]} : n)} : update;
   summary();
+  if (collabRoute() && (!isCollaborative(data.flow) || (location.hash.startsWith('#collab/units') && data.flow!=='hierarchical'))) {
+    history.replaceState(null,'',data.flow==='collab' ? '#collab' : '#overview');
+    switchView();
+  }
+  collaboration.sync();
+  insights.sync();
   stats?.render();
-  if (!$('inbox').hidden) inbox.render();
+  if (!$('inbox').hidden) {
+    if (!sameRun) inbox.locate(location.hash.split('/')[1]);
+    inbox.render();
+  }
   else if (!$('workflow').hidden) {
     graph();
     files(sameRun);
@@ -678,20 +1021,29 @@ function stopDemo() {
 
 function playDemo(fromLoop = false) {
   if (!latest?.demo || latest.status !== 'COMPLETE') return;
-  const modern = hasAudit(latest);
+  const dual = latest.flow === 'dual', collab = isCollaborative(latest.flow), modern = hasAudit(latest);
   const reviewsDue = Object.fromEntries(latest.nodes
     .filter(n => ['2.4','2.5'].includes(n.id) && n.status !== 'REUSED')
     .map(n => [n.id, 'thinking']));
-  const rounds = [
+  const firstBranch = latest.loops[0]?.origin==='audit' || (!latest.loops.length && auditNode(latest)) ?
+    '3.5.audit' : latest.loops.length ? '3.5.debug' : null;
+  const rounds = collab ? [
+    {'1':'thinking'},
+    ...(latest.flow==='hierarchical' ? [{'2.split':'thinking'},{'2.units':'processing'}] : []),
+    ...Array.from({length:Math.max(1,latest.collab.messages.filter(m=>!m.batch_id).length)},()=>
+      [{'3.1':'writing','3.2':'tool'},{'3.sync':'deciding'}]).flat(),
+    {'3.3':'checking'}, {'3.4':'testing'},
+    ...(firstBranch ? [{[firstBranch]:'thinking'}] : []), {'3.5':'deciding'},
+  ] : [
     {'1':'thinking'}, {'2.1':'writing', '2.2':'thinking'}, {'2.3':'processing'},
-    ...(modern ? [{'2.3.judge':'thinking'}, reviewsDue, {'2.6':'thinking'}] :
+    ...(dual ? [] : modern ? [{'2.3.judge':'thinking'}, reviewsDue, {'2.6':'thinking'}] :
       [{'2.4':'thinking'}, {'2.5':'thinking'}]),
     {'3.1':'thinking', '3.2':'tool'},
     {'3.3':'checking'}, {'3.4':'testing'}, {'3.5':'deciding'},
   ];
   // 合成后端的故障注入轮次。只重走实际启动过的步骤，保留未退回的另一侧。
   const reviews = [];
-  const activity = Object.assign({}, ...rounds);
+  const activity = Object.assign({'3.5.audit':'thinking','3.5.debug':'thinking'}, ...rounds);
   for (const loop of latest.loops || []) {
     if (loop.kind !== 'repair' || !loop.closed) continue;
     const start = rounds.length;
@@ -704,11 +1056,15 @@ function playDemo(fromLoop = false) {
   const begin = fromLoop && reviews.length ? reviews[0].start - 1 : 0;
   const finished = new Set(rounds.slice(0, begin).flatMap(Object.keys));
   const sample = {
-    '1':'核对原始输入', '2.1':'编写设计方案', '2.2':'整理验收矩阵',
+    '2.split':'分配模块边界与需求', '2.units':'并行执行子模块协作与审查',
+    '1':'核对原始输入', '2.1':dual ? '编写方案与首版 RTL' : '编写设计方案',
+    '2.2':dual ? '编写方案与首版 TB' : '整理验收矩阵',
     '2.3':'对齐 1/3 · 设计回应', '2.3.judge':'判断返修与评审范围',
     '2.4':'已收评审 1/3', '2.5':'已收评审 2/3', '2.6':'对照原始输入逐条核对',
     '3.1':'待提交 RTL', '3.2':'待提交验证工程', '3.3':'正在构建与自检',
-    '3.4':'仿真中 · 覆盖率待采集', '3.5':'已收评审 2/3', '4':'核对冻结版本与证据',
+    '3.sync':'双方交换留言并同步 Ready', '3.5.debug':'只读分析失败证据','3.5.audit':'逐项核对 SPEC 与证据',
+    '3.4':'仿真中 · 覆盖率待采集', '3.5':collab ? '核对验收条件' : dual ? '验证侧分析执行结果' : '已收评审 2/3',
+    '4':'核对冻结版本与证据',
   };
   selected = null;
   kind = 'all';
@@ -727,11 +1083,22 @@ function playDemo(fromLoop = false) {
     const obsolete = new Set();
     for (const {loop, start, end} of reviews) {
       if (index === start && !sending) loop.steps.flat().forEach(id => finished.delete(id));
+      if (collab && index === start) {
+        finished.delete('3.5.debug');
+        finished.delete('3.5.audit');
+      }
       if (index < start) loop.steps.flat().forEach(id => obsolete.add(id));
       else if (index > end) loops.push(loop);
       else loops.push({...loop, closed:false, steps:loop.steps.slice(0, index - start + 1)});
     }
     const returnTo = reviews.find(r => r.start === index + 1);
+    const nextRepair = reviews.find(r=>r.start>index);
+    const auditFailure = collab && nextRepair?.loop.origin==='audit';
+    if (collab && round['3.1']) ['3.1','3.2','3.sync'].forEach(id=>finished.delete(id));
+    const visits = {};
+    for (const frame of rounds.slice(0, index + 1)) {
+      for (const id of Object.keys(frame)) visits[id] = (visits[id] || 0) + 1;
+    }
     if (finished.has('2.3.judge')) {
       for (const n of latest.nodes) if (n.status === 'REUSED') finished.add(n.id);
     }
@@ -739,20 +1106,34 @@ function playDemo(fromLoop = false) {
       const active = round[n.id];
       const done = finished.has(n.id);
       const old = obsolete.has(n.id);
-      const key = n.id === '2.3' ? '2.3.offer' : n.id;
-      let progress = done || (active && sending && ['3.3','3.4'].includes(n.id))
+      const key = n.id === '2.3' ? '2.3.offer' : dual && n.id === '3.5' && !sending ? '3.5.check' : n.id;
+      const skipped = collab && ['3.5.debug','3.5.audit'].includes(n.id) && !done && !active &&
+        (round['3.5'] || finished.has('3.5') || round['3.5.debug'] || round['3.5.audit']);
+      let progress = done || skipped || (active && sending && ['3.3','3.4'].includes(n.id))
         ? n.progress : {summary:active ? sample[n.id] : '等待执行'};
-      if (old && (done || (active && sending))) {
-        progress = {summary:n.id === '3.4' ? '发现不匹配 · 提交评审' : '本轮已提交'};
+      if (old && (done || (active && sending)) && !(auditFailure && n.id==='3.4')) {
+        progress = {summary:n.id === '3.4' ? (collab ? '仿真失败 · 待查因' : dual ? '发现不匹配 · 待归因' : '发现不匹配 · 提交评审') : '本轮已提交'};
+      }
+      if (skipped) progress = {summary:n.id==='3.5.audit' ? '未满足审查条件' : '仿真达标，无需查因'};
+      if (collab && n.id==='3.5.debug' && done) progress = {summary:'已提交根因分析'};
+      if (collab && n.id==='3.5.audit' && done) {
+        const record = latest.collab.audits?.[visits[n.id]-1];
+        if (record) progress = {summary:auditSummary(record)};
       }
       if (returnTo && n.id === '3.5' && sending) {
         progress = {summary:'退回 ' + returnTo.loop.edges.map(e => e[1]).join(' / ') + ' · ' + loopName(returnTo.loop)};
       }
       if (active && loops.length && ['3.1','3.2'].includes(n.id)) {
-        progress = {summary:sending ? '提交修复记录' : '按评审意见修复'};
+        progress = {summary:sending ? '提交修复记录' : collab ? '按同批问题协作' : dual ? '按反馈修复' : '按评审意见修复'};
       }
-      const failed = old && done && n.id === '3.4';
-      return {...n, status:failed ? 'FAIL' : done ? (n.status === 'REUSED' ? 'REUSED' : 'DONE') : active ? 'RUNNING' : 'PENDING',
+      const failed = old && done && n.id === '3.4' && !auditFailure;
+      // 动效演示按当前帧更新作者计数与交接状态，不提前显示最终定稿或后续返修。
+      const current = n.parts?.findIndex(p => p.task === key);
+      const parts = n.parts?.map(({task, actor}, i) => ({
+        task, actor, starts:(visits[n.id] || 0) - Number(!!active && i > current),
+        status:skipped ? 'SKIPPED' : done || (active && i < current) ? 'DONE' : active && i === current ? 'RUNNING' : 'PENDING',
+      }));
+      return {...n, parts, status:skipped ? 'SKIPPED' : failed ? 'FAIL' : done ? (n.status === 'REUSED' ? 'REUSED' : 'DONE') : active ? 'RUNNING' : 'PENDING',
         attempt:done && n.status === 'REUSED' ? n.attempt :
           rounds.slice(0, index).filter(r => r[n.id]).length + (done ? 0 : 1),
         progress, active:active ? [key] : [], finished:done ? n.total : 0,
@@ -764,11 +1145,10 @@ function playDemo(fromLoop = false) {
         play(index + 1, false);
       } else play(index, true);
     }, sending ? 1000 : 2200);
-    const visits = {};
-    for (const frame of rounds.slice(0, index + 1)) {
-      for (const id of Object.keys(frame)) visits[id] = (visits[id] || 0) + 1;
-    }
     render({...latest, loops, nodes, visits, status:'RUNNING', acceptance:null,
+      collab:collab ? {...latest.collab, batches:latest.collab.batches.slice(0,loops.length),
+        audits:latest.collab.audits?.slice(0,(visits['3.5.audit'] || 0)-Number(!!round['3.5.audit'])),
+        messages:latest.collab.messages.slice(0,(visits['3.sync'] || 0)-Number(!!round['3.sync']))} : undefined,
       files:latest.files.filter(f => finished.has(f.node) && !obsolete.has(f.node))}, index !== begin || sending);
   }
   play(begin, false);
@@ -783,6 +1163,7 @@ async function refresh() {
     const response = await fetch('/api/status', {signal:AbortSignal.timeout(5000)});
     const update = await response.json();
     if (!response.ok) throw new Error(update.error);
+    insights.stamp(response.headers.get('Date'));
     const first = !latest;
     const changed = JSON.stringify(update) !== JSON.stringify(latest);
     latest = update;
@@ -792,13 +1173,16 @@ async function refresh() {
     if (first && (replay === '1' || replay === 'loop')) playDemo(replay === 'loop');
     inbox?.sync();
     stats?.sync();
+    structure.sync();
     document.body.classList.remove('stale');
+    insights.sync();
     $('warning').hidden = !data.wait;
     $('warning').textContent = data.wait;
     $('connection').textContent = latest.status === 'RUNNING' ? '自动刷新 · 1 秒' : '自动刷新 · 3 秒';
     $('connection').parentElement.classList.remove('offline');
   } catch {
     document.body.classList.add('stale');
+    insights.offline();
     $('connection').textContent = '正在重连';
     $('connection').parentElement.classList.add('offline');
     $('warning').hidden = false;
@@ -833,14 +1217,45 @@ async function poll() {
 }
 const inbox = typeof createInbox === 'function' ? createInbox() : null;
 const stats = typeof createStats === 'function' ? createStats() : null;
+const insights = createInsights();
+const structure = createStructure();
+const collaboration = createCollaboration();
+document.addEventListener('pointerdown', event => {
+  const h = $('health');
+  if (h.open && h.classList.contains('compact') && !h.contains(event.target)) h.open = false;
+});
+$('health').addEventListener('keydown',event => {
+  if (event.key === 'Escape') $('health').open = false;
+});
+function requestedRound(snapshot) {
+  const last = snapshot.loops.length - 1;
+  const index = Number(location.hash.match(/^#loop-([1-9]\d*)(?:\/file-[0-9a-f]{64})?$/)?.[1]) - 1;
+  return index <= last ? index : last;
+}
 function switchView() {
-  const agents = inbox && location.hash === '#agents';
-  const metrics = stats && location.hash === '#metrics';
-  const hash = agents ? '#agents' : metrics ? '#metrics' : '#overview';
+  const agents = inbox && /^#agents(?:\/[\w.-]+)?$/.test(location.hash);
+  if (data?.flow==='collab' && location.hash.startsWith('#collab/units')) history.replaceState(null,'','#collab');
+  const collab = collabRoute() && (!data || isCollaborative(data.flow));
+  const metrics = stats && ['#metrics','#reviews'].includes(location.hash);
+  const reviews = location.hash === '#reviews';
+  const rtl = location.hash === '#rtl';
+  const quality = !!qualityPage();
+  const hash = collab ? '#collab' : agents ? '#agents' : metrics ? '#metrics' : quality ? '#quality' : '#overview';
   $('views').hidden = !inbox && !stats;
-  $('workflow').hidden = !!agents || !!metrics;
+  $('workflow').hidden = !!agents || !!metrics || quality || rtl || collab;
+  $('collab-view').hidden = !collab;
+  collaboration.sync();
+  $('rtl-view').hidden = !rtl;
+  if (!rtl) structure.hide();
+  $('quality-view').hidden = !quality;
   $('inbox').hidden = !agents;
-  $('statistics').hidden = !metrics;
+  $('statistics').hidden = !metrics || reviews;
+  $('review-view').hidden = !reviews;
+  $('timing-nav').hidden = !metrics;
+  for (const a of $('timing-nav').children) {
+    if (a.hash === location.hash) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
   for (const a of $('views').children) {
     if (a.hash === hash) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -848,14 +1263,22 @@ function switchView() {
   hideTip();
   stopTrace();
   $('transfers').replaceChildren();
+  if (data && location.hash.startsWith('#loop')) roundIndex = requestedRound(data);
+  insights.sync();
   if (!data) return;
-  if (agents) {
+  if (collab) {
+    const unit = location.hash.startsWith('#collab/units/') && matchMedia('(max-width:800px)').matches;
+    if (!unit && $('collab-view').getBoundingClientRect().top < 0) $('collab-view').scrollIntoView({block:'start'});
+  } else if (agents) {
+    inbox.locate(location.hash.split('/')[1]);
     inbox.render();
     inbox.sync();
+  } else if (rtl) {
+    structure.sync();
   } else if (metrics) {
     stats.render();
     stats.sync();
-  } else {
+  } else if (!quality) {
     graph();
     files(true);
   }

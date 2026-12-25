@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "ready": {"type": "boolean"},
+    "seen_seq": {"type": "integer", "minimum": 0},
+    "message": {"type": "string", "minLength": 1, "maxLength": 8000},
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "issue_id": {"type": "string", "minLength": 1, "maxLength": 96},
+          "action": {"enum": ["fix", "no_change", "discuss"]},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 2000}
+        },
+        "required": ["issue_id", "action", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["ready", "message", "actions"],
+  "additionalProperties": false
+}

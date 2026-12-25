@@ -126,6 +126,11 @@ def attach(ctx, task):
     if owner:
         history = _history(ctx.state, owner)
         latest = history.get('latest', {})
+        # dual 返修方案时一起修订本侧工程。固定上次快照，交新稿后仍可校验原任务依据。
+        if ctx.state.get('flow') == 'dual' and key in SIDE:
+            prefix = 'engineering/' + SIDE[key] + '/'
+            inputs.update({name:entry['sha256'] for name,entry in ctx.state['artifacts'].items()
+                           if name.startswith(prefix)})
         if key in ('2.3.request','2.3.offer') and history.get('alignment_feedback'):
             inputs['feedback/alignment-issues.json']=history['alignment_feedback']
         # 显式本轮稿优先于历史。request、offer、confirm 只用本侧材料与授权接口。
@@ -159,6 +164,8 @@ def sources(state, task):
     if key in AUTHORS:
         permit = {'previous/' + name for name in PRIVATE[AUTHORS[key]] | SHARED}
         permit.update({'diff/last-change.patch', 'diff/inputs.patch'})
+        if state.get('flow') == 'dual' and key in SIDE:
+            permit.update(name for name in package['files'] if name.startswith('engineering/'+SIDE[key]+'/'))
         if key in ('2.3.request','2.3.offer'):
             permit.add('feedback/alignment-issues.json')
     elif key in INDEPENDENT:

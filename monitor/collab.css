@@ -1,0 +1,175 @@
+/* 直接进入协作空间。概览的状态与工作区取自同一次只读快照。 */
+#collab-entry {
+  display:flex; align-items:center; gap:11px; margin:0 0 15px; padding:11px 17px;
+  background:linear-gradient(105deg,#11293b,#101d2d 60%,#122638); border:1px solid #274863;
+  border-radius:11px; text-decoration:none; font-size:13px; color:var(--cyan)
+}
+#collab-entry:hover {border-color:var(--cyan)}
+#collab-entry strong {font-weight:560; color:#d6efff}
+#collab-now {color:var(--mint); font-size:12px}
+#collab-entry.attention #collab-now {color:var(--amber)}
+#collab-counts {margin-left:auto; font-size:12px; color:#bbd2e9; font-variant-numeric:tabular-nums}
+#collab-related {font-size:12px; color:#86dafa; text-decoration:none; white-space:nowrap}
+#collab-related:hover {text-decoration:underline}
+#collab-view {padding-bottom:28px; font-variant-numeric:tabular-nums; --sub:#a4b8d0}
+.cs-toolbar,.cs-head,.cs-batches,.cs-confirm,.cs-meta,.cs-owner,.cs-event {
+  display:flex; align-items:center; gap:9px
+}
+.cs-toolbar {margin:0 2px 14px; gap:14px}
+.cs-toolbar>h2 {font-size:18px}
+#collab-source,.cs-grid .panel-head span {color:var(--sub); font-size:12px}
+#collab-tabs {margin-left:auto}
+#collab-tabs a {color:var(--sub); font-size:12px; padding:5px 14px; border-radius:6px; text-decoration:none}
+#collab-tabs a[aria-current],#collab-tabs a:hover {color:white; background:#22384d}
+#collab-blocked {margin-bottom:13px; color:#ffcf92; padding:10px 16px; border:1px solid #564431; background:#282117; border-radius:10px; font-size:13px; overflow-wrap:anywhere}
+.cs-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px}
+.cs-grid>.panel {display:flex; flex-direction:column; height:clamp(425px,calc(100dvh - 266px),825px); position:relative}
+.cs-grid .panel-head {padding-inline:18px; flex:none}
+.cs-grid .panel-head span {margin-left:auto}
+.cs-scroll {flex:1; padding:14px; overflow:auto; scrollbar-width:thin; scrollbar-color:#354a63 transparent; overflow-wrap:anywhere; font-size:13px; color:#c8d7ea}
+.cs-scroll:focus-visible {outline:1px solid var(--cyan); outline-offset:-2px}
+.cs-scroll p {white-space:pre-wrap; line-height:1.7}
+.cs-empty {max-width:260px; padding:30px 12px; margin:auto; text-align:center; color:var(--sub)}
+.cs-grid .cs-head {align-items:baseline; flex-wrap:wrap; gap:4px 9px; color:#e0edfc}
+.cs-grid :is(b,strong) {font-weight:550}
+.cs-grid time,.cs-grid small,.cs-meta,.cs-owner span {font-size:11.5px; color:var(--sub)}
+.cs-message {display:flex; flex-direction:column; align-items:flex-start; margin:0 0 18px; gap:6px; --ink:#6bc8ff; --bubble:#142a40}
+.cs-message .cs-head b {color:var(--ink); font-size:12px}
+.cs-message p {max-width:93%; background:var(--bubble); color:#e0ebfa; border-radius:3px 12px 12px; padding:10px 13px}
+.cs-message[data-side=verification] {align-items:flex-end; --ink:#ffc085; --bubble:#33291f}
+.cs-message[data-side=verification] p {border-radius:12px 3px 12px 12px}
+.cs-message[data-side=system] {--ink:var(--sub); --bubble:#1a2434; align-items:center}
+#chat-new {position:absolute; bottom:15px; left:50%; transform:translateX(-50%); border:1px solid #31516c; background:#0d2031; color:var(--cyan); padding:6px 11px; font-size:12px; border-radius:20px; box-shadow:0 2px 8px #0005}
+.cs-card {border:1px solid #293a4f; border-radius:10px; background:linear-gradient(135deg,#172434,#131e2c); padding:13px}
+.cs-card+.cs-card {margin-top:12px}
+.cs-card .cs-head strong {font-size:14px; min-width:0}
+.cs-card .cs-head code,.cs-status {margin-left:auto; color:var(--cyan); font:12px var(--mono)}
+.cs-meta {margin-top:4px}
+.cs-card>p {margin-block:9px}
+.cs-confirm,.cs-owner {flex-wrap:wrap; font-size:12px}
+.cs-confirm span {padding:2px 7px; border-radius:5px; color:var(--amber); background:#3b3022}
+.cs-confirm [data-confirmed=true] {color:var(--mint); background:#173532}
+.cs-history {margin-top:12px; border-top:1px solid #2a3a4d; font-size:12px; color:var(--sub)}
+.cs-history summary {padding-top:9px; cursor:pointer}
+.cs-history summary:hover {color:var(--cyan)}
+.cs-event {flex-wrap:wrap; padding:7px 0 0; gap:3px}
+.cs-event time {margin-left:auto}
+.cs-event p {color:#d1deef; padding:4px 10px; background:#0e1825; width:100%; border-radius:5px}
+.cs-batches {color:var(--sub); font-size:12px; margin:12px 15px 0; flex:none}
+#pool-batch {min-width:0; flex:1; border-radius:7px; background:#142335; color:#cde1f9; border:1px solid #30425a; padding:7px 8px; font:12px var(--mono)}
+.cs-status {font-size:12px; font-family:inherit; color:var(--cyan)}
+.cs-issue[data-status=verified] .cs-status {color:var(--mint)}
+.cs-issue:is([data-status=open],[data-status=reopened]) .cs-status {color:var(--amber)}
+.cs-owner {justify-content:space-between; gap:3px 8px; margin-bottom:8px; color:#e0edfc}
+.cs-focused {border-color:var(--cyan)}
+.cs-issue .issue-refs {min-width:0}
+.cs-issue .small-ref {white-space:normal; overflow-wrap:anywhere}
+#collab-view:not([data-pane=all]) .cs-grid {grid-template-columns:minmax(0,1fr)}
+#collab-view:not([data-pane=all]) .cs-scroll {padding-inline:clamp(14px,6vw,120px); font-size:14px}
+#collab-view[data-pane=chat] .panel:not(.cs-chat),
+#collab-view[data-pane=board] .panel:not(.cs-board),
+#collab-view[data-pane=pool] .panel:not(.cs-pool) {display:none}
+#collab-view[data-pane=audit] .cs-grid {display:none}
+#audit-entry,#audit-summary,.audit-heading {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+#audit-entry {
+  padding:11px 17px; margin-bottom:13px; background:#10252d; border:1px solid #284852;
+  border-radius:10px; color:#b6dacc; font-size:13px; text-decoration:none
+}
+#audit-entry:hover {border-color:var(--mint)}
+#audit-entry strong,#audit-entry svg {color:var(--mint)}
+#audit-history-count {margin-left:auto; font-size:12px}
+#audit-pane {overflow-wrap:anywhere}
+#audit-pane a {text-decoration:none}
+#audit-pane .panel-head {height:auto; min-height:var(--head); flex-wrap:wrap; padding-block:10px}
+#audit-pane label,#audit-state,#audit-list .req-option>small {font-size:12px; color:var(--sub)}
+#audit-pane label {margin-left:auto}
+#audit-round {font:inherit; font-size:13px; background:#122236; color:var(--text); border:1px solid #30425a; padding:6px; border-radius:7px}
+#audit-summary {padding:13px 23px; font-size:13px; background:linear-gradient(120deg,#14273b,#131d2a); color:#bfd0e6}
+#audit-summary strong {margin-right:auto}
+#audit-pane [data-verdict=PASS]:not(button) {color:var(--mint)}
+#audit-pane [data-verdict=FAIL]:not(button) {color:var(--red)}
+#audit-workspace {display:grid; grid-template-columns:clamp(276px,30%,365px) minmax(0,1fr); border-top:1px solid var(--edge)}
+.audit-index {display:flex; flex-direction:column; min-width:0; min-height:0; border-right:1px solid var(--edge)}
+#audit-filters {margin:0 18px 12px}
+#audit-filters button {flex:1 1 auto; padding-inline:3px; white-space:nowrap}
+#audit-list,#audit-point {overflow:auto; scrollbar-width:thin; scrollbar-color:#354a63 transparent}
+#audit-list {position:relative; flex:1 1 0}
+#audit-list .req-option p {color:#d6e2f1; font-size:13px; margin:5px 0 3px}
+#audit-list .req-option>small {font:11px var(--mono)}
+.audit-index,#audit-point {height:clamp(495px,calc(100dvh - 350px),780px)}
+#audit-point {padding:21px 25px}
+#audit-point:focus-visible {outline:1px solid var(--cyan); outline-offset:-2px}
+.audit-heading {font-size:13px}
+.audit-heading .journey-link {margin-left:auto}
+#audit-point h3 {font-size:16px; font-weight:550; line-height:1.75; margin:10px 0}
+#audit-point .issue-refs {font-size:12px; color:var(--sub)}
+#audit-point .issue-refs code {color:#cde0f4}
+.audit-trail {margin-top:9px}
+.audit-trail [aria-current] {color:#c2eaff; border-color:#3e8caa}
+.audit-reason {margin:17px 0; padding:13px 15px; font-size:13px; border-left:3px solid; background:#12212e; border-radius:0 8px 8px 0}
+.audit-reason p {color:#dfebfb; margin-top:5px; white-space:pre-wrap; line-height:1.75}
+.audit-reason .audit-heading {margin-top:9px; color:var(--sub); font-size:12px}
+.audit-comparison {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:14px 0}
+.audit-comparison section {background:#141f30; padding:13px 16px; border-radius:9px; border:1px solid #263950; font-size:13px; color:#6bc8ff}
+.audit-comparison section+section {color:#ffc085}
+.audit-reference {display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 15px; color:var(--sub); font-size:12px}
+.audit-comparison .audit-reference {flex-direction:column; margin-top:10px}
+.audit-reference :is(code,button) {color:#d0dfef; font:12px/1.6 var(--mono); text-align:left; overflow-wrap:anywhere; max-width:100%}
+.audit-reference button {color:var(--cyan)}
+.audit-reference button:hover {text-decoration:underline}
+.audit-reference .attention {color:var(--amber)}
+#audit-point>.soft-note {margin-top:14px}
+@media (max-width:910px) {
+  #audit-point {padding:14px}
+  .audit-comparison {grid-template-columns:minmax(0,1fr)}
+  .audit-comparison .audit-reference {flex-direction:row}
+}
+@media (max-width:760px) {
+  .cs-toolbar {flex-wrap:wrap; gap:9px}
+  #audit-workspace {grid-template-columns:minmax(0,1fr)}
+  .audit-index {height:auto; border:0; border-bottom:1px solid var(--edge)}
+  #audit-list {flex:auto; max-height:180px}
+  #audit-point {height:auto}
+  #audit-summary {padding:10px 15px; gap:6px 12px}
+  #audit-summary strong {width:100%}
+  #audit-pane .panel-head {gap:6px 9px}
+  #audit-pane label {margin-left:0}
+  #audit-state {margin-right:auto}
+  #audit-round {flex:auto}
+  #audit-entry {gap:5px 10px}
+  #audit-now {order:4; width:100%}
+}
+@media (max-width:1170px) {
+  .collab #views {gap:13px; margin-left:18px}
+  .collab .product {display:none}
+  .cs-grid {gap:11px}
+  .cs-grid .panel-head {padding-inline:14px; gap:7px}
+  .cs-scroll {padding:10px}
+}
+@media (max-width:955px) {
+  .collab #views a svg {display:none}
+  .cs-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cs-grid .cs-pool {grid-column:1/-1}
+}
+@media (max-width:760px) {
+  .collab #views {margin-left:auto}
+  .collab #views a {font-size:12px}
+  .cs-grid {grid-template-columns:minmax(0,1fr)}
+  .cs-grid>.panel {height:clamp(340px,63dvh,560px)}
+  #collab-view:not([data-pane=all]) .cs-grid>.panel {height:clamp(365px,71dvh,800px)}
+}
+@media (max-width:640px) {
+  .collab #views {gap:4px}
+  #collab-entry {padding:9px 12px; flex-wrap:wrap; gap:5px 9px}
+  #collab-entry svg:last-child {margin-left:auto}
+  #collab-counts {order:4; width:100%; padding-left:27px; font-size:11px}
+  .cs-toolbar {flex-wrap:wrap; gap:9px}
+  .cs-toolbar>h2 {font-size:16px}
+  #collab-source {margin-left:auto}
+  #collab-tabs {width:100%; justify-content:space-around}
+  #collab-tabs a {text-align:center; flex:1; white-space:nowrap; padding:5px}
+  #collab-view:not([data-pane=all]) .cs-scroll {padding-inline:12px}
+}
+@media (max-width:398px) {
+  .collab #views a {font-size:11px}
+}

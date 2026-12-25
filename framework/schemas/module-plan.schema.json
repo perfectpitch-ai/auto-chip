@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "同级模块与顶层集成计划",
+  "type": "object",
+  "properties": {
+    "top": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,95}$"},
+    "units": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,95}$"},
+          "summary": {"type": "string", "pattern": "\\S"},
+          "requirements": {
+            "type": "array", "minItems": 1,
+            "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}
+          },
+          "interface": {"type": "string", "pattern": "\\S"}
+        },
+        "required": ["id", "summary", "requirements", "interface"],
+        "additionalProperties": false
+      }
+    },
+    "integration_requirements": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}
+    },
+    "scenarios": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}}
+  },
+  "required": ["top", "units", "integration_requirements", "scenarios"],
+  "additionalProperties": false
+}

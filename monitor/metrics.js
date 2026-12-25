@@ -1,7 +1,7 @@
 'use strict';
 
 function createStats() {
-  const stageNames = ['输入检查', '方案与评审', '实现与验证', '冻结交付'];
+  const review = createReviewTimeline();
   const colors = ['#57d9ff', '#ae95ff', '#49dfb2', '#ffc174', '#ff8496'];
   const opened = new Set();
   let report, pending = false, error = false;
@@ -23,7 +23,7 @@ function createStats() {
   }
 
   function stepSummary(id) {
-    if (!report || report.run_id !== data.run_id || demoTimer) return '';
+    if (!report || report.run_id !== data.run_id || report.flow !== data.flow || demoTimer) return '';
     const step = report.stages.flatMap(s => s.steps).find(s => s.id === id);
     if (!step?.tasks.length) return '';
     return (step.reused ? '本轮复用　·　' : '') + '累计耗时 ' + duration(step.active_ms) + (step.usage.jobs ?
@@ -36,7 +36,7 @@ function createStats() {
     return cell;
   }
 
-  function chart(usage, models) {
+  function chart(usage, models, actors) {
     $('metering').textContent = usage.jobs ? '完整计量 ' + usage.reported + ' / ' + usage.jobs + ' 次' : '暂无调用';
     const chart = $('token-summary'), rows = $('model-usage');
     const ring = el('div','ring');
@@ -77,7 +77,21 @@ function createStats() {
     }
     if (parts.length) ring.style.background = 'conic-gradient(' + parts.join(',') + ')';
     if (!sorted.length) rows.append(el('p','empty','等待首次 Agent 调用'));
+    if (actors?.length) {
+      rows.append(el('h3','','分角色用量'));
+      for (const item of actors) {
+        const row = el('div','actor-usage');
+        row.dataset.actor = item.actor;
+        const name = el('div','model-name');
+        name.append(el('i'),el('b','',DUAL_ACTOR_NAMES[item.actor]),el('strong','',total(item.usage)));
+        const info = el('div','model-counts');
+        info.append(el('span','',item.usage.jobs+' 次调用'), el('span','','耗时 '+duration(item.active_ms)));
+        row.append(name,info);
+        rows.append(row);
+      }
+    }
     $('usage-note').textContent = (data.demo ? '模拟数据，仅用于演示。' : '') +
+      (data.flow==='hierarchical' ? '主流程用量不含子模块 Token。' : '') +
       (usage.partial ? '计量不全，合计和占比只使用已上报的数值。' : '') +
       '按网关记录累计输入和输出，含返工与重试。作业结束后更新，缺失值显示为 —。' +
       (usage.cli ? '直连 CLI 自报值可在步骤详情查看，未计入合计。' : '');
@@ -87,11 +101,18 @@ function createStats() {
     const item = el('div','attempt');
     const header = el('div');
     const id = task.task + (task.attempt ? ' · a' + task.attempt : '');
-    header.append(el('strong','',id),el('span','',task.agent ? task.model || '未确认模型' : '调度 / 执行'),
-      el('b','',duration(task.active_ms)));
+    header.append(el('strong','',id));
+    if (task.actor) {
+      const role = el('span','',dualCallName(task,report.flow));
+      role.dataset.actor = task.actor;
+      header.append(role);
+    }
+    if (task.agent) header.append(el('span','',task.model || '未确认模型'));
+    else if (!task.actor) header.append(el('span','','调度 / 执行'));
+    header.append(el('b','',duration(task.active_ms)));
     item.append(header);
     const acrossDays = new Date(report.started_at).toDateString() !== new Date(report.as_of).toDateString();
-    const time = at => new Date(at).toLocaleTimeString('zh-CN',{
+    const time = at => !Number.isFinite(Date.parse(at)) ? '—' : new Date(at).toLocaleTimeString('zh-CN',{
       ...(acrossDays ? {month:'2-digit',day:'2-digit'} : {}),
       hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,fractionalSecondDigits:3
     });
@@ -119,14 +140,16 @@ function createStats() {
       line.title = name + '本轮复用已批准的结论，下方仅列出历史调用';
       name = name.replace('方案评审','评审') + ' · 复用';
     }
-    label.append(el('small','',isStage ? '0' + row.id : stepLabel(row.id)),name);
+    const code = row.id === '23' || (report.flow === 'collab' && row.id === '3') ? '02+03' : '0' + row.id;
+    label.append(el('small','',isStage ? code : stepLabel(row.id)),row.id==='3.5.audit' ? '独立审查' : name);
     const rail = el('span','rail');
     for (const task of tasks) {
       if (task.offset_ms == null || task.active_ms == null || !elapsed) continue;
       const part = el('i',task.running ? 'live' : '');
       part.style.left = (100 * task.offset_ms / elapsed) + '%';
       part.style.width = (100 * task.active_ms / elapsed) + '%';
-      part.title = task.task + ' · ' + duration(task.active_ms);
+      if (task.actor) part.dataset.actor = task.actor;
+      part.title = [task.task,dualCallName(task,report.flow),duration(task.active_ms)].filter(Boolean).join(' · ');
       rail.append(part);
     }
     line.append(label,rail,el('span','',duration(row.active_ms)),el('span','',total(row.usage)));
@@ -149,6 +172,9 @@ function createStats() {
   }
 
   function timeline(m) {
+    const stageNames = {'1':'输入检查','2':'方案与评审','3':'实现与验证','23':'设计与验证','4':'冻结交付'};
+    if (m.flow === 'collab') stageNames['3'] = '协作与仿真';
+    if (m.flow === 'hierarchical') Object.assign(stageNames,{'2':'拆分与子模块','3':'顶层集成'});
     const rest = m.elapsed_ms == null ? null : Math.max(0,m.elapsed_ms - (m.active_ms || 0));
     $('durations').replaceChildren(value('总历时',duration(m.elapsed_ms)),
       value('累计执行',duration(m.active_ms)),value('等待及调度间隔',duration(rest)));
@@ -162,9 +188,9 @@ function createStats() {
     content.append(columns);
     for (const stage of m.stages) {
       const group = el('section','phase-group');
-      group.style.setProperty('--accent', colors[Number(stage.id)-1]);
+      group.style.setProperty('--accent', stage.id === '23' ? 'var(--mint)' : colors[Number(stage.id)-1]);
       const tasks = stage.steps.flatMap(s => s.tasks);
-      group.append(lane(stage,stageNames[Number(stage.id)-1],true,tasks,m.elapsed_ms));
+      group.append(lane(stage,stageNames[stage.id],true,tasks,m.elapsed_ms));
       for (const step of stage.steps) {
         const n = data.nodes.find(n => n.id === step.id);
         if (n || step.tasks.length) group.append(lane(step,n?.title || '历史步骤',false,step.tasks,m.elapsed_ms));
@@ -178,43 +204,55 @@ function createStats() {
     $('plan-duration').textContent = duration(plans?.plan_elapsed_ms);
     const overlap = plans?.review_overlap_ms;
     $('timing-note').textContent = (m.timing_incomplete ? '部分任务缺少时间边界，耗时可能不完整。' : '') +
+      (m.flow === 'dual' ? '蓝色表示设计 Agent，橙色表示验证 Agent。展开 2.3 查看对齐分工，展开 3.5 查看验证归因和程序裁决。' : '') +
+      (m.flow === 'hierarchical' ? '仅统计主流程任务。子模块协作由调度器汇总，调用次数见模块分工。' : '') +
+      (isCollaborative(m.flow) ? (auditNode(data) ?
+        '蓝色为设计，橙色为验证，紫色为 Debug，绿色为独立审查。仿真达标后审查，未达标时查因。' :
+        '蓝色为设计，橙色为验证，紫色为 Debug。双方同步后继续协商或进入构建。仿真通过时本轮跳过 Debug。') : '') +
       (overlap != null ? '设计与验证评审的调度时间重叠 ' + duration(overlap) + '。' : '') +
       (plans?.steps.some(step => step.reused) ? '复用上轮结论的步骤仅统计历史调用。' : '') +
       '总历时包含等待。执行耗时按调度记录合并重叠区间，同一行的多段色条表示分次执行。' +
       (!running(m) && ['READY','PAUSED','NEEDS_HUMAN'].includes(latest.status) ? '时间停在最近的检查点。' : '');
+    if (m.flow==='hierarchical') $('timing-note').append(journeyLink('#collab/units','查看子模块分工与调用次数'));
   }
 
   function render() {
     if (!data) return;
-    const ready = report && report.run_id === data.run_id;
+    const ready = report && report.run_id === data.run_id && report.flow === data.flow;
     $('quick-stats').hidden = !ready || !!demoTimer || !data.run_id;
     if (ready) {
-      $('quick-tokens').textContent = report.usage.total == null ? 'Token 未上报' : total(report.usage) + ' Token';
+      $('quick-tokens').textContent = (report.flow==='hierarchical' ? '主流程 ' : '') +
+        (report.usage.total == null ? 'Token 未上报' : total(report.usage) + ' Token');
       $('quick-time').textContent = '总历时 ' + duration(report.elapsed_ms);
     }
-    if ($('statistics').hidden) return;
+    if ($('statistics').hidden && $('review-view').hidden) return;
     const note = error ? '用量与耗时暂时无法更新。' : !ready ? '正在读取计量记录…' :
       demoTimer ? '动效演示中，下方显示整次模拟运行的统计。' : '';
+    if (!$('review-view').hidden) {
+      if (ready) review.draw(report);
+      if (note) review.notice(note,!!ready);
+      return;
+    }
     $('stats-notice').hidden = !note;
     $('stats-notice').textContent = note;
     $('statistics').querySelector('.layout').hidden = !ready;
     if (ready) {
-      chart(report.usage,report.models);
+      chart(report.usage,report.models,report.actors);
       timeline(report);
     }
   }
 
   async function sync() {
     if (pending || !latest) return;
-    if (report?.run_id === latest.run_id && report.updated === latest.updated &&
+    if (report && report.run_id === latest.run_id && report.flow === latest.flow && report.updated === latest.updated &&
         latest.status !== 'RUNNING' && !running(report) && !error) return;
     pending = true;
     try {
       const response = await fetch('/api/metrics',{signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw new Error();
       const next = await response.json();
-      if (next.run_id !== latest.run_id || next.updated !== latest.updated) return;
-      if (report?.run_id !== next.run_id) opened.clear();
+      if (next.run_id !== latest.run_id || next.flow !== latest.flow || next.updated !== latest.updated) return;
+      if (!report || report.run_id !== next.run_id || report.flow !== next.flow) opened.clear();
       report = next;
       error = false;
       updateTip();

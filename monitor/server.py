@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """只读查看一个 Block 的当前检查点及已发布文本产物。Python 3.9+。"""
 import argparse
+from collections import Counter
+from fnmatch import fnmatchcase
 import hashlib
 import json
 import os
@@ -13,14 +15,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import interactions, loops, metrics, verification
+    from . import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, verification
 else:
-    import interactions, loops, metrics, verification
+    import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, verification
 
 ROOT = Path(__file__).resolve().parent
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/collab.js": ("collab.js", "text/javascript"), "/collab.css": ("collab.css", "text/css"),
+          "/hierarchy.js": ("hierarchy.js", "text/javascript"), "/hierarchy.css": ("hierarchy.css", "text/css"),
           "/interactions.js": ("interactions.js", "text/javascript"),
           "/metrics.js": ("metrics.js", "text/javascript"),
+          "/review.js": ("review.js", "text/javascript"),
+          "/review.css": ("review.css", "text/css"),
+          "/rtl.js": ("rtl.js", "text/javascript"),
+          "/rtl.css": ("rtl.css", "text/css"),
+          "/insights.js": ("insights.js", "text/javascript"),
+          "/quality.js": ("quality.js", "text/javascript"),
+          "/journey.js": ("journey.js", "text/javascript"),
+          "/journey.css": ("journey.css", "text/css"),
+          "/insights.css": ("insights.css", "text/css"),
+          "/filediff.js": ("filediff.js", "text/javascript"),
+          "/filediff.css": ("filediff.css", "text/css"),
           "/mark.svg": ("mark.svg", "image/svg+xml"),
           "/style.css": ("style.css", "text/css")}
 PREVIEW_LIMIT = 256 * 1024
@@ -31,6 +46,10 @@ STEPS = {
     "2.6": "全量一致性检查",
     "3.1": "设计实现", "3.2": "验证实现", "3.3": "构建与自检",
     "3.4": "验证与回归", "3.5": "结果评审", "4": "验收交付",
+}
+DUAL_TITLES = {
+    "2.1": "设计方案与 RTL", "2.2": "验证方案与 TB",
+    "3.1": "RTL 定稿与修复", "3.2": "TB 定稿与修复", "3.5": "结果归因与裁决",
 }
 # 接口协商会更新两份方案及验收矩阵。按用途展示，保留实际写入者。
 OWNERS = {"docs/详细设计方案.md": "2.1", "docs/验证方案.md": "2.2",
@@ -63,15 +82,21 @@ def open_file(block, relative):
     return os.fdopen(fd, "rb")
 
 
-def members(step):
+def members(step, flow="classic"):
+    if flow in collab.FLOWS:
+        return [step]
     if step == "2.3":
         return ["2.3.request", "2.3.offer", "2.3.confirm"]
+    if step == "3.5" and flow == "dual":
+        return ["3.5.check", step]
     if step in ("2.4", "2.5", "3.5"):
         return [step + ".r" + str(i) for i in range(1, 4)] + [step]
     return [step]
 
 
 TASK_STEP = {key: step for step in STEPS for key in members(step)}
+TASK_STEP["3.5.check"] = "3.5"
+TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS)})
 
 
 def cli_activity(stream):
@@ -104,7 +129,7 @@ def cli_activity(stream):
 def task_activity(block, state, key):
     task = state["tasks"][key]
     if task["kind"] not in ("agent", "review"):
-        return {"3.3": "checking", "3.4": "testing", "4": "packing"}.get(key, "deciding")
+        return {"2.units": "processing", "3.3": "checking", "3.4": "testing", "4": "packing"}.get(key, "deciding")
     job = f'state/jobs/agent/{state["run_id"]}-{key}-{int(task["attempt"])}'
     try:
         with open_file(block, job + ".json") as stream:
@@ -126,8 +151,8 @@ def task_activity(block, state, key):
     return "processing"
 
 
-def node_info(step, tasks, workflow):
-    keys = members(step)
+def node_info(step, tasks, workflow, flow="classic"):
+    keys = members(step, flow)
     group = [tasks.get(key, {}) for key in keys]
     states = [task.get("status", "PENDING") for task in group]
     active = [key for key, status in zip(keys, states) if status == "RUNNING"]
@@ -154,10 +179,32 @@ def node_info(step, tasks, workflow):
         status = "READY"
     else:
         status = "PENDING"
-    title = "接口对接" if step == "2.3" and tasks and "2.3.judge" not in tasks else STEPS[step]
+    if step in collab.UNIT_STEPS:
+        title = collab.UNIT_STEPS[step]
+    elif flow in collab.FLOWS:
+        title = collab.STEPS[step]
+    elif flow == "dual":
+        title = DUAL_TITLES.get(step, STEPS[step])
+    else:
+        title = "接口对接" if step == "2.3" and tasks and "2.3.judge" not in tasks else STEPS[step]
     return dict(id=step, title=title, status=status, active=active,
                 attempt=group[-1].get("attempt", 1), finished=states.count("DONE"),
                 total=len(keys))
+
+
+def task_parts(step, tasks, starts, flow):
+    """保留合并节点内的实际执行者和交接顺序。失效重排会增大 attempt，只按启动事件计数。"""
+    parts = []
+    for key in members(step, flow):
+        task = tasks.get(key, {})
+        status = task.get("status", "PENDING")
+        if status == "DONE" and task.get("outcome") in ("BLOCKED", "FAIL", "INFRA_ERROR"):
+            status = task["outcome"]
+        part = dict(task=key, actor=metrics.dual_actor(key), starts=starts[key], status=status)
+        if task.get("basis_hash") and starts[key] and status not in ("PENDING", "SKIPPED"):
+            part["dispatch"] = f'{key}-a{task["attempt"]}'
+        parts.append(part)
+    return parts
 
 
 def public_path(name):
@@ -177,6 +224,7 @@ def public_path(name):
 def files_for(state):
     run = state["run_id"]
     tasks = state["tasks"]
+    owners = {} if state.get("flow") in collab.FLOWS else OWNERS
     files = []
 
     def add(path, node, producer, sha="", delivery=False):
@@ -196,12 +244,14 @@ def files_for(state):
             if not state.get("wait"):
                 continue
             source = state["wait"]["task_id"]
+            if source in collab.UNIT_STEPS:
+                continue  # 子线的原始等待原因不属于父级公开摘要。
         elif source != "system" and entry["attempt"] != tasks[source]["attempt"]:
             # 单侧返修保留对侧最终稿。只有作者当前输出清单仍引用它才可展示。
-            owner = tasks.get(OWNERS.get(name), {})
+            owner = tasks.get(owners.get(name), {})
             if owner.get("status") != "DONE" or owner.get("output_map", {}).get(name) != entry:
                 continue
-        node = OWNERS.get(name, TASK_STEP.get(source))
+        node = owners.get(name, TASK_STEP.get(source))
         if node:
             add(path, node, source, entry["sha256"])
     if state["status"] == "COMPLETE":
@@ -226,20 +276,28 @@ def acceptance_matrix(state, read):
     return {}
 
 
-def progress(node, state, spec, results):
+def progress(node, state, spec, results, space=None, units=None):
     """每个步骤只用本轮能观测到的工作量，未开始的卡片显示计划或前置条件。"""
     step, status = node["id"], node["status"]
     tasks = state["tasks"]
     task = tasks.get(step, {})
+    dual = state.get("flow") == "dual"
     checks = len(spec.get("required_checks", []))
     ready = status in ("PENDING", "READY")
     detail = ""
     wait = state.get("wait") or {}
     pending_revision = any(tasks.get(k, {}).get("status") == "AWAITING_PEER" for k in ("2.4", "2.5"))
     if (status == "WAITING" and wait.get("category") == "spec" and
-            (wait.get("task_id") in members(step) or task.get("error", "").lstrip().startswith("SPEC"))):
+            (wait.get("task_id") in members(step, state.get("flow")) or task.get("error", "").lstrip().startswith("SPEC"))):
         text = "SPEC 待用户决策"
         detail = "涉及规格歧义或新增功能，确认是否变更输入后再恢复。"
+    elif step in collab.UNIT_STEPS:
+        return hierarchy.progress(step, status, units or [])
+    elif state.get("flow") in collab.FLOWS and step in collab.GOALS:
+        info = collab.progress(state, step, status, space)
+        if state["flow"] == "hierarchical" and step in hierarchy.GOALS:
+            info["detail"] = hierarchy.GOALS[step]
+        return info
     elif status == "WAITING" and step in ("2.1", "2.2", "2.3", "2.3.judge", "2.6"):
         text = "等待人工处理"
     elif pending_revision and step in ("2.3", "2.3.judge"):
@@ -257,7 +315,7 @@ def progress(node, state, spec, results):
         text = f'{"已核对" if status == "DONE" else "已载入"} {count} 份输入' if count else "待载入原始输入"
     elif step in ("2.1", "2.2"):
         expected = set(task.get("outputs", []))
-        done = len(expected.intersection(task.get("output_map", {})))
+        done = sum(any(fnmatchcase(name, key) for name in task.get("output_map", {})) for key in expected)
         revising = any(p.startswith("previous/") for p in task.get("plan_package", {}).get("files", {}))
         text = f"已提交 {done}/{len(expected)} 份材料" if expected else "等待输入检查"
         if revising:
@@ -269,7 +327,7 @@ def progress(node, state, spec, results):
         parts = [tasks.get(key, {}) for key in members(step)]
         done = sum(t.get("status") == "DONE" and t.get("outcome") == "COMPLETE" for t in parts)
         label = ("验证提需", "设计回应", "验证确认", "已确认")[done]
-        if status == "PENDING" and "2.3.judge" in tasks:
+        if status == "PENDING" and ("2.3.judge" in tasks or dual):
             label = "等待双方交稿"
         if status == "BLOCKED":
             label = "有未决项"
@@ -290,6 +348,12 @@ def progress(node, state, spec, results):
             if spec.get("requirements"):
                 text += f' · {len(spec["requirements"])} 条需求'
             detail = f'已对照原始输入核对终稿。冻结 {len(task["frozen"])} 份材料，进入实现前复验版本。'
+    elif step == "3.5" and dual:
+        text = {"WAITING": "待人工处理", "DONE": "验收门槛已满足", "PAUSED": "已暂停"}.get(status)
+        if not text:
+            text = ("等待程序裁决" if node["finished"] else
+                    "等待执行记录" if status == "PENDING" else "验证侧分析执行结果")
+        detail = "验证 Agent 根据证据归因，调度器检查验收门槛，决定交付、补证或返修。"
     elif step in ("2.4", "2.5", "3.5"):
         seats = members(step)[:-1]
         count = sum(tasks.get(key, {}).get("status") == "DONE" for key in seats)
@@ -321,6 +385,8 @@ def progress(node, state, spec, results):
         elif task.get("mode") == "repair":
             issues = task.get("issue_ids", [])
             text = f"本轮修复 {len(issues)} 项问题" if issues else "待提交修复"
+        elif ready and dual:
+            text = "等待双方对齐" if status == "PENDING" else "已对齐，等待定稿"
         elif ready:
             text = "等待方案批准" if status == "PENDING" else "方案已批准"
         else:
@@ -348,7 +414,22 @@ def load_state(block):
     try:
         stream = open_file(block, "state/state.json")
     except FileNotFoundError:
-        state = dict(status="NOT_STARTED", run_id=None, tasks={}, artifacts={})
+        state = dict(status="NOT_STARTED", run_id=None, tasks={}, artifacts={}, flow="collab")
+        # 运行前展示初始化选择。启动后只看锁定的状态，避免新配置改写历史流程。
+        try:
+            try:
+                with open_file(block, "config/workflow.yaml") as stream:
+                    flow = json.load(stream).get("flow")
+            except FileNotFoundError:
+                flow = None
+            if not flow:
+                with open_file(block, "config/project.yaml") as stream:
+                    strict = json.load(stream).get("assurance", {}).get("multi_model")
+                flow = "classic" if strict else "collab"
+            if flow in (*collab.FLOWS, "dual", "classic"):
+                state["flow"] = flow
+        except (OSError, ValueError, AttributeError):
+            pass
     else:
         with stream:
             state = json.load(stream)
@@ -357,39 +438,68 @@ def load_state(block):
     return state
 
 
+def read_record(block, path, limit):
+    with open_file(block, path) as stream:
+        # 大型 VCS 日志的检查结果通常在末尾。两个页面均保留开头的配置标记与最新完整行。
+        if path.endswith("/simulate.log") and os.fstat(stream.fileno()).st_size > limit:
+            head = stream.read(limit // 4).rpartition(b"\n")[0]
+            stream.seek(-(limit - limit // 4), os.SEEK_END)
+            return head + b"\n" + stream.read(limit - limit // 4).partition(b"\n")[2]
+        return stream.read(limit)
+
+
 def snapshot(block):
     def read(path, limit):
-        with open_file(block, path) as stream:
-            # 大型 VCS 日志的检查结果通常在末尾。保留开头的配置标记与最新完整行。
-            if path.endswith("/simulate.log") and os.fstat(stream.fileno()).st_size > limit:
-                head = stream.read(limit // 4).rpartition(b"\n")[0]
-                stream.seek(-(limit - limit // 4), os.SEEK_END)
-                return head + b"\n" + stream.read(limit - limit // 4).partition(b"\n")[2]
-            return stream.read(limit)
+        return read_record(block, path, limit)
 
     state = load_state(block)
     project = state.get("baseline", {}).get("configs", {}).get("project", {})
     wait = state.get("wait") or {}
     events = state.get("events", [])
     tasks = state["tasks"]
-    modern = not tasks or "2.3.judge" in tasks or "2.6" in tasks
-    nodes = [node_info(s, tasks, state["status"]) for s in STEPS
-             if modern or s not in ("2.3.judge", "2.6")]
+    flow = state.get("flow", "classic")
+    dual = flow == "dual"
+    hidden = set()
+    if dual:
+        hidden = {"2.3.judge", "2.4", "2.5", "2.6"}
+    elif tasks and "2.3.judge" not in tasks and "2.6" not in tasks:
+        hidden = {"2.3.judge", "2.6"}
+    collaborative = flow in collab.FLOWS
+    steps = collab.steps(state) if collaborative else STEPS
+    nodes = [node_info(s, tasks, state["status"], flow) for s in steps if s not in hidden]
+    if dual or collaborative:
+        starts = Counter(e["event"].partition(":")[2] for e in events
+                         if e.get("event", "").startswith("task_started:"))
+        for node in nodes:
+            node["parts"] = task_parts(node["id"], tasks, starts, flow)
     spec = acceptance_matrix(state, read)
     results = verification.metrics(state, spec, read)
+    extra = {"collab": collab.summary(state, read)} if collaborative else {}
+    if flow == "hierarchical":
+        extra["hierarchy"] = hierarchy.summary(state, read)
     for node in nodes:
-        node["progress"] = progress(node, state, spec, results)
+        node["progress"] = progress(node, state, spec, results, extra.get("collab", {}).get("workspace"),
+                                    extra.get("hierarchy", {}).get("units"))
         node["activity"] = {key: task_activity(block, state, key) for key in node["active"]
                             if node["status"] == "RUNNING"}
-    audit = tasks.get("2.6", {})
+    audit = tasks.get("2.3.confirm" if dual else "2.6", {})
     plan_ready = (state["status"] == "READY" and audit.get("status") == "DONE" and bool(audit.get("frozen"))
                   and all(tasks[key]["status"] == "PENDING" and tasks[key].get("mode") != "repair"
                           for key in ("3.1", "3.2")))
+    if flow == "hierarchical":
+        plan_ready = (state["status"] == "READY" and tasks.get("2.units", {}).get("status") == "DONE"
+                      and all(tasks.get(k, {}).get("status") == "PENDING" for k in collab.AUTHORS))
+    elif collaborative:
+        plan_ready = (state["status"] == "READY" and tasks.get("3.sync", {}).get("status") == "DONE"
+                      and tasks.get("3.3", {}).get("status") == "PENDING")
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
+                flow=flow, **extra,
                 demo=(block / "DEMO_ONLY.txt").is_file(), status=state["status"],
-                updated=events[-1]["at"] if events else None,
-                wait=str(wait.get("reason", ""))[:600], spec_wait=wait.get("category") == "spec",
+                updated=events[-1].get("at") if events else None,
+                wait=hierarchy.wait_message(wait, extra.get("hierarchy", {}).get("units", [])),
+                spec_wait=wait.get("category") == "spec",
                 acceptance=state.get("acceptance", {}).get("acceptance_status"),
+                health=health.collect(state, block, spec),
                 loops=loops.history(state, read), nodes=nodes, files=files_for(state))
 
 
@@ -436,9 +546,34 @@ class Handler(BaseHTTPRequestHandler):
             filename, mime = STATIC[path]
             return self.respond(200, (ROOT / filename).read_bytes(), mime)
         file_route = re.fullmatch(r"/api/files/([0-9a-f]{64})", path)
-        if path not in ("/api/status", "/api/interactions", "/api/metrics") and not file_route:
+        diff_route = re.fullmatch(r"/api/diffs/([0-9a-f]{64})", path)
+        if not (file_route or diff_route or path in ("/api/status", "/api/interactions", "/api/metrics",
+                                                     "/api/quality", "/api/comparisons", "/api/rtl")):
             return self.respond(404, {"error": "未找到"})
         try:
+            if diff_route:
+                state = load_state(self.server.block)
+                try:
+                    versions = self.server.comparisons.versions(state, diff_route[1])
+                    result = filediff.render(versions)
+                except FileNotFoundError:
+                    return self.respond(404, {"error": "未找到本次运行的文件变动，请重新选择轮次。"})
+                except ValueError as exc:
+                    return self.respond(422, {"error": str(exc)})
+                return self.respond(200, result)
+            if path == "/api/rtl":
+                state = load_state(self.server.block)
+                return self.respond(200, rtl.collect(state, files_for(state), self.server.read))
+            if path == "/api/quality":
+                state = load_state(self.server.block)
+                read = self.server.read
+                report = quality.collect(state, acceptance_matrix(state, read), read, public_path, files_for(state))
+                report["urg"] = evidence.urg(state, read)
+                report["benchmark"] = evidence.benchmark(state, self.server.benchmark)
+                report["benchmark_unmatched"] = self.server.benchmark is not None and report["benchmark"] is None
+                return self.respond(200, report)
+            if path == "/api/comparisons":
+                return self.respond(200, self.server.comparisons.collect(load_state(self.server.block)))
             if path == "/api/metrics":
                 return self.respond(200, self.server.metrics.collect(load_state(self.server.block)))
             if path == "/api/interactions":
@@ -458,14 +593,14 @@ class Handler(BaseHTTPRequestHandler):
         pass  # 轮询不刷屏
 
 
-def create_server(block, port=8765, *, socket_path=None):
+def create_server(block, port=8765, *, socket_path=None, benchmark=None):
     def read(path, limit):
-        with open_file(block, path) as stream:
-            return stream.read(limit)
+        return read_record(block, path, limit)
 
     block = Path(block).resolve()
     if not (block / "state").is_dir() or (block / "state").is_symlink():
         raise ValueError("--block 需要指向已初始化的 Block 目录（含 state/）")
+    assessment = evidence.load_report(benchmark)
     if socket_path is None:
         server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     else:
@@ -476,14 +611,18 @@ def create_server(block, port=8765, *, socket_path=None):
         server = socketserver.ThreadingUnixStreamServer(str(socket_path), Handler)
         server.daemon_threads = True
     server.block = block
+    server.read = read
+    server.benchmark = assessment
     server.interactions = interactions.Interactions(read, TASK_STEP, public_path)
     server.metrics = metrics.Metrics(read, TASK_STEP)
+    server.comparisons = comparison.Comparisons(read, server.metrics, public_path)
     return server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--block", required=True, type=Path, help="已初始化的 Block 目录")
+    parser.add_argument("--benchmark", type=Path, help="可选，绑定到同一冻结版本的独立故障注入实验 report.json")
     listen = parser.add_mutually_exclusive_group()
     listen.add_argument("--port", type=int, default=8765, help="本地端口，默认 8765")
     listen.add_argument("--socket", type=Path, help="共享主机上供 SSH 转发的私有 Unix 套接字")
@@ -491,7 +630,7 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("端口范围为 1–65535")
     try:
-        with create_server(args.block, args.port, socket_path=args.socket) as server:
+        with create_server(args.block, args.port, socket_path=args.socket, benchmark=args.benchmark) as server:
             address = args.socket or f"http://127.0.0.1:{server.server_port}/"
             print(f"Auto-Chip · {server.block.name}  {address}  (Ctrl+C 停止)", flush=True)
             try:

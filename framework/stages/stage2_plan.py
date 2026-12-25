@@ -21,9 +21,8 @@ ROUTES = {'revise_design_plan': ('2.1', 'design'),
           'revise_interface': ('2.3.request', 'verification')}
 
 
-def definitions():
-    judge, audit = checks.definitions()
-    tasks = [
+def author_tasks():
+    return [
         task('2.1','agent','design-plan','design_plan',['1'],ORIGINALS[:3],[DP, DI],
              '制定自包含详细设计方案；有底稿则逐项增量修改，更新设计方案问题清单。'),
         task('2.2','agent','verification-plan','verification_plan',['1'],ORIGINALS,[VP, ACC, VI],
@@ -34,8 +33,12 @@ def definitions():
              '逐项回应 Feature、组合行为和事件。绑定 request_hash，必要时增量修改设计稿并提交全文。'),
         task('2.3.confirm','agent','verification-plan','verification_plan',['2.3.offer','2.2'],['?'+VP,'?'+ACC,'?'+REQ,'?'+OBS], [VP, ACC, ACK],
              '逐项核对功能与接口。更新验证稿和验收矩阵。按 confirmation.schema.json 绑定 offer_hash，未对齐须指明返修方。'),
-        judge,
     ]
+
+
+def definitions():
+    judge, audit = checks.definitions()
+    tasks = author_tasks() + [judge]
     for group, side in GROUPS.items():
         plan, issues, originals = (DP, DI, ORIGINALS[:3]) if group=='2.4' else (VP, VI, ORIGINALS)
         sources = originals + ['?'+n for n in (plan,issues,REQ,OBS,II,'issues/'+side+'-plan.json','issues/interface.json')]
@@ -147,7 +150,11 @@ def _alignment(ctx,item):
         '问题编号与位置':'本轮双方已确认共享功能和观测约定，未遗留接口争议。',
         '现有成果与未完成项':a.json_block(public),
         '问题及影响':'已核对请求与提案中的功能、事件及采样等字段。该记录不代表实现或仿真已通过。',
-        '处理状态与评审请求':'设计已提供，验证已逐项确认。评审按本轮实际约定核查方案。'}),item)
+        '处理状态与评审请求':'设计已提供，验证已逐项确认。按本轮实际约定核查方案与实现。'}),item)
+    if state.get('flow') == 'dual':
+        checks.check_alignment(ctx.block, state)
+        item['frozen'] = _hashes(state, (DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
+        return
     approvals={}
     for group,side in GROUPS.items():
         pending=[dict(issue_id=i['id'],target=i['target']) for i in state['issues'].values()
@@ -165,7 +172,7 @@ def _return(ctx,item,payloads,reason):
     scope='both' if len(payloads)==2 else next(iter(payloads))
     ctx.decision_record(item,dict(action='revise',verdict=scope,reason=reason))
     for group,side in GROUPS.items():
-        if side in payloads:
+        if side in payloads and group in ctx.state['tasks']:
             ctx.state['tasks'][group].pop('approval',None)
     policy=ctx.state['baseline']['configs']['workflow']
     signatures=cycles.setdefault(key+'.returns',[])
@@ -235,6 +242,15 @@ def _finish_check(ctx,item):
 def preflight(ctx,key):
     if key=='2.3.request':
         _check_pair(ctx)
+    if ctx.state.get('flow') == 'dual':
+        if key in ('3.1','3.2'):
+            confirmation = ctx.state['tasks']['2.3.confirm']
+            frozen = confirmation.get('frozen')
+            if not frozen or confirmation['status']!='DONE' or frozen!=_hashes(ctx.state,frozen):
+                raise a.HarnessError('双侧对齐版本已失效，请重新对齐')
+            _check_files(ctx,frozen)
+            checks.check_alignment(ctx.block,ctx.state)
+        return
     if key in (checks.JUDGE,checks.AUDIT):
         _check_files(ctx,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
     if key in (checks.AUDIT,'3.1','3.2'):

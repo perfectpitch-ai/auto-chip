@@ -45,7 +45,7 @@ class RoutingTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.block = Path(temp.name).resolve() / "block"
         self.controller = Controller(self.block, ROOT)
-        self.controller.initialize("offline")
+        self.controller.initialize("offline", flow="classic")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 synthetic.")
         self.cli = self.block / "config/cli.json"
         self.private = dict(cli="codex", api_base_url="https://offline.example.invalid", api_key=KEY,
@@ -53,7 +53,8 @@ class RoutingTests(unittest.TestCase):
         write_json(self.cli, self.private)
         self.directory = self.block / "state/probes/agent"
         self.config = dict(configs(self.block)["agents"], runtime="singularity", timeout_seconds=30)
-        self.state = dict(run_id="offline", epoch=0, sessions={}, tasks=definitions(), artifacts={},
+        self.state = dict(run_id="offline", flow="classic", epoch=0, sessions={},
+                          tasks=definitions("classic"), artifacts={},
                           baseline=dict(configs=dict(agents=self.config, project=dict(max_submission_bytes=512))))
         self.calls = []
 
@@ -417,7 +418,15 @@ class RoutingTests(unittest.TestCase):
         atomic_write(guide, "guide 1")
         role = framework / "roles/design.md"
         atomic_write(role, "scope 1")
-        for name in ("plan_judge", "plan_auditor"):
+        helper = framework / "tools/collab.py"
+        atomic_write(helper, "helper 1")
+        schema = framework / "schemas/spec-audit.schema.json"
+        atomic_write(schema, "schema 1")
+        for name in ("module-plan", "integration-tests", "integration-routing"):
+            atomic_write(framework / ("schemas/" + name + ".schema.json"), "schema 1")
+        builtins = ("plan_judge", "plan_auditor", "verification_check",
+                    "collab_design", "collab_verification", "collab_debug", "collab_audit", "module_planner")
+        for name in builtins:
             atomic_write(framework / ("roles/" + name + ".md"), name)
         config = dict(self.config, role_files={"design_plan": "roles/design.md"})
         with patch.object(agent_runner, "execute", side_effect=fake_probe):
@@ -430,6 +439,22 @@ class RoutingTests(unittest.TestCase):
         atomic_write(guide, "guide 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
+        atomic_write(guide, "guide 1")
+        atomic_write(helper, "helper 2")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, framework, config)
+        atomic_write(helper, "helper 1")
+        atomic_write(schema, "schema 2")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, framework, config)
+        atomic_write(schema, "schema 1")
+        for name in builtins:
+            with self.subTest(role=name):
+                path = framework / ("roles/" + name + ".md")
+                atomic_write(path, "changed role")
+                with self.assertRaises(NeedsHuman):
+                    agent_runner.require_probe(self.block, framework, config)
+                atomic_write(path, name)
 
     def fake_agent(self, config, path, mounts, command, timeout, env, *, api_key):
         self.assertEqual(api_key, GEMINI_KEY if config["model"] == "gemini-4-neon" else KEY)

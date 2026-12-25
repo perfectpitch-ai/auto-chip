@@ -9,12 +9,23 @@ import os
 from pathlib import Path
 import uuid
 
-from . import VERSION, agent_runner, artifacts as a, plan_history
+from . import VERSION, agent_runner, artifacts as a, collab_channel, plan_history
 from .review import validate_policy
-from stages import stage1_input, stage2_plan, stage3_verify, stage4_delivery
+from stages import stage1_input, stage2_plan, stage3_verify, stage4_delivery, stage23_dual, stage23_collab, hierarchical
 
 STAGES = {'1': stage1_input, '2': stage2_plan, '3': stage3_verify, '4': stage4_delivery}
 CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.json.example'}
+FLOWS = ('collab', 'hierarchical', 'dual', 'classic')
+DEFAULT_FLOW = 'collab'
+
+
+def select_flow(requested=None, *, assured=False):
+    flow = requested if requested is not None else ('classic' if assured else DEFAULT_FLOW)
+    if flow not in FLOWS:
+        raise a.HarnessError('未知流程，请选择 collab、hierarchical、dual 或 classic')
+    if assured and flow != 'classic':
+        raise a.HarnessError('三模型独立评审要求 classic 流程，请使用 --flow classic')
+    return flow
 
 
 def _initialize_cli(block, framework, profile):
@@ -36,8 +47,10 @@ def _initialize_cli(block, framework, profile):
         stream.write('\n')
 
 
-def definitions():
-    return {t['id']: t for stage in STAGES.values() for t in stage.definitions()}
+def definitions(flow=DEFAULT_FLOW):
+    merged = {'collab':stage23_collab, 'hierarchical':hierarchical, 'dual':stage23_dual}.get(select_flow(flow))
+    stages = (stage1_input, merged, stage4_delivery) if merged else STAGES.values()
+    return {t['id']: t for stage in stages for t in stage.definitions()}
 
 
 def framework_hash(framework):
@@ -50,7 +63,8 @@ def framework_hash(framework):
 
 
 class Controller:
-    def __init__(self, block, framework, agent_backend=None, eda_backend=None):
+    def __init__(self, block, framework, agent_backend=None, eda_backend=None, *, owner=None):
+        self.owner = owner
         self.block = Path(block).resolve()
         self.framework = Path(framework).resolve()
         # 可注入后端仅供内部回归测试；生产 CLI 不提供 mock 开关。
@@ -62,20 +76,30 @@ class Controller:
         self.state = a.read_json(self.state_path) if self.state_path.exists() else None
         if self.state and self.state.get('version') != VERSION:
             raise a.HarnessError('运行状态版本不匹配；禁止静默迁移已批准证据')
+        if self.state and self.flow != self.state['baseline'].get('flow', 'classic'):
+            raise a.HarnessError('流程与运行基线不一致')
+
+    @property
+    def flow(self):
+        # 引入流程选择前的检查点始终属于原四阶段流程。
+        return self.state.get('flow', 'classic')
 
     @property
     def run_dir(self):
         return self.block/'runs'/self.state['run_id']
 
-    def initialize(self, block_id, assured=False, *, cli_profile=None):
+    def initialize(self, block_id, assured=False, *, cli_profile=None, flow=None):
         if self.state or (self.block/'config/project.yaml').exists():
             raise a.HarnessError('已有 Block，禁止覆盖初始化')
         a.identifier(block_id)
+        flow = select_flow(flow, assured=assured)
         self.block.mkdir(parents=True, exist_ok=True)
         self.block.chmod(0o700)
         _initialize_cli(self.block, self.framework, cli_profile)
         for source in (self.framework/'config-templates').glob('*.yaml'):
             value = a.read_json(source)
+            if source.stem == 'workflow':
+                value['flow'] = flow
             if source.stem == 'project':
                 value['block_id'] = block_id
                 if assured:
@@ -87,26 +111,44 @@ class Controller:
             a.atomic_write(self.block/'inputs'/name, '# '+Path(name).stem+'\n\n待填写：请放入人类确认的原始输入。\n')
         for name in ('workspaces', 'state', 'runs', 'delivery', 'history'):
             (self.block/name).mkdir(exist_ok=True)
-        return {'block_id': block_id, 'path': str(self.block), 'status': 'INITIALIZED_NOT_READY'}
+        return {'block_id': block_id, 'path': str(self.block), 'flow': flow, 'status': 'INITIALIZED_NOT_READY'}
 
-    def start(self):
+    def selected_flow(self, flow=None, cfg=None):
+        if self.state:
+            if flow is not None and flow != self.flow:
+                raise a.HarnessError('当前运行已固定为 '+self.flow+'，切换流程请使用新的 Block 目录')
+            return self.flow
+        cfg = cfg or a.configs(self.block, owner=self.owner)
+        return select_flow(flow if flow is not None else cfg['workflow'].get('flow'),
+                           assured=cfg['project'].get('assurance', {}).get('multi_model'))
+
+    def start(self, *, flow=None):
+        cfg = None if self.state else a.configs(self.block, owner=self.owner)
+        flow = self.selected_flow(flow, cfg)
         if self.state:
             return
-        cfg = a.configs(self.block)
         if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
             raise a.NeedsHuman('严格模式需在 config/cli.json 配置三种获准的 reviewer_models')
         validate_policy(cfg['workflow'])
         if cfg['project']['framework_version'] != VERSION:
             raise a.HarnessError('Block 固定的框架版本不匹配')
-        baseline = a.snapshot(self.block, cfg)
+        baseline = a.snapshot(self.block, cfg, flow=flow)
         baseline['framework_hash'] = framework_hash(self.framework)
         self.state = dict(version=VERSION, run_id='run-'+uuid.uuid4().hex[:16],
-                          status='READY', epoch=0, baseline=baseline, tasks=definitions(),
+                          status='READY', epoch=0, baseline=baseline, flow=flow, tasks=definitions(flow),
                           artifacts={}, issues={}, sessions={}, decisions=[], review_cycles={},
                           review_snapshots={}, events=[], wait=None, approved_snapshot=None,
                           counters={'agent_calls': 0, 'steps': 0, 'sequence': 0})
-        a.write_json(self.run_dir/'config.snapshot.json', baseline['configs'])
+        if flow in ('collab','hierarchical'):
+            self.state['collab'] = stage23_collab.initial()
+        if flow == 'hierarchical':
+            self.state['hierarchy'] = hierarchical.initial()
+        self.save_config()
         self.save('run_started')
+
+    def save_config(self):
+        cfg = self.state['baseline']['configs']
+        a.write_json(self.run_dir/'config.snapshot.json', dict(cfg, workflow=dict(cfg['workflow'], flow=self.flow)))
 
     def save(self, event):
         """检查点引用内容对象，不重复复制波形；state.json 是恢复唯一入口。"""
@@ -119,7 +161,7 @@ class Controller:
         sha = a.Store(self.block).put(a.canonical(state))
         checkpoint = {'at': a.now(), 'state_hash': sha, 'run_id': state['run_id']}
         a.write_json(self.block/'state/checkpoints'/(str(len(state['events'])).zfill(8)+'.json'), checkpoint)
-        a.write_json(self.run_dir/'manifest.json', {'run_id': state['run_id'],
+        a.write_json(self.run_dir/'manifest.json', {'run_id': state['run_id'], 'flow': self.flow,
                      'baseline': state['baseline'], 'artifacts': state['artifacts'], 'checkpoint': sha})
         a.write_json(self.run_dir/'issues/ledger.json', state['issues'])
         history = self.block/'history/index.json'
@@ -143,13 +185,18 @@ class Controller:
         """完成的实现提交是本侧完整快照；阻塞的部分提交不替换正式工程。"""
         if task.get('outcome') == 'COMPLETE':
             for pattern in task['outputs']:
-                if pattern.startswith('engineering/') and pattern.endswith('*'):
+                if (pattern.startswith('engineering/') and pattern.endswith('*')
+                        and any(n.startswith(pattern[:-1]) for n in entries)):
                     for name in list(self.state['artifacts']):
                         if name.startswith(pattern[:-1]):
                             del self.state['artifacts'][name]
                             path = a.artifact_path(self.run_dir, name)
                             if path.is_file():
                                 path.unlink()
+        elif self.flow in ('collab','hierarchical') and task['kind'] == 'agent' and (
+                task['id'] in stage23_collab.WAIT_POINTS or task['id'] == hierarchical.SPLIT):
+            # 协作中的 BLOCKED 仅报告阻塞，不把不完整草稿写到已有完整快照上。
+            entries = {}
         else:
             entries = {k: v for k, v in entries.items() if not k.startswith('engineering/')}
         self.state['artifacts'].update(entries)
@@ -174,10 +221,14 @@ class Controller:
     def wait(self, task, reason, category='decision', *, failures=None):
         """阶段二可以在任一发现 SPEC 争议的任务停下，禁止自动改动输入。"""
         key = task['id']
-        if not (key.startswith('2.') or key=='1' or key.split('.r')[0]=='3.5'):
+        if not (key.startswith('2.') or key=='1' or key.split('.r')[0]=='3.5' or key==stage23_dual.CHECK
+                or (self.flow in ('collab','hierarchical') and key in stage23_collab.WAIT_POINTS)):
             raise a.HarnessError('非法人工出口: '+key)
         self.state['status'] = 'NEEDS_HUMAN'
         self.state['wait'] = {'task_id': key, 'reason': reason, 'category': category, 'at': a.now()}
+        if category == 'changed':
+            # 配置误改后恢复原文时无需重新派发已完成的输入检查。
+            self.state['wait']['previous_status'] = task['status']
         task['status'] = 'WAITING'
         if failures:
             self.state['wait']['failed_tasks'] = list(failures)
@@ -218,7 +269,7 @@ class Controller:
             return
         task['role'] = task['role_base']+'-e'+str(self.state['epoch'])
         plan_history.attach(self,task)
-        if task['kind'] == 'review' or task['id'] in plan_history.INDEPENDENT:
+        if agent_runner.independent(task):
             task['role'] += '-a'+str(task['attempt'])
         if task['kind'] == 'review':
             from .review import assignment
@@ -247,17 +298,18 @@ class Controller:
             affected |= extra
         if '2.3.request' in affected and '1' not in affected:
             stage2_plan.carry_plans(self.state,affected)
-        defaults = definitions()
+        defaults = definitions(self.flow)
         for key in affected:
             task = self.state['tasks'][key]
             # 技术重试沿用本轮的反馈与授权，不重复计费或丢失问题。
-            if retry and key in root_ids and key in plan_history.AUTHORS:
+            if retry and key in root_ids and (key in plan_history.AUTHORS or
+                                              self.flow in ('collab','hierarchical') and key in stage23_collab.AUTHORS):
                 task.setdefault('repair_origin',a.task_key(task))
             elif task['kind'] == 'agent':
                 # 上一批的反馈、修复模式与问题编号不能进入新一轮授权。
                 for field in ('sources', 'outputs', 'purpose'):
                     task[field] = defaults[key][field]
-                for field in ('issue_ids', 'issue_id', 'mode','repair_origin'):
+                for field in ('issue_ids', 'issue_id', 'mode','repair_origin', 'pool_ids'):
                     task.pop(field, None)
             task.pop('pending_revision', None)
             task.pop('model_audit', None)
@@ -273,7 +325,13 @@ class Controller:
         # while the new attempt is pending. It is never accepted without new checks.
         kept = {n: e for n, e in self.state['artifacts'].items()
                 if e['task_id'] == 'system' or (n.startswith('engineering/') and root_ids != ['1'])
+                or (self.flow in ('collab','hierarchical') and n in stage23_collab.DRAFTS)
                 or n in ('docs/设计修复记录.md', 'docs/验证修复记录.md')}
+        if (self.flow in ('collab','hierarchical') and affected.intersection(stage23_collab.AUTHORS)
+                and not self.state['collab'].get('active_batch')):
+            kept.pop('feedback/batch.json', None)
+        if self.flow == 'hierarchical' and '3.sync' in affected:
+            kept = {n:e for n,e in kept.items() if e['task_id'] != '3.sync'}
         if '1' in affected:
             # Retain previous attempts in the checkpoint store, never in the new task inputs.
             kept.clear()
@@ -286,7 +344,10 @@ class Controller:
             self.state['sessions']={}
         tasks = sorted((t for t in self.state['tasks'].values() if t['status'] in ('DONE','AWAITING_PEER')), key=lambda t: t.get('completed_order', 0))
         for task in tasks:
-            kept.update(task.get('output_map', {}))
+            # 同一侧的首稿和定稿共用工程路径。只保留上面选定的最新完整快照，
+            # 防止返修时被 2.1/2.2 的初稿覆盖，或恢复已删除的旧文件。
+            kept.update((n, e) for n, e in task.get('output_map', {}).items()
+                        if not n.startswith('engineering/'))
         for name in set(self.state['artifacts']) - set(kept):
             path = a.artifact_path(self.run_dir, name)
             if path.is_file():
@@ -304,7 +365,7 @@ class Controller:
 
     def check_versions(self):
         try:
-            latest = a.snapshot(self.block, a.configs(self.block))
+            latest = a.snapshot(self.block, a.configs(self.block, owner=self.owner), flow=self.state.get('flow'))
         except (a.HarnessError, OSError, ValueError) as exc:
             # 已运行后文档丢失/配置失效也属于输入阻塞，保留状态交阶段 1 人工处理。
             raise a.NeedsHuman('已配置输入或配置不可用：' + str(exc)) from exc
@@ -364,7 +425,7 @@ class Controller:
             try:
                 if error is not None:
                     raise a.HarnessError(error)
-                if stage is stage2_plan and task.get('outcome')=='BLOCKED':
+                if stage in (stage2_plan,stage23_collab) and task.get('outcome')=='BLOCKED':
                     reason=record['packet']['notes'] or '本轮方案未完成'
                     if reason.lstrip().startswith('SPEC'):
                         spec_tasks.add(task['id'])
@@ -372,7 +433,7 @@ class Controller:
                     continue
                 stage.finish_agent(self, task, record)
             except (a.HarnessError, OSError, ValueError) as exc:
-                if task['kind'] == 'review' or stage is stage2_plan:
+                if task['kind'] == 'review' or stage in (stage2_plan,stage23_collab):
                     # 先收齐同批的其他独立提交，最后统一保存失败席位。
                     failures[task['id']] = str(exc)
                     continue
@@ -393,21 +454,25 @@ class Controller:
                 owner, category = held['task_id'], held['category']
             else:
                 owner=next(iter(failures))
-                category='plan_execution' if any(k in ('2.1','2.2') for k in failures) else 'review_execution'
+                category=('execution' if stage is stage23_collab else
+                          'plan_execution' if any(k in ('2.1','2.2') for k in failures) else 'review_execution')
             reason = '；'.join(key+' '+error for key, error in failures.items())
             self.wait(self.state['tasks'][owner],reason,category,failures=failures)
         return dispatched
 
-    def run(self, max_steps=1, *, until_stage=None):
-        self.start()
+    def run(self, max_steps=1, *, until_stage=None, flow=None):
+        if self.state and self.state.get('unit_context') and not self.owner:
+            raise a.HarnessError('子线由父级 hierarchical 调度，请在父 Block 操作')
+        self.start(flow=flow)
         if self.state['status'] in ('PAUSED', 'NEEDS_HUMAN', 'COMPLETE'):
             return self.summary()
-        if set(self.state['tasks']) != set(definitions()):
+        if set(self.state['tasks']) != set(definitions(self.flow)):
             self.wait(self.state['tasks']['1'],'任务定义已变化，需用 resume --accept-changes 重新固定基线并评审','changed')
             return self.summary()
         remaining = min(max_steps, self.state['baseline']['configs']['workflow']['max_auto_steps'])
+        alignment = {'hierarchical':'2.units', 'collab':'3.sync', 'dual':'2.3.confirm', 'classic':'2.6'}[self.flow]
         while remaining > 0:
-            if until_stage and self.state['tasks'].get({'1':'1','2':'2.6'}[until_stage],{}).get('status')=='DONE':
+            if until_stage and self.state['tasks'][{'1':'1','2':alignment}[until_stage]]['status']=='DONE':
                 break
             if (self.block/'state/pause-request.json').exists():
                 self.state['status'] = 'PAUSED'
@@ -429,27 +494,47 @@ class Controller:
             maximum = self.state['baseline']['configs']['project']['max_storage_bytes']
             blocker = ('存储预算未配置或已超限' if maximum is None or a.inventory(self.block)['bytes'] > maximum else None)
             self.state['status'] = 'RUNNING'
-            stage = STAGES[task['id'].split('.')[0]]
+            stage = (hierarchical if self.flow == 'hierarchical' and task['id'].startswith('2.') else
+                     stage23_collab if self.flow in ('collab','hierarchical') and task['id'].startswith('3.')
+                     else STAGES[task['id'].split('.')[0]])
             try:
                 for member in tasks:
-                    stage2_plan.preflight(self,member['id'])
+                    if stage is stage23_collab:
+                        stage.preflight(self, member)
+                    else:
+                        stage2_plan.preflight(self,member['id'])
                     member['resource_blocker'] = blocker
                     self.begin(member)
             except (a.HarnessError,OSError,ValueError) as exc:
-                if member['id'] in ('3.1','3.2'):
-                    self.wait(self.state['tasks']['2.6'],str(exc),'plan_execution')
+                if stage is stage23_collab:
+                    self.wait(member if member['id'] in stage.WAIT_POINTS else self.state['tasks']['3.sync'],
+                              str(exc),'execution')
+                elif member['id'] in ('3.1','3.2'):
+                    self.wait(self.state['tasks'][alignment],str(exc),'plan_execution')
                 else:
                     stage.on_error(self,member,str(exc))
                 break
             used = len(tasks)
-            if len(tasks) > 1:
+            if stage is stage23_collab and task['id'] in stage.AUTHORS:
+                # 同一中继覆盖并行、单步与技术重试。只有调度线程提交全局检查点。
+                try:
+                    with collab_channel.relay(self, tasks):
+                        used = self._execute_batch(stage, tasks, remaining)
+                except (a.HarnessError, OSError, ValueError) as exc:
+                    if not self.state.get('wait'):
+                        self.wait(self.state['tasks'][stage.SYNC], str(exc), 'execution')
+                self.save('collab_exchange')
+            elif len(tasks) > 1:
                 used = self._execute_batch(stage, tasks, remaining)
             else:
                 try:
-                    stage.execute(self, task)
+                    if stage is hierarchical:
+                        used = stage.execute(self, task, remaining)
+                    else:
+                        stage.execute(self, task)
                 except (a.HarnessError, OSError, ValueError) as exc:
                     stage.on_error(self, task, str(exc))
-                self.state['counters']['steps'] += 1
+                self.state['counters']['steps'] += used
                 self.save('task_boundary:'+task['id'])
             remaining -= used
             if self.state['status'] in ('NEEDS_HUMAN', 'COMPLETE'):
@@ -461,15 +546,23 @@ class Controller:
         return self.summary()
 
     def resume(self, resolution=None, accept_changes=False, retry=False, route=None,
-               issue_id=None, extra_repairs=0, manual_feedback=None):
+               issue_id=None, extra_repairs=0, manual_feedback=None, unit=None):
         if not self.state:
             raise a.HarnessError('还没有运行状态')
+        if self.state.get('unit_context') and not self.owner:
+            raise a.HarnessError('请在父 Block 使用 resume --unit 指定子线')
+        if unit:
+            return hierarchical.resume_unit(self, unit, resolution, retry, route, issue_id, extra_repairs,
+                                            accept_changes, manual_feedback)
         if self.state['status'] == 'COMPLETE':
             raise a.HarnessError('该运行已正常结束；保留交付结果，使用新 Block 运行目录开展新任务')
         if (self.state['status'] == 'NEEDS_HUMAN' or route or extra_repairs) and not resolution:
             raise a.HarnessError('人工处理、路由或扩展轮次必须记录 --resolution')
-        cfg = a.configs(self.block)
-        latest = a.snapshot(self.block, cfg)
+        cfg = a.configs(self.block, owner=self.owner)
+        select_flow(self.flow, assured=cfg['project'].get('assurance', {}).get('multi_model'))
+        if cfg['workflow'].get('flow') != self.state['baseline']['configs']['workflow'].get('flow'):
+            raise a.HarnessError('运行中不可修改 workflow.flow，请恢复原配置或使用新的 Block 目录')
+        latest = a.snapshot(self.block, cfg, flow=self.flow)
         changed = latest['hash'] != self.state['baseline']['hash'] or framework_hash(self.framework) != self.state['baseline']['framework_hash']
         spec_wait = (self.state.get('wait') or {}).get('category')=='spec'
         if spec_wait:
@@ -513,13 +606,26 @@ class Controller:
                 self.state['additional_seeds']={k:v for k,v in remaining.items() if v}
             latest['framework_hash'] = framework_hash(self.framework)
             old_baseline,old_tasks=self.state['baseline'],self.state['tasks']
+            self.state['flow'] = self.flow
             self.state['baseline'] = latest
             self.state['epoch'] += 1
             self.invalidate(['1'])
-            plan_history.rebase(self,old_baseline,old_tasks)
-            a.write_json(self.run_dir/'config.snapshot.json', cfg)
+            if self.flow in ('collab','hierarchical'):
+                stage23_collab.rebase(self.state, old_baseline)
+                if self.flow == 'hierarchical':
+                    self.state['hierarchy'] = hierarchical.initial()
+            else:
+                plan_history.rebase(self,old_baseline,old_tasks)
+            self.save_config()
         elif self.state.get('wait') and self.state['wait']['category'] == 'input':
             raise a.HarnessError('原始输入问题必须修改原文，处理说明不能替代原文')
+        elif route and self.flow in ('collab','hierarchical'):
+            if self.flow == 'hierarchical' and self.state['tasks']['2.units']['status'] != 'DONE':
+                raise a.HarnessError('子模块尚未通过验收。请在等待的子线上使用 --unit，或重试当前拆分任务')
+            stage23_collab.resume_route(self,route,resolution)
+        elif (self.flow in ('collab','hierarchical') and retry and self.state.get('wait')
+              and self.state['wait']['task_id'] == '3.5' and self.state['wait']['category'] == 'execution'):
+            stage23_collab.resume_route(self, 'retest', resolution)
         elif route:
             routes = {'replan-design':'2.1', 'replan-verification':'2.2', 'replan-interface':'2.3.request', 'retest':'3.3'}
             if route in ('repair-design', 'repair-verification'):
@@ -528,16 +634,19 @@ class Controller:
                 if not stage3_verify.schedule_repair(self, route.split('-', 1)[1], manual_feedback, issue_id):
                     return self.summary()
             elif route in routes or route=='replan-both':
+                if route=='retest' and self.flow=='dual' and any(
+                        self.state['tasks'][k].get('outcome')!='COMPLETE' for k in ('3.1','3.2')):
+                    raise a.HarnessError('双方尚未提交完整定稿，不能用首版工程重跑验证')
                 roots=['2.1','2.2'] if route=='replan-both' else [routes[route]]
                 pending={k for k in ('2.1','2.2') if self.state['tasks'][k]['status']=='WAITING'}
                 if pending-set(roots):
                     raise a.HarnessError('返修范围必须覆盖尚未交稿的作者')
                 from . import plan_recovery
-                feedback = plan_recovery.collect_pending(self,roots)
+                feedback = plan_recovery.collect_pending(self,roots) if self.flow=='classic' else {}
                 self.invalidate(roots)
                 plan_recovery.attach_pending(self,feedback)
                 for group,side in stage2_plan.GROUPS.items():
-                    if stage2_plan.AUTHORS[side] in roots:
+                    if group in self.state['tasks'] and stage2_plan.AUTHORS[side] in roots:
                         self.state['tasks'][group].pop('approval',None)
                 if spec_wait:
                     for key in roots:
@@ -549,7 +658,8 @@ class Controller:
             failed = self.state['wait'].get('failed_tasks', [task['id']])
             if retry:
                 roots = [root for key in failed for root in (
-                    self.state['tasks'][key]['deps'] if self.state['tasks'][key]['kind']=='decision' else [key])]
+                    self.state['tasks'][key]['deps'] if self.state['tasks'][key]['kind']=='decision'
+                    and self.flow not in ('collab','hierarchical') else [key])]
                 # 作者技术故障不撤销另一组正在执行的补评、锁票及待交付的接口反馈。
                 authors = [k for k in roots if k in ('2.1','2.2')]
                 others = [k for k in roots if k not in authors]
@@ -561,7 +671,8 @@ class Controller:
                 for key in failed:
                     task = self.state['tasks'][key]
                     task.pop('error', None)
-                    task['status'] = 'RUNNING' if task.get('basis_hash') else 'PENDING'
+                    task['status'] = self.state['wait'].get('previous_status') or (
+                        'RUNNING' if task.get('basis_hash') else 'PENDING')
         self.state['wait'] = None
         self.state['status'] = 'READY'
         request = self.block/'state/pause-request.json'
@@ -573,8 +684,12 @@ class Controller:
 
     def summary(self):
         if not self.state:
-            return {'status':'NOT_STARTED', 'block':str(self.block)}
-        return {'block':str(self.block), 'run_id':self.state['run_id'], 'status':self.state['status'],
+            result = {'status':'NOT_STARTED', 'block':str(self.block)}
+            if (self.block/'config/workflow.yaml').exists():
+                result['flow'] = self.selected_flow()
+            return result
+        return {**({'hierarchy':hierarchical.summary(self.state)} if self.flow == 'hierarchical' else {}),
+                'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow, 'status':self.state['status'],
                 'tasks':{k:v['status'] for k,v in self.state['tasks'].items()}, 'wait':self.state['wait'],
                 'issues':self.state['issues'], 'counters':self.state['counters'],
                 'acceptance':self.state.get('acceptance'), 'reports':str(self.run_dir/'documents')}

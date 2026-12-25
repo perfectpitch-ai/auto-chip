@@ -80,7 +80,7 @@ class InputImageTests(unittest.TestCase):
             images[source] = [source + "-01.jpg"]
             (self.assets / images[source][0]).write_bytes(JPG.replace(b"synthetic", source.encode()))
         self.capture(images)
-        self.ctl.start()
+        self.ctl.start(flow="classic")
         self.ctl.artifact("docs/详细设计方案.md", "approved design plan")
         self.ctl.artifact("docs/验证方案.md", "approved verification plan")
         state = self.ctl.state

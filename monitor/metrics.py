@@ -6,11 +6,26 @@ import json
 import re
 
 if __package__:
+    from . import collab
     from .interactions import checkpoint, ERRORS
 else:
+    import collab
     from interactions import checkpoint, ERRORS
 
 GATEWAYS = ("gateway_https_responses", "gateway_https_chat_completions")
+# 发布任务归属，不发布会话、工作目录或 Agent 自报身份。
+DUAL_ACTORS = {
+    "1": "input_check", "2.1": "design", "2.2": "verification",
+    "2.3.request": "verification", "2.3.offer": "design", "2.3.confirm": "verification",
+    "3.1": "design", "3.2": "verification", "3.3": "eda", "3.4": "eda",
+    "3.5.check": "verification", "3.5": "scheduler", "4": "scheduler",
+    "3.sync": "scheduler", "3.5.debug": "debug", "3.5.audit": "auditor",
+    "2.split": "planner", "2.units": "scheduler",
+}
+
+
+def dual_actor(key):
+    return DUAL_ACTORS.get(key)
 
 
 def _reused(task):
@@ -36,7 +51,7 @@ def _ms(start, end):
 def _union(rows):
     """并行席位、两侧方案、实现等重叠的调度时间只计一次。"""
     total, right = 0, None
-    for row in sorted(rows, key=lambda r: r["_start"]):
+    for row in sorted((r for r in rows if r["_start"]), key=lambda r: r["_start"]):
         first, last = row["_start"], row["_end"]
         if not last or last < first:
             continue
@@ -86,12 +101,20 @@ def _timeline(state, steps, now):
         return row
 
     for index, event in enumerate(events, 1):
-        at = _timestamp(event.get("at"))
+        stamp = event.get("at")
+        at = _timestamp(stamp)
         if not at:
+            # 缺时间的调用仍可按预留事件计数，不能丢掉调用或把耗时补成零。
             incomplete = True
-            continue
+        else:
+            stop = at
         op, _, key = event["event"].partition(":")
-        stop = at
+        # 同一次子模块调度会连续推进多批并行任务。只在暂停后另起计时区间，不重复预留 Agent。
+        if op == "unit_wave_started" and "2.units" not in active:
+            op, key = "task_started", "2.units"
+        if (event["event"] == "task_boundary:2.units" and index < len(events)
+                and events[index]["event"] == "unit_wave_started"):
+            continue
         if op == "run_started":
             origin = at
         elif op == "human_required":
@@ -101,7 +124,7 @@ def _timeline(state, steps, now):
             for row in active.values():
                 row["_end"] = at
                 if row["agent"]:
-                    row.update(_index=index, _event=event["event"], _at=event["at"])
+                    row.update(_index=index, _event=event["event"], _at=stamp)
         elif op in ("paused", "step_limit_reached", "resumed"):
             waiting = False
             for task in list(active):
@@ -111,8 +134,8 @@ def _timeline(state, steps, now):
                 waiting = False
                 if finish(key, at):
                     incomplete = True
-                row = dict(task=key, step=steps[key], started_at=event["at"], agent=False,
-                           _start=at, _end=None, _index=index, _event=event["event"], _at=event["at"])
+                row = dict(task=key, step=steps[key], started_at=stamp if at else None, agent=False,
+                           _start=at, _end=None, _index=index, _event=event["event"], _at=stamp)
                 rows.append(row)
                 latest[key] = active[key] = row
             elif op == "agent_budget_reserved" and key in latest:
@@ -121,7 +144,7 @@ def _timeline(state, steps, now):
                 row = finish(key, at)
                 # 返工裁决会在收件边界前使自身失效，裁决版本需取启动快照。
                 if row and row["agent"]:
-                    row.update(_index=index, _event=event["event"], _at=event["at"])
+                    row.update(_index=index, _event=event["event"], _at=stamp)
                 elif not row and not waiting:
                     # 人工恢复同一尝试时有时只保存收件边界，不补算等待期间。
                     incomplete = True
@@ -248,13 +271,19 @@ class Metrics:
 
     def collect(self, state, now=None):
         run = state["run_id"]
+        flow = state.get("flow", "classic")
+        dual = flow == "dual"
+        collaborative = flow in collab.FLOWS
         rows, latest, start, stop, incomplete = _timeline(state, self.steps, now or datetime.now(timezone.utc))
         models = defaultdict(list)
         for row in rows:
             key = row["task"]
             current = state["tasks"][key]
+            if dual or collaborative:
+                row["actor"] = dual_actor(key)
             attempt, audit = None, {}
-            if latest[key] is row and current.get("status") != "PENDING" and not _reused(current):
+            # 跳过的版本没有启动事件，例如复验通过后跳过 Debug。最近一次真实调用仍以历史快照为准。
+            if latest[key] is row and current.get("status") not in ("PENDING", "SKIPPED") and not _reused(current):
                 attempt, audit = current.get("attempt"), _audit(current)
             else:
                 try:
@@ -271,24 +300,41 @@ class Metrics:
                 models[row["model"]].append(row)
 
         stages = []
-        for stage in "1234":
-            members = [r for r in rows if r["step"][0] == stage]
+        # 双 Agent 模式保留任务编号，但方案、定稿和修复共用一个执行阶段。
+        ids = collab.steps(state) if collaborative else dict.fromkeys(self.steps.values())
+        for stage in (("1", "23", "4") if dual else "134" if flow == "collab" else "1234"):
+            members = [r for r in rows if r["step"][0] in stage]
             steps = []
-            for key in dict.fromkeys(self.steps.values()):
-                if key[0] != stage:
+            for key in ids:
+                if key[0] not in stage:
+                    continue
+                if not collaborative and key in (*collab.UNIT_STEPS, "3.sync", "3.5.debug", "3.5.audit"):
                     continue
                 tasks = [r for r in members if r["step"] == key]
+                if dual and key in ("2.3.judge", "2.4", "2.5", "2.6"):
+                    continue
                 if key in ("2.3.judge", "2.6") and state["tasks"] and key not in state["tasks"] and not tasks:
                     continue
                 steps.append(dict(id=key, active_ms=_union(tasks), usage=_usage(tasks),
                                   reused=_reused(state["tasks"].get(key, {})),
                                   tasks=[{k: v for k, v in r.items() if not k.startswith("_")} for r in tasks]))
             stages.append(dict(id=stage, active_ms=_union(members), usage=_usage(members), steps=steps))
-            if stage == "2":
+            if stage == "2" and not collaborative:
                 stages[-1]["review_overlap_ms"] = _review_overlap(members)
                 stages[-1]["plan_elapsed_ms"] = _plan_elapsed(state)
         events = state.get("events", [])
-        return dict(run_id=run, updated=events[-1]["at"] if events else None, timing_incomplete=incomplete,
+        actors = []
+        if dual or collaborative:
+            extra = ["debug"] if collaborative else []
+            if collaborative and "3.5.audit" in ids:
+                extra.append("auditor")
+            if flow == "hierarchical":
+                extra.append("planner")
+            for actor in ["design", "verification", *extra, "input_check"]:
+                calls = [r for r in rows if r["actor"] == actor and r["agent"]]
+                actors.append(dict(actor=actor, active_ms=_union(calls), usage=_usage(calls)))
+        return dict(run_id=run, updated=events[-1].get("at") if events else None, timing_incomplete=incomplete,
+                    flow=flow, actors=actors,
                     started_at=start.isoformat() if start else None, as_of=stop.isoformat() if stop else None,
                     elapsed_ms=_ms(start, stop), active_ms=_union(rows), usage=_usage(rows), stages=stages,
                     models=[dict(model=m, usage=_usage(group)) for m, group in models.items()])

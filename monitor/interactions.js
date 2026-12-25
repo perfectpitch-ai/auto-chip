@@ -7,18 +7,20 @@ function createInbox() {
   const names = {
     inputs:'原始输入', system:'调度器', '2.3.request':'验证侧提需',
     '2.3.offer':'设计侧对接', '2.3.confirm':'验证侧确认',
-    '3.3':'构建与自检', '3.4':'验证与回归',
+    '3.3':'构建与自检', '3.4':'验证与回归', '3.5.check':'验证侧归因',
   };
   const priority = {
+    '2.split':'1','2.units':'2.split',
     '2.3.request':'2.2', '2.3.offer':'2.3.request', '2.3.confirm':'2.3.offer',
     '2.3.judge':'2.3.confirm', '2.4':'2.3.judge', '2.5':'2.3.judge', '2.6':'2.4',
-    '3.1':'2.6', '3.2':'2.6', '3.3':'3.1', '3.4':'3.1', '3.5':'3.4', '4':'3.5',
+    '3.1':'2.6', '3.2':'2.6', '3.3':'3.1', '3.4':'3.1', '3.5.debug':'3.4', '3.5.audit':'3.4', '3.5':'3.4', '4':'3.5',
   };
   let feed, pending = false, chosen = null, type = 'all', version = '', error = '';
-  const step = key => key === '2.3.judge' ? key : key.split('.').slice(0, 2).join('.');
+  const step = key => ['2.3.judge','3.5.debug','3.5.audit'].includes(key) ? key : key.split('.').slice(0, 2).join('.');
   const title = key => names[key] || data.nodes.find(n => n.id === step(key))?.title || key;
   const role = key => key === 'system' || key === 'inputs' ? title(key) : stepLabel(step(key)) + ' ' + title(key);
-  const isReview = row => ['review','decision','reuse'].includes(row.kind) || ['2.3.judge','2.6'].includes(row.step);
+  const isReview = row => isCollaborative(data.flow) ? ['3.5.debug','3.5.audit'].includes(row.task) :
+    ['review','decision','reuse'].includes(row.kind) || ['2.3.judge','2.6'].includes(row.step);
   const time = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
 
   function resetFilter(next, stage) {
@@ -82,6 +84,7 @@ function createInbox() {
           if (item.task === '2.3.confirm' && phase(node) !== 'sending') continue;
           row.status = 'RUNNING';
           delete row.result;
+          delete row.exchange;
         }
       }
       if (item.kind === 'review') {
@@ -102,12 +105,22 @@ function createInbox() {
 
   function directions(row) {
     const src = [...new Set(row.materials.map(m => m.source))];
-    if (row.kind === 'decision') return [role(row.step), '调度器', 0];
+    if (isCollaborative(data.flow) && row.kind === 'decision') {
+      if (row.task === '2.units') return [role(src.includes('3.5') ? '3.5' : '2.split'),role(row.task),Math.max(0,src.length-1)];
+      if (row.task === '3.sync') return ['设计与验证双方',role(row.task),0];
+      const source = ['3.5.audit','3.5.debug','3.4','3.3'].find(key=>src.includes(key)) || 'system';
+      return [role(source),role(row.task),Math.max(0,src.length-1)];
+    }
+    if (row.kind === 'decision') return [role(data.flow === 'dual' ? '3.5.check' : row.step), '调度器', 0];
     const match = src.find(key => step(key) === filter.value && filter.value !== row.step);
-    const first = row.materials.find(m => m.feedback)?.source ||
-      (src.includes(priority[row.task] || priority[row.step]) ? priority[row.task] || priority[row.step] : null);
+    const primary = isCollaborative(data.flow) && row.task === '3.3' ? '3.sync' :
+      isCollaborative(data.flow) && ['3.1','3.2'].includes(row.task) ?
+      (src.includes('3.sync') ? '3.sync' : data.flow==='hierarchical' ? '2.units' : 'inputs') :
+      data.flow === 'dual' && ['3.1','3.2'].includes(row.task) ? '2.3.confirm' :
+      priority[row.task] || priority[row.step];
+    const first = row.materials.find(m => m.feedback)?.source || (src.includes(primary) ? primary : null);
     const key = match || first || src.find(s => !['system','inputs'].includes(s)) || src[0] || 'system';
-    const target = row.kind === 'review' ? role(row.step) : role(row.task);
+    const target = row.kind === 'review' && data.flow !== 'dual' ? role(row.step) : role(row.task);
     return [role(key), target, Math.max(src.length - 1, 0)];
   }
 
@@ -135,7 +148,15 @@ function createInbox() {
   }
 
   function blurb(row) {
-    if (row.kind === 'decision') return row.materials.length + ' 份独立评审意见';
+    if (isCollaborative(data.flow)) {
+      if (row.task === '2.split') return '拆分模块并分配需求与集成场景';
+      if (row.task === '2.units') return '并行调度子模块协作与审查';
+      if (row.task === '3.sync') return '第 '+row.round+' 轮同步';
+      if (row.task === '3.5') return '核对验收条件';
+      if (row.task === '3.5.debug') return '独立只读分析失败证据';
+      if (row.task === '3.5.audit') return '对照 SPEC 核查设计与验证';
+    }
+    if (row.kind === 'decision') return data.flow === 'dual' ? '核对归因及验收门槛' : row.materials.length + ' 份独立评审意见';
     if (row.kind === 'reuse') return '沿用原批准结论，未启动新评审';
     if (row.kind === 'feedback') return row.materials.find(m => m.feedback).name;
     const materials = row.materials;
@@ -155,7 +176,8 @@ function createInbox() {
     const meta = el('span','stamp');
     meta.append(el('time','',time(row.at)));
     const label = {feedback:'反馈', decision:'裁决', review:'评审', reuse:'复用', agent:'派发', eda:'执行', acceptance:'交付'};
-    const action = {'2.3.judge':'判断', '2.6':'终检'}[row.task] || label[row.kind];
+    const action = {'2.split':'拆分','2.units':'调度','2.3.judge':'判断', '2.6':'终检', '3.5.check':'归因',
+      '3.sync':'同步','3.5.debug':'查因','3.5.audit':'审查'}[row.task] || label[row.kind];
     meta.append(el('small','',row.status === 'RUNNING' ? '处理中' : action));
     const text = el('div','communication');
     const brief = el('p','',blurb(row));
@@ -206,9 +228,30 @@ function createInbox() {
     const reuse = row.kind === 'reuse';
     const at = new Date(row.at).toLocaleString('zh-CN',{hour12:false});
     intro.append(route(row), el('p','', reuse ? '复用决定 ' + at : '任务启动 ' + at + '  ·  ' + tasks));
+    if (byActor(data)) {
+      const actor = actorOf(row.task);
+      if (actor) {
+        const who = el('p','recipient-role','执行者　' + DUAL_ACTOR_NAMES[actor]);
+        who.dataset.actor = actor;
+        intro.append(who);
+      }
+    }
     detail.append(intro, el('h3','',reuse ? '复用依据' : '要做什么'), el('p','goal',row.goal));
     if (row.result) detail.append(el('p','verdict','处理结果　' + row.result));
     else if (row.expected.length) detail.append(el('p','expected','需提交　' + row.expected.join('、')));
+    if (row.exchange) detail.append(exchangeEntry(row.exchange));
+    if (row.task==='3.5.audit') {
+      const record = data.collab.audits?.find(a=>a.attempt===row.attempt && a.round===row.round);
+      if (record) detail.append(journeyLink(auditRoute(record.attempt),'查看本次功能点审查与证据'));
+    } else if (['2.split','2.units'].includes(row.task)) {
+      detail.append(journeyLink(unitRoute(),'查看模块分工、进度与回派记录'));
+    } else if (isCollaborative(data.flow) && row.task.startsWith('3.')) {
+      detail.append(journeyLink(collabTarget(row.task,row.batch_id),row.batch_id ? '查看批次认领与复验' : '查看协作空间'));
+    }
+    if (row.batch_id) {
+      const batch = data.collab?.batches.find(b=>b.batch_id===row.batch_id);
+      if (batch) detail.append(batchEntry(batch));
+    }
     const heading = el('h3','',row.materials.some(m => m.signal) ? '交接材料与调度状态' : '交接材料');
     heading.append(el('small','',row.materials.length + ' 项'));
     detail.append(heading);
@@ -231,13 +274,35 @@ function createInbox() {
   }
 
   function initStages() {
-    if (filter.options.length !== data.nodes.length + 1 ||
-        data.nodes.some((n, i) => filter.options[i + 1].value !== n.id)) {
+    const collab = isCollaborative(data.flow);
+    $('inbox').querySelector('[data-filter="review"]').textContent = collab ? (auditNode(data) ? '查因与审查' : '查因') : data.flow === 'dual' ? '归因' : '评审';
+    $('inbox').querySelector('[data-filter="feedback"]').textContent = collab ? '批次' : '反馈';
+    const layout = data.flow + ':' + data.nodes.map(n => n.id).join(',');
+    if (filter.dataset.layout !== layout) {
       const previous = filter.value;
-      filter.options.length = 1;
-      for (const n of data.nodes) filter.add(new Option(role(n.id),n.id));
-      if (data.nodes.some(n => n.id === previous)) filter.value = previous;
+      filter.dataset.layout = layout;
+      filter.replaceChildren(new Option(byActor(data) ? '全部任务' : '全部阶段',''));
+      let stages = filter;
+      if (byActor(data)) {
+        const authors = el('optgroup');
+        authors.label = '按执行者';
+        for (const name of authorRoles) {
+          if (authorSteps(name).length) authors.append(new Option(DUAL_ACTOR_NAMES[name], name));
+        }
+        stages = el('optgroup');
+        stages.label = '按收发步骤';
+        filter.append(authors, stages);
+      }
+      for (const n of data.nodes) stages.append(new Option(role(n.id),n.id));
+      if ([...filter.options].some(o => o.value === previous)) filter.value = previous;
     }
+  }
+
+  // 只在从追踪页进入时定位一次，以免轮询打断用户手动切换记录。
+  let target;
+  function locate(id) {
+    target = id;
+    if (id) resetFilter('all','');
   }
 
   function render() {
@@ -249,14 +314,22 @@ function createInbox() {
       feed.unavailable + ' 个任务的派发记录尚未生成或无法核实，已略过。' : '');
     $('inbox-note').hidden = !notice;
     $('inbox-note').textContent = notice;
-    const stamp = JSON.stringify([data.run_id, ready && feed.updated, ready && feed.unavailable,
+    const stamp = JSON.stringify([data.run_id, data.collab?.workspace?.seq, ready && feed.updated, ready && feed.unavailable,
       data.visits, data.visits && data.nodes.map(n => phase(n)), type, filter.value]);
     if (version === stamp) return;
     version = stamp;
+    const byAuthor = authorRoles.includes(filter.value);
     const rows = ready ? group(feed.items).filter(row =>
       (type === 'all' || (type === 'review' ? isReview(row) : row.kind === type)) &&
-      (!filter.value || filter.value === row.step || row.materials.some(m => step(m.source) === filter.value))) : [];
-    const current = rows.find(r => r.id === chosen) || rows[0];
+      (byAuthor ? actorOf(row.task) === filter.value :
+        !filter.value || filter.value === row.step || row.materials.some(m => step(m.source) === filter.value))) : [];
+    const requested = ready && target;
+    if (requested) { chosen = target; target = null; }
+    const current = rows.find(r => r.id === chosen) || (!requested && rows[0]);
+    if (requested && !current) {
+      $('inbox-note').hidden = false;
+      $('inbox-note').textContent = '此轮派发记录暂时不可用。';
+    }
     const focus = document.activeElement?.dataset.message;
     const anchor = Array.from(list.children).find(c => c.dataset.message === chosen);
     const anchorY = anchor?.getBoundingClientRect().top;
@@ -269,7 +342,12 @@ function createInbox() {
     else list.scrollTop = 0;
     if (focus) Array.from(list.children).find(c => c.dataset.message === focus)?.focus({preventScroll:true});
     receipt(current, !!chosen && current?.id === chosen);
+    if (requested && replacement) {
+      list.scrollTop += replacement.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+      detail.scrollTop = 0;
+      if (matchMedia('(max-width:815px)').matches) $('receipt').scrollIntoView();
+    }
   }
 
-  return {render, sync};
+  return {render, sync, locate};
 }

@@ -1,11 +1,13 @@
 # 三模型评审与 Agent 隔离自测
 
+三模型独立评审只用于 `classic`。`init --assured` 固定选择该流程。普通新 Block 默认使用 `collab`，设计和验证作者在 `3.sync` 交换消息，执行未过门槛时由 `3.5.debug` 只读分析。执行通过后 `3.5.audit` 用独立的新会话逐点核对 SPEC、两份方案、RTL、TB 和实测证据。`dual` 由验证作者在 `3.5.check` 归因。`hierarchical` 在各子模块和顶层分别执行 `collab` 的独立审查。这三条流程都使用普通角色的 `model`，不分派三模型评审席位。如果配置了 `reviewer_models`，仍需按部署要求通过隔离探针。
+
 ## 在 ppaibb 上用 Gemini 做第三席评审
 
 新建 Fastone Block 时可以选用 [ppaibb-gemini 模板](../framework/config-templates/cli.ppaibb-gemini.json.example)。省略 `--cli-profile` 会沿用原来的空白模板。需要全套严格验收时，另加 `--assured`。
 
 ```sh
-python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cli-profile ppaibb-gemini
+python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --flow classic --cli-profile ppaibb-gemini
 ```
 
 此模板在私有 `config/cli.json` 中指定 `"api_key_source": "ppaibb_personal"`，保持 `api_key` 为 `null`。两把密钥分别保存在宿主机仓库外的个人目录 `~/.config/auto-chip/` 下。
@@ -45,7 +47,7 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --cl
 - 原 `model` 继续用于输入检查、方案、接口、实现和修复。2.4、2.5、3.5 的 `r1`、`r2`、`r3` 分别绑定上述数组的三项。复核或重试沿用相同评审位。所有角色仍用一个 Codex 启动器和现有 HTTPS 网关。
 - `config/workflow.yaml` 中的 `max_parallel_agents` 控制并发数，模型绑定只看席位编号，与启动或完成顺序无关。单模型配置也可以并行运行三个独立会话。严格三模型配置即使串行运行，也须核对三个不同的模型身份。
 - 配置此字段就会启用严格身份检查及隔离证明。多于或少于三项、空值、重复 ID（含大小写差异）均拒绝。仅更新密钥可沿用既有基线，模型或网关变更须重新核对配置与证明。
-- 可在 `config/project.yaml` 的 `assurance` 对象中将 `multi_model` 设为 `true`，防止漏配数组而进入单模型流程。仅需隔离检查时，将 `isolation` 设为 `true` 即可。
+- 若在 `config/project.yaml` 的 `assurance` 对象中将 `multi_model` 设为 `true`，须选择 `classic` 并配齐三种评审模型。仅需隔离检查时，将 `isolation` 设为 `true` 即可。
 - 严格三模型目前需要 Fastone 的 Singularity 宿主代理。Docker 和 Podman 直连模式没有可信的宿主响应记录，保留其单模型入口。启用严格三模型时禁止自动回退到直连或单模型。
 
 ## 模型身份与异常处理

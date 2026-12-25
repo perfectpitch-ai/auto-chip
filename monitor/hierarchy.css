@@ -1,0 +1,96 @@
+/* 2.split 和 2.units 各占一行，3.1/3.2 与 Debug/总审查各自并排。 */
+:root.hierarchical {--rows:10}
+.hierarchical .stages {grid-template-rows:1fr 2fr 6fr 1fr}
+.hierarchical #authors {order:1; flex-basis:100%; padding:0; margin:0}
+#workflow [data-author=planner],#workflow [data-actor=planner],#dispatch [data-actor=planner] {--author:var(--cyan)}
+.rv-panel [data-stage=planner],#statistics [data-actor=planner] {--seat-color:var(--cyan)}
+.hierarchical .rv-panel .panel-head,.hierarchical .rv-panel .tabs,.hierarchical .cs-toolbar {flex-wrap:wrap; height:auto}
+.hierarchical .rv-panel .panel-head {padding-block:12px}
+#collab-view[data-pane=units] .cs-grid {display:none}
+:is(#hierarchy-overview,#units-pane,.unit-quality) {overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+:is(#hierarchy-overview,#units-pane) a,#hierarchy-entry {text-decoration:none}
+:is(#hierarchy-overview,#units-pane) a:focus-visible {outline:2px solid var(--cyan); outline-offset:-2px}
+#hierarchy-overview,#hierarchy-entry {margin-bottom:14px; background:linear-gradient(112deg,#102131,#101823)}
+#hierarchy-entry,.unit-heading,.unit-links,.unit-reqs {display:flex; gap:7px 14px; align-items:center; flex-wrap:wrap}
+#hierarchy-entry {border:1px solid #293f58; border-radius:12px; padding:12px 18px; font-size:13px; color:var(--cyan)}
+#hierarchy-entry:hover {border-color:var(--cyan)}
+#hierarchy-entry strong {color:var(--text)}
+#hierarchy-entry span,.unit-links {margin-left:auto}
+.unit-heading {font-size:13px; color:var(--muted)}
+.unit-heading>svg {color:var(--cyan)}
+.unit-heading h2 {color:var(--text); min-width:0}
+#hierarchy-overview .unit-heading {padding:10px 18px}
+#hierarchy-overview .unit-heading>.journey-link {color:#e4f4ff; font-size:14px; font-weight:550}
+.unit-tiles {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr)); gap:8px;
+  padding:0 15px 13px; max-height:172px; overflow-y:auto}
+.unit-tiles:empty {display:none}
+.unit-quality .unit-tiles {max-height:259px; padding-block:14px}
+.unit-quality .panel-head {padding:12px 18px; height:auto; flex-wrap:wrap}
+.unit-quality .journey-link {margin-left:auto}
+.unit-tile,.unit-line {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:start;
+  color:var(--text); text-decoration:none; padding:10px 13px; font-size:13px; min-width:0}
+.unit-tile {background:#0d1724; border:1px solid #27374a; border-radius:8px; border-left:3px solid var(--unit-color,var(--muted))}
+.unit-tile:hover {border-color:var(--cyan)}
+:is(.unit-line,.unit-tile,.unit-label)[data-tone=running] {--unit-color:var(--cyan)}
+:is(.unit-line,.unit-tile,.unit-label)[data-tone=attention] {--unit-color:var(--amber)}
+:is(.unit-line,.unit-tile,.unit-label)[data-tone=passed] {--unit-color:var(--mint)}
+:is(.unit-line,.unit-tile) strong {font:550 13px/1.5 var(--mono)}
+:is(.unit-line,.unit-tile) span,.unit-label {font-size:12px; color:var(--unit-color,var(--muted))}
+:is(.unit-line,.unit-tile) small {grid-column:1/-1; color:#a5b8cf; font-size:12px}
+.unit-tile[data-audit=FAIL] small {color:var(--amber)}
+#unit-head,#unit-detail {padding:17px 21px}
+#unit-head .unit-links {gap:7px 12px}
+.unit-scenarios {border-top:1px solid var(--edge); padding-top:12px; margin-top:12px; color:#c9d7e9; font-size:13px}
+.unit-scenarios summary {cursor:pointer; width:fit-content}
+.unit-scenarios ol {margin:8px 0 0; padding-left:21px; line-height:1.8; max-height:245px; overflow:auto}
+.unit-split {display:grid; grid-template-columns:minmax(320px,33%) minmax(0,1fr); gap:15px; margin-block:15px}
+#units-pane .panel-head {padding-inline:18px}
+#unit-count,#unit-dispatch .panel-head span {color:var(--muted); font:12px var(--mono)}
+#unit-filter {margin-left:auto; color:var(--text); border:1px solid #2b415c; border-radius:6px; padding:6px 8px; background:#142233; font-size:12px}
+#unit-list {position:relative; overflow:auto; max-height:min(58vh,560px)}
+.unit-line {border-top:1px solid var(--edge); padding:12px 19px}
+.unit-line:hover,.unit-line[aria-current] {background:#17283d}
+.unit-line[aria-current] {box-shadow:inset 3px 0 var(--cyan)}
+#unit-detail {scroll-margin-top:8px}
+.unit-label {border:1px solid color-mix(in srgb,currentColor 35%,transparent); padding:2px 9px; border-radius:5px}
+.unit-copy,.unit-cause {color:#c6d4e8; font-size:13px; line-height:1.8; white-space:pre-wrap; margin-top:14px}
+.unit-cause {color:#e0c8ff; padding:10px 13px; background:#211f32; border-radius:8px}
+.unit-progress,.unit-facts {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:15px; gap:9px}
+.unit-progress>div {background:#142133; border:1px solid #233954; border-radius:8px; padding:12px 14px}
+.unit-progress [data-verdict=PASS] {color:var(--mint)}
+.unit-progress [data-verdict=FAIL] {color:var(--amber)}
+.unit-facts {grid-template-columns:repeat(4,minmax(0,1fr)); padding-block:12px; border-block:1px solid var(--edge)}
+.unit-facts>div+div {border-left:1px solid var(--edge); padding-left:13px}
+:is(.unit-facts,.unit-progress) strong {display:block; margin-top:4px; font-weight:550}
+.unit-facts strong {font:18px var(--mono)}
+:is(.unit-facts,.unit-progress,.unit-repair) small,.unit-run,.unit-reqs span {font-size:12px; color:var(--muted)}
+.unit-run {margin-top:16px}
+.unit-reqs {margin-top:14px; gap:6px; max-height:155px; overflow:auto}
+.unit-reqs span {margin-right:8px}
+.unit-reqs code {font:12px/1.5 var(--mono); background:#182638; color:#b8d6ee; border-radius:5px; padding:3px 7px}
+.unit-repair {display:grid; align-items:center; grid-template-columns:115px minmax(0,1fr) minmax(0,1.3fr) minmax(0,3fr);
+  gap:10px; padding:13px 18px; color:#ccdbee; font-size:13px}
+.unit-repair+.unit-repair {border-top:1px solid var(--edge)}
+.unit-repair .small-ref {width:fit-content}
+.unit-repair p {white-space:pre-wrap}
+@media (max-width:800px) {
+  .unit-split {grid-template-columns:minmax(0,1fr); gap:10px; margin-block:10px}
+  #unit-list {max-height:192px}
+  .unit-links {margin-left:0}
+  .unit-repair {grid-template-columns:100px minmax(0,1fr) minmax(0,1.3fr)}
+  .unit-repair p {grid-column:1/-1}
+  .hierarchical #collab-tabs {max-width:100%; flex-wrap:wrap}
+}
+@media (max-width:580px) {
+  .hierarchical #authors {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #hierarchy-overview .unit-heading,#unit-head,#unit-detail {padding:12px}
+  .unit-tiles {grid-template-columns:repeat(2,minmax(0,1fr)); padding-inline:10px}
+  .unit-tile {display:flex; flex-direction:column; gap:2px; padding:8px 10px}
+  .unit-tile small {font-size:11px}
+  .unit-progress {grid-template-columns:minmax(0,1fr)}
+  .unit-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .unit-facts>div:nth-child(odd) {border-left:none; padding-left:0}
+  .unit-repair {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .unit-repair .journey-link {grid-column:1/-1}
+  #units-pane .panel-head {flex-wrap:wrap; padding:8px 12px; height:auto}
+}

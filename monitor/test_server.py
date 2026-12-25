@@ -26,7 +26,7 @@ class MonitorTests(unittest.TestCase):
         self.block = Path(temp.name) / 'block'
         self.backend = backend = SyntheticBackend()
         self.controller = Controller(self.block, FRAMEWORK, backend.agent, backend.eda)
-        self.controller.initialize('monitor_test')
+        self.controller.initialize('monitor_test', flow='classic')
         (self.block / 'inputs/BlockSPEC.md').write_text('# SPEC-001 合成测试')
         self.config = self.block / 'config/project.yaml'
         write_json(self.config, dict(read_json(self.config), max_agent_calls=200,
@@ -121,6 +121,7 @@ class MonitorTests(unittest.TestCase):
     def test_legacy_snapshot_uses_original_steps(self):
         self.controller.run(1)
         state = read_json(self.controller.state_path)
+        state.pop('flow', None)
         for key in ('2.3.judge', '2.6'):
             del state['tasks'][key]
         write_json(self.controller.state_path, state)
@@ -128,6 +129,279 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(len(view['nodes']), 12)
         self.assertFalse(view['plan_ready'])
         self.assertEqual(next(n['title'] for n in view['nodes'] if n['id'] == '2.3'), '接口对接')
+
+    def test_dual_flow_tracks_one_diagnosis_and_the_real_repair_loop(self):
+        self.assertEqual(self.get()['flow'], 'classic')
+        self.backend.fail_rounds = 1
+        self.controller.run(100, until_stage='2', flow='dual')
+        view = self.get()
+        self.assertEqual(view['flow'], 'dual')
+        self.assertTrue(view['plan_ready'])
+        self.assertEqual({f['node'] for f in view['files'] if f['kind'] == 'code'}, {'2.1', '2.2'})
+        self.assertEqual([n['id'] for n in view['nodes']],
+                         ['1', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '3.5', '4'])
+        self.assertEqual(self.statuses()['3.1'], 'READY')
+        self.through('3.5.check')
+        check = next(n for n in self.get()['nodes'] if n['id'] == '3.5')
+        self.assertEqual((check['status'], check['finished'], check['total']), ('PARTIAL', 1, 2))
+        self.assertNotIn('评审', check['progress']['summary'])
+        result = self.controller.run(100)
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        self.assertEqual(self.statuses()['3.5'], 'DONE')
+        view = self.get()
+        self.assertEqual({f['node'] for f in view['files'] if f['kind'] == 'code'}, {'3.1', '3.2'})
+        self.assertIn('验证结果归因报告.md', [f['name'] for f in view['files']])
+        loop, = view['loops']
+        self.assertEqual(loop['steps'], [['3.1'], ['3.3'], ['3.4'], ['3.5']])
+        self.assertTrue(loop['closed'])
+        calls = self.get('/api/interactions')['items']
+        diagnosis = [r for r in calls if r['task'] == '3.5.check']
+        self.assertEqual(len(diagnosis), 2)
+        self.assertTrue(all(r['expected'] == ['验证侧归因'] for r in diagnosis))
+        self.assertNotIn('独立评审', json.dumps(calls, ensure_ascii=False))
+        steps = [s for stage in self.get('/api/metrics')['stages'] for s in stage['steps']]
+        self.assertEqual([s['id'] for s in steps], [n['id'] for n in view['nodes']])
+        self.assertEqual(len(next(s for s in steps if s['id'] == '3.5')['tasks']), 4)
+        self.assertEqual(self.get('/api/quality')['review']['votes'], [])
+        self.assertEqual(self.get('/api/comparisons')['items'][0]['after'], '验收门槛已满足')
+
+    def test_dual_author_counts_and_links_follow_dispatches(self):
+        self.backend.fail_rounds = 1
+        self.controller.run(4, flow='dual')
+        def parts():
+            return {p['task']:p for n in self.get()['nodes'] for p in n['parts']}
+        first = parts()
+        self.assertEqual(first['2.3.request']['dispatch'], '2.3.request-a1')
+        self.assertNotIn('dispatch', first['2.3.offer'])
+        self.assertEqual(first['2.3.offer']['starts'], 0)
+        self.assertEqual(self.controller.run(100)['status'], 'COMPLETE')
+        current = parts()
+        self.assertEqual(current['3.5']['actor'], 'scheduler')
+        self.assertEqual(current['3.5.check']['actor'], 'verification')
+        self.assertEqual(current['3.5.check']['dispatch'], '3.5.check-a2')
+        self.assertEqual(current['3.1']['starts'], 2)
+        self.assertEqual(current['3.2']['starts'], 1)
+        for actor,count in [('design',4),('verification',6)]:
+            self.assertEqual(sum(p['starts'] for p in current.values() if p['actor']==actor), count)
+        jobs = {r['id'] for r in self.get('/api/interactions')['items']}
+        for part in current.values():
+            self.assertIn(part['dispatch'], jobs)
+            self.assertEqual(set(part), {'task','actor','status','starts','dispatch'})
+
+    def test_prestart_dual_selection_is_read_only(self):
+        path = self.block / 'config/workflow.yaml'
+        write_json(path, dict(read_json(path), flow='dual'))
+        self.assertEqual(self.get()['flow'], 'dual')
+        self.assertEqual(len(self.get()['nodes']), 10)
+        self.assertTrue(all(not part['starts'] and 'dispatch' not in part
+                            for node in self.get()['nodes'] for part in node['parts']))
+        self.assertFalse(self.controller.state_path.exists())
+
+    def test_collab_discussion_and_clean_pass(self):
+        def agent(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            if task['id'] == '3.1' and task['attempt'] == 1:
+                path = outbox / 'contracts/design-sync.json'
+                write_json(path, dict(read_json(path), ready=False, message='请确认复位采样时机'))
+            return packet, outbox
+
+        self.controller.agent_backend = agent
+        self.controller.run(100, until_stage='2', flow='collab')
+        view = self.get()
+        self.assertTrue(view['plan_ready'])
+        self.assertEqual(view['flow'], 'collab')
+        self.assertEqual(view['loops'], [])
+        self.assertEqual([n['id'] for n in view['nodes']], list(server.collab.STEPS))
+        first, second = view['collab']['messages']
+        self.assertFalse(first['design']['ready'])
+        self.assertEqual(first['design']['message'], '请确认复位采样时机')
+        self.assertTrue(second['design']['ready'])
+        self.assertEqual(self.controller.run(100)['status'], 'COMPLETE')
+        self.assertEqual(self.statuses()['3.5.debug'], 'SKIPPED')
+        self.assertEqual(self.statuses()['3.5.audit'], 'DONE')
+        view = self.get()
+        audit, = view['collab']['audits']
+        self.assertEqual(audit['verdict'], 'PASS')
+        self.assertIsNone(audit['batch_id'])
+        node = next(n for n in view['nodes'] if n['id'] == '3.5.audit')
+        self.assertEqual(node['parts'][0]['actor'], 'auditor')
+        self.assertEqual(node['attempt'], audit['attempt'])
+        self.assertIn('审查通过', node['progress']['summary'])
+        self.assertIn('独立功能点审查报告.md', [f['name'] for f in view['files']])
+        self.assertNotIn('spec-audit.json', [f['name'] for f in view['files']])
+        calls = self.get('/api/interactions')
+        self.assertEqual(calls['unavailable'], 0)
+        self.assertNotIn('3.5.debug', {r['task'] for r in calls['items']})
+        call, = [r for r in calls['items'] if r['task'] == '3.5.audit']
+        self.assertIn('审查通过', call['result'])
+        self.assertIn('独立功能点审查结论', call['expected'])
+        decision, = [r for r in calls['items'] if r['task'] == '3.5']
+        self.assertIn('3.5.audit', [r['source'] for r in decision['materials']])
+        self.assertNotIn('3.5.debug', [r['source'] for r in decision['materials']])
+        sync = [r for r in calls['items'] if r['task'] == '3.sync']
+        self.assertEqual([r['exchange'] for r in sync], [first, second])
+        self.assertIn('继续协作', sync[0]['result'])
+        review = self.get('/api/quality')['review']
+        self.assertEqual(review['diagnosis']['calls'], 0)
+        self.assertEqual(review['audit'], dict(calls=1, status='DONE', job=call['id'], verdict='PASS',
+                                               points=len(audit['points']), failed=0))
+        self.assertEqual(self.get('/api/comparisons')['items'], [])
+
+    def test_collab_reads_chat_and_board_before_author_return(self):
+        from test_collab_workspace import cli, sync
+        both = threading.Barrier(2, timeout=12)
+        views = []
+
+        def observed(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            side = server.collab.AUTHORS.get(task['id'])
+            if side:
+                both.wait()
+                if side == 'design':
+                    views.append(self.get())
+                    cli(outbox, 'put', '采样', '上升沿', '--version', 0)
+                    cli(outbox, 'send', '请确认采样边沿')
+                    views.append(self.get())
+                both.wait()
+                if side == 'verification':
+                    cli(outbox, 'confirm', '采样', 1)
+                    views.append(self.get())
+                both.wait()
+                sync(outbox, side, seen_seq=3)
+            return packet, outbox
+
+        self.controller.agent_backend = observed
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        self.assertEqual(len({v['updated'] for v in views}), 1)
+        before, sent, confirmed = [v['collab']['workspace'] for v in views]
+        self.assertEqual((before['seq'], sent['seq'], confirmed['seq']), (0, 2, 3))
+        self.assertTrue(sent['live'])
+        self.assertEqual(sent['events'][-1]['text'], '请确认采样边沿')
+        self.assertEqual(sent['board']['采样']['confirmed'], ['design'])
+        self.assertEqual(confirmed['board']['采样']['confirmed'], ['design', 'verification'])
+        self.assertEqual(self.get()['collab']['workspace'], dict(confirmed, live=False))
+        for name in ('receipts', 'versions', 'checksum', 'channel'):
+            self.assertNotIn(name, json.dumps(confirmed))
+
+    def test_collab_broadcast_links_both_dispatches_and_only_changed_code(self):
+        self.backend.fail_rounds = 1
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        batch, = view['collab']['batches']
+        note = view['collab']['messages'][-1]
+        self.assertEqual(note['batch_id'], batch['batch_id'])
+        self.assertEqual(note['design']['actions'][0]['action'], 'fix')
+        self.assertEqual(note['verification']['actions'][0]['action'], 'no_change')
+        space = view['collab']['workspace']
+        issue, = space['pool']
+        self.assertEqual((issue['owners'], issue['status']), (['design'], 'verified'))
+        self.assertEqual([e['op'] for e in space['events'] if e.get('issue_id') == issue['issue_id']],
+                         ['claim', 'submit', 'verify'])
+        self.assertEqual({f['node'] for f in view['files'] if f['kind'] == 'code'}, {'3.1', '3.2'})
+        self.assertIn('协作与根因分析报告.md', [f['name'] for f in view['files']])
+        self.assertNotIn('debug-batch.json', [f['name'] for f in view['files']])
+        loop, = view['loops']
+        self.assertTrue(loop['closed'])
+        self.assertEqual(loop['steps'], [['3.1', '3.2'], ['3.sync'], ['3.3'], ['3.4'], ['3.5.audit'], ['3.5']])
+        self.assertEqual(loop['batch_id'], batch['batch_id'])
+        calls = self.get('/api/interactions')['items']
+        self.assertEqual([r['task'] for r in calls if r.get('batch_id') == batch['batch_id']], ['3.5', '3.1', '3.2'])
+        self.assertNotIn('独立评审', json.dumps(calls, ensure_ascii=False))
+        actors = {r['actor']: r['usage']['jobs'] for r in self.get('/api/metrics')['actors']}
+        self.assertEqual(actors, dict(design=2, verification=2, debug=1, auditor=1, input_check=1))
+        quality = self.get('/api/quality')
+        self.assertEqual(quality['review']['votes'], [])
+        self.assertEqual(quality['issues']['items'][0]['batch_ids'], [batch['batch_id']])
+        row, = self.get('/api/comparisons')['items']
+        link, = row['issue_links']
+        self.assertEqual(batch['issues'][0]['ledger_ids'], [link['id']])
+        self.assertEqual(link['dispatches'], [r['id'] for r in calls if r['kind']=='feedback'])
+        self.assertTrue(link['closed'])
+        self.assertEqual([f['path'] for f in row['files'] if f['path'].startswith('engineering/')],
+                         ['engineering/design/dut.sv'])
+
+    def test_collab_audit_failure_is_repaired_and_audited_again(self):
+        def agent(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            if task['id'] == '3.5.audit' and task['attempt'] == 1:
+                path = outbox / 'contracts/spec-audit.json'
+                audit = read_json(path)
+                audit['points'][0].update(verdict='FAIL', reason='缺少复位后检查', suggested_side='verification',
+                                          tb_ref='')
+                write_json(path, dict(audit, verdict='FAIL'))
+            return packet, outbox
+
+        self.controller.agent_backend = agent
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        first, final = view['collab']['audits']
+        self.assertEqual([first['verdict'], final['verdict']], ['FAIL', 'PASS'])
+        batch, = view['collab']['batches']
+        item, = view['collab']['workspace']['pool']
+        loop, = view['loops']
+        point = first['points'][0]
+        for row in (batch, item, loop):
+            self.assertEqual(row['origin'], 'audit')
+            self.assertEqual(row['batch_id'], first['batch_id'])
+        for row in (item, batch['issues'][0]):
+            self.assertEqual((row['point_id'], row['requirement_id'], row['check_ids']),
+                             (point['id'], point['requirement_id'], point['check_ids']))
+        self.assertEqual((item['owners'], item['status']), (['verification'], 'verified'))
+        calls = self.get('/api/interactions')['items']
+        self.assertNotIn('3.5.debug', {r['task'] for r in calls})
+        before, after = [r for r in calls if r['task'] == '3.5.audit']
+        self.assertIn('审查未通过', before['result'])
+        self.assertIn('审查通过', after['result'])
+        self.assertIn('上次审查功能点清单', [m['name'] for m in after['materials']])
+        quality = self.get('/api/quality')
+        self.assertEqual(quality['review']['audit']['calls'], 2)
+        issue, = quality['issues']['items']
+        self.assertEqual((issue['origin'], issue['point_id'], issue['closed']), ('audit', point['id'], True))
+        comparison, = self.get('/api/comparisons')['items']
+        self.assertEqual((comparison['origin'], comparison['usage']['jobs']), ('audit', 3))
+        self.assertIn('审查', comparison['reason'])
+        self.assertTrue(comparison['issue_links'][0]['closed'])
+
+    def test_hierarchical_children_and_both_repair_routes(self):
+        import hierarchical_demo
+        backend = hierarchical_demo.DemoBackend()
+        self.controller.agent_backend = backend.agent
+        self.controller.eda_backend = backend.eda
+        (self.block / 'inputs/BlockSPEC.md').write_text(hierarchical_demo.SPEC)
+        result = self.controller.run(100, flow='hierarchical', until_stage='2')
+        self.assertTrue(self.get()['plan_ready'], result['wait'])
+        result = self.controller.run(100)
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        self.assertEqual((view['flow'], view['acceptance']), ('hierarchical', 'PASS'))
+        self.assertEqual([n['id'] for n in view['nodes']][1:3], ['2.split', '2.units'])
+        book = view['hierarchy']
+        self.assertEqual([(u['id'], u['revision']) for u in book['units']], [('counter', 2), ('mask', 1)])
+        self.assertTrue(all(u['audit']['verdict'] == u['verdict'] == 'PASS' for u in book['units']))
+        self.assertEqual([r['route'] for r in book['routes']], ['module', 'integration'])
+        self.assertEqual([r['batch_id'] for r in book['routes']], [b['batch_id'] for b in view['collab']['batches']])
+        module, integration = view['loops']
+        self.assertEqual(module['edges'], [['3.5', '2.units']])
+        self.assertEqual(integration['edges'], [['3.5', '3.1'], ['3.5', '3.2']])
+        self.assertTrue(module['closed'] and integration['closed'])
+        self.assertIn('分层集成报告.md', [f['name'] for f in view['files']])
+        self.assertFalse(any(f['path'].startswith(('modules/', 'integration/', 'units/')) for f in view['files']))
+        calls = self.get('/api/interactions')
+        self.assertEqual(calls['unavailable'], 0)
+        by_id = {r['id']: r for r in calls['items']}
+        self.assertIn('回派子模块', by_id['3.5-a1']['result'])
+        self.assertEqual(by_id['2.units-a2']['batch_id'], module['batch_id'])
+        meter = self.get('/api/metrics')
+        self.assertFalse(meter['timing_incomplete'])
+        self.assertEqual(meter['usage']['jobs'] + sum(u['agent_calls'] for u in book['units']),
+                         view['health']['agent_calls'])
+        self.assertEqual(self.get('/api/quality')['review']['audit']['verdict'], 'PASS')
+        comparison = self.get('/api/comparisons')['items']
+        self.assertIn('2.units-a2', comparison[0]['issue_links'][0]['dispatches'])
+        self.assertEqual(comparison[1]['issue_links'][0]['dispatches'], ['3.1-a3', '3.2-a3'])
 
     def test_freeze_after_reuse_and_incremental_review(self):
         flow = test_plan_checks.PlanCheckFlow()

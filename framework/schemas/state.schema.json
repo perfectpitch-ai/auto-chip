@@ -3,6 +3,14 @@
   "title": "state",
   "type": "object",
   "properties": {
+    "flow": {
+      "enum": ["collab", "hierarchical", "dual", "classic"]
+    },
+    "hierarchy": {"type": "object"},
+    "unit_context": {"type": "object"},
+    "collab": {
+      "type": "object"
+    },
     "version": {
       "type": "string"
     },

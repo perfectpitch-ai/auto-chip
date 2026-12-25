@@ -6,12 +6,33 @@
   <title>Auto-Chip · 执行监控</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/insights.css">
+  <link rel="stylesheet" href="/journey.css">
+  <link rel="stylesheet" href="/filediff.css">
+  <link rel="stylesheet" href="/rtl.css">
+  <link rel="stylesheet" href="/review.css">
+  <link rel="stylesheet" href="/collab.css">
+  <link rel="stylesheet" href="/hierarchy.css">
+  <script defer src="/review.js"></script>
+  <script defer src="/rtl.js"></script>
   <script defer src="/metrics.js"></script>
   <script defer src="/interactions.js"></script>
+  <script defer src="/insights.js"></script>
+  <script defer src="/filediff.js"></script>
+  <script defer src="/quality.js"></script>
+  <script defer src="/journey.js"></script>
+  <script defer src="/collab.js"></script>
+  <script defer src="/hierarchy.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/></symbol>
+    <symbol id="lanes" viewBox="0 0 24 24"><path d="M3 3v18h18M7 6h8M7 11h4m4 0h5M12 16h6"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6c0 5.2 3.7 9 8.5 11 4.8-2 8.5-5.8 8.5-11V5L12 2Z"/><path d="m8 11.6 2.8 2.8 5.4-5.6"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l3-8 5 16 3-8h6"/></symbol>
+    <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="compare" viewBox="0 0 24 24"><path d="M12 3v18M9 5H4v14h5M15 5h5v14h-5"/></symbol>
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></symbol>
     <symbol id="run" viewBox="0 0 24 24"><path d="M6 7v10m12-10v2q0 4-4 4h-4q-4 0-4 4"/><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/></symbol>
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2"/></symbol>
@@ -23,6 +44,8 @@
     <symbol id="braces" viewBox="0 0 24 24"><path d="M9 3H8Q6 3 6 5v4q0 3-3 3 3 0 3 3v4q0 2 2 2h1M15 3h1q2 0 2 2v4q0 3 3 3-3 0-3 3v4q0 2-2 2h-1"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="exchange" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-6 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 8h10M7 12h6"/></symbol>
+    <symbol id="board" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4 0v-4M6 8h7m-7 4h11"/></symbol>
     <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></symbol>
     <symbol id="tokens" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="send" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></symbol>
@@ -43,7 +66,9 @@
       <strong>Auto-Chip</strong><span class="product">Block Harness</span>
       <nav id="views" aria-label="监控视图" hidden>
         <a href="#overview"><svg><use href="#flow"/></svg>执行流程</a>
+        <a id="collab-tab" href="#collab" hidden><svg><use href="#chat"/></svg>协作空间</a>
         <a href="#agents"><svg><use href="#exchange"/></svg>Agent 交互</a>
+        <a href="#quality"><svg><use href="#shield"/></svg>质量与收敛</a>
         <a id="metrics-tab" href="#metrics" hidden><svg><use href="#chart"/></svg>用量与耗时</a>
       </nav>
       <div class="sync"><i></i><span id="connection" role="status">正在连接</span></div>
@@ -56,6 +81,7 @@
         <div class="headline">
           <h1 id="block">执行监控</h1>
           <span class="badge" id="status" aria-live="polite" hidden></span>
+          <span class="badge" id="flow-name" hidden></span>
           <span class="badge demo" id="demo" hidden>模拟数据</span>
           <button id="replay" hidden title="用合成数据演示状态变化和文件传递"></button>
         </div>
@@ -71,10 +97,28 @@
       </div>
     </section>
     <div id="warning" role="alert" hidden></div>
+    <details id="health" hidden>
+      <summary><svg><use href="#pulse"/></svg><strong>运行健康度</strong><span id="health-state"></span><span id="health-now"></span><svg><use href="#arrow"/></svg></summary>
+      <div id="health-extra"></div>
+    </details>
+    <a href="#collab" id="collab-entry" hidden>
+      <svg><use href="#chat"/></svg><strong>协作空间</strong><span id="collab-now"></span>
+      <span id="collab-counts"></span><svg><use href="#arrow"/></svg>
+    </a>
+    <section id="hierarchy-overview" class="panel" aria-label="并行子模块进度" hidden></section>
     <div class="layout" id="workflow">
       <section class="panel">
         <div class="panel-head">
           <svg><use href="#flow"/></svg><h2>执行流程</h2>
+          <div id="authors" role="group" aria-label="按 Agent 查看任务与文件" hidden>
+            <button data-author="planner" aria-pressed="false" hidden><svg><use href="#lanes"/></svg>拆分 <small></small></button>
+            <button data-author="design" aria-pressed="false"><svg><use href="#code"/></svg>设计 Agent <small></small></button>
+            <button data-author="verification" aria-pressed="false"><svg><use href="#shield"/></svg>验证 Agent <small></small></button>
+            <button data-author="debug" aria-pressed="false" hidden><svg><use href="#target"/></svg>Debug <small></small></button>
+            <button data-author="auditor" aria-pressed="false" hidden><svg><use href="#shield"/></svg>独立审查 <small></small></button>
+          </div>
+          <a id="pair-timing" class="inspect-link" href="#reviews" hidden><svg><use href="#lanes"/></svg>双 Agent 时间轴</a>
+          <a class="inspect-link" href="#rtl"><svg><use href="#chip"/></svg>RTL 关系图</a>
           <div class="legend"><span>已完成</span><span>处理</span><span>思考</span><span>传递</span><span>待执行</span><span id="reuse-key" hidden>复用批准</span></div>
         </div>
         <div id="loop" hidden>
@@ -85,6 +129,7 @@
           <span id="loop-kind"></span>
           <div id="route"></div>
           <span id="loop-status"></span>
+          <button id="compare-loop" aria-haspopup="dialog"><svg><use href="#compare"/></svg>前后对比</button>
           <button id="trace" title="沿本轮实际经过的节点播放，不改变当前状态"><svg><use href="#play"/></svg>回放路径</button>
         </div>
         <div class="board">
@@ -108,16 +153,100 @@
         </div>
         <div id="scope" hidden>
           <div><strong id="focus-name"></strong><p id="focus-info"></p><p id="focus-progress"></p></div>
-          <div class="scope-actions"><button id="related" hidden>查看交互</button><button id="reset">查看全部</button></div>
+          <div class="scope-actions"><a href="#collab" id="collab-related" hidden>查看协作</a><a href="#reviews" id="review-link" hidden>评审时间轴</a><button id="related" hidden>查看交互</button><button id="reset">查看全部</button></div>
         </div>
+        <div id="handoffs" aria-label="本轮任务交接" hidden></div>
+        <details id="collab-log" hidden>
+          <summary><strong>协作记录</strong><span id="exchange-count"></span></summary>
+          <div id="exchange-log"></div>
+        </details>
         <div id="list"></div>
       </section>
     </div>
+    <section id="collab-view" aria-label="协作空间" hidden>
+      <div class="cs-toolbar">
+        <h2>协作空间</h2><span id="collab-source"></span>
+        <nav id="collab-tabs" class="tabs" aria-label="协作内容">
+          <a href="#collab">全部</a><a href="#collab/units" id="units-tab" hidden>子模块</a><a href="#collab/chat">聊天</a>
+          <a href="#collab/board">白板</a><a href="#collab/pool">问题池</a>
+          <a href="#collab/audit" id="audit-tab" hidden>独立审查</a>
+        </nav>
+      </div>
+      <div id="collab-blocked" role="status" hidden></div>
+      <a id="hierarchy-entry" href="#collab/units" hidden></a>
+      <section id="units-pane" aria-label="模块分工与集成" hidden>
+        <div class="panel" id="unit-head"></div>
+        <div class="unit-split">
+          <section class="panel" id="unit-lines">
+            <div class="panel-head">
+              <svg><use href="#lanes"/></svg><h2>子模块进度</h2><span id="unit-count"></span>
+              <select id="unit-filter" aria-label="按模块状态筛选">
+                <option value="all">全部状态</option><option value="running">进行中</option>
+                <option value="attention">需关注</option><option value="passed">验收通过</option>
+                <option value="returned">有回派</option>
+              </select>
+            </div>
+            <input class="req-input" id="unit-query" type="search" placeholder="搜索模块、职责或需求编号" aria-label="搜索模块、职责或需求编号">
+            <div id="unit-list" aria-label="并行子模块列表"></div>
+          </section>
+          <article class="panel" id="unit-detail" aria-label="子模块分工与审查" tabindex="0"></article>
+        </div>
+        <section class="panel" id="unit-dispatch" aria-label="集成修复与模块回派"></section>
+      </section>
+      <a id="audit-entry" href="#collab/audit" hidden>
+        <svg><use href="#shield"/></svg><strong>独立功能点审查</strong>
+        <span id="audit-now"></span><span id="audit-history-count"></span><svg><use href="#arrow"/></svg>
+      </a>
+      <section id="audit-pane" class="panel" aria-label="独立功能点审查" hidden>
+        <div class="panel-head">
+          <svg><use href="#shield"/></svg><h2>独立功能点审查</h2>
+          <span id="audit-state" role="status"></span>
+          <label for="audit-round">审查历史</label><select id="audit-round"></select>
+        </div>
+        <div id="audit-summary"></div>
+        <div id="audit-workspace" hidden>
+          <div class="audit-index">
+            <input type="search" class="req-input" id="audit-query" aria-label="搜索功能点、需求、检查点、依据或结论" placeholder="搜索功能点、需求、检查点或证据">
+            <div id="audit-filters" class="tabs" role="group" aria-label="按审查结果筛选">
+              <button data-verdict="all" aria-pressed="true">全部</button>
+              <button data-verdict="FAIL" aria-pressed="false">未通过</button>
+              <button data-verdict="PASS" aria-pressed="false">通过</button>
+            </div>
+            <div id="audit-list" aria-label="功能点列表"></div>
+          </div>
+          <article id="audit-point" tabindex="0" aria-label="功能点交叉核对与审查依据"></article>
+        </div>
+      </section>
+      <div class="cs-grid">
+        <section class="panel cs-chat">
+          <div class="panel-head"><svg><use href="#chat"/></svg><h2>异步聊天</h2><span id="chat-count"></span></div>
+          <div id="collab-chat" class="cs-scroll" role="log" aria-label="按消息发送顺序排列" tabindex="0"></div>
+          <button id="chat-new" hidden>查看最新消息 ↓</button>
+        </section>
+        <section class="panel cs-board">
+          <div class="panel-head"><svg><use href="#board"/></svg><h2>共享白板</h2><span id="board-count"></span></div>
+          <div id="collab-board" class="cs-scroll" tabindex="0" aria-label="白板当前版本与确认记录"></div>
+        </section>
+        <section class="panel cs-pool">
+          <div class="panel-head"><svg><use href="#target"/></svg><h2>问题池</h2><span id="pool-count"></span></div>
+          <div class="cs-batches"><label for="pool-batch">批次</label><select id="pool-batch"></select></div>
+          <div id="collab-pool" class="cs-scroll" tabindex="0" aria-label="批次问题与认领历史"></div>
+        </section>
+      </div>
+    </section>
+    <section id="rtl-view" aria-label="RTL 模块关系图" hidden>
+      <div class="rtl-heading">
+        <a href="#overview"><svg><use href="#arrow"/></svg>执行流程</a>
+        <h2>RTL 模块关系图</h2><span id="rtl-count"></span>
+      </div>
+      <p id="rtl-notice" role="status" hidden></p>
+      <div id="rtl-body"></div>
+    </section>
     <div id="inbox" class="layout" hidden>
       <section class="panel journal">
         <div class="panel-head">
           <svg><use href="#exchange"/></svg><h2>交互记录</h2><span class="count" id="message-count">0</span>
-          <select id="stage-filter" aria-label="按收发阶段筛选"><option value="">全部阶段</option></select>
+          <select id="stage-filter" aria-label="按执行者或收发步骤筛选"><option value="">全部阶段</option></select>
           <div class="tabs" role="group" aria-label="交互类型">
             <button data-filter="all" aria-pressed="true">全部</button>
             <button data-filter="review" aria-pressed="false">评审</button>
@@ -136,6 +265,21 @@
         <div id="dispatch"></div>
       </section>
     </div>
+    <section id="quality-view" aria-label="质量与收敛" hidden>
+      <nav id="quality-nav" aria-label="质量分析">
+        <a href="#quality"><svg><use href="#shield"/></svg>质量总览</a>
+        <a href="#requirements"><svg><use href="#target"/></svg>需求追踪</a>
+        <a href="#returns"><svg><use href="#cycle"/></svg>Loop 投入与收益</a>
+      </nav>
+      <p id="quality-notice" role="status" hidden></p>
+      <div id="quality-body"></div>
+      <div id="journey-body"></div>
+    </section>
+    <nav id="timing-nav" aria-label="耗时分析" hidden>
+      <a href="#metrics"><svg><use href="#chart"/></svg>用量与耗时</a>
+        <a href="#reviews"><svg><use href="#lanes"/></svg><span id="timing-title">评审时间轴</span></a>
+    </nav>
+    <section id="review-view" aria-label="评审时间轴" hidden><div id="review-body"></div></section>
     <div id="statistics" hidden>
       <p id="stats-notice" role="status" hidden></p>
       <div class="layout">
@@ -171,6 +315,38 @@
     <p id="tip-loop" hidden></p>
     <div id="tip-files"><svg><use href="#folder"/></svg><span id="tip-names"></span></div>
   </aside>
+  <dialog id="comparison" aria-labelledby="compare-title">
+    <div class="dialog-head">
+      <svg><use href="#cycle"/></svg><h2 id="compare-title">Loop 前后对比</h2>
+      <button id="prev-loop" aria-label="对比上一轮"><svg><use href="#arrow"/></svg></button>
+      <span id="compare-round"></span>
+      <button id="next-loop" aria-label="对比下一轮"><svg><use href="#arrow"/></svg></button>
+      <button id="close-loop" class="square" aria-label="关闭对比"><svg><use href="#close"/></svg></button>
+    </div>
+    <div id="compare-body"></div>
+  </dialog>
+  <dialog id="file-diff" aria-label="本轮文件差异">
+    <div class="diff-bar">
+      <button id="diff-back" title="返回本轮对比"><svg><use href="#arrow"/></svg><span></span></button>
+      <div class="diff-picker">
+        <svg><use href="#code"/></svg>
+        <select id="diff-picker" aria-label="本轮变动文件"></select>
+      </div>
+      <div id="diff-stats"></div>
+      <div id="diff-mode" class="tabs" role="group" aria-label="显示范围">
+        <button id="diff-context" aria-pressed="true">变更</button>
+        <button id="diff-all" aria-pressed="false">全文</button>
+      </div>
+      <div class="diff-nav">
+        <button id="diff-prev" aria-label="上一处变更" title="上一处变更"><svg><use href="#arrow"/></svg></button>
+        <span id="diff-count" aria-live="polite"></span>
+        <button id="diff-next" aria-label="下一处变更" title="下一处变更"><svg><use href="#arrow"/></svg></button>
+      </div>
+      <button id="diff-close" class="square" aria-label="关闭差异"><svg><use href="#close"/></svg></button>
+    </div>
+    <div class="diff-sides"><div id="diff-left"></div><div id="diff-right"></div></div>
+    <div id="diff-grid" tabindex="0" aria-label="两侧行号和变动内容"></div>
+  </dialog>
   <dialog id="preview" aria-labelledby="filename">
     <div class="dialog-head">
       <div><h2 id="filename"></h2><div id="filepath"></div></div>
