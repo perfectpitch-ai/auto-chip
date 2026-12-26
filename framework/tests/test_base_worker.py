@@ -13,8 +13,9 @@ import yaml
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from plugins import runtime_worker as worker, bundle
-from core import agent_auth, agent_runner, artifacts as a, eda_runner
-from core.workflow import Workflow
+from capabilities import agent_auth, agent_runner, artifacts as a, eda_runner
+from engine.scheduler import Workflow
+from engine.authorization import check_workspace
 
 
 def fake_docker():
@@ -186,13 +187,26 @@ class WorkerTest(unittest.TestCase):
             a.write_json(self.base/"outbox/submission.json", {"done": True})
             return {"exit_code": 0}
 
-        with patch("workflow.driver.current", return_value=self), \
+        with patch("capabilities.runtime.current", return_value=self), \
                 patch.object(agent_runner, "prepare", return_value=(self.base, self.base/"outbox")), \
                 patch.object(agent_runner, "_preflight", return_value=([], "local-only")), \
                 patch.object(agent_runner, "execute", side_effect=container):
-            packet, _ = agent_runner.run(self.block, FRAMEWORK, self.state, task, owner=self.owner)
+            packet, _ = agent_runner.run(self.block, FRAMEWORK, self.state, task, owner=self.owner, authorize=check_workspace)
         self.assertTrue(packet["done"])
         self.assertEqual(list(self.state["sessions"].values()), ["fixture-1"])
+
+    def test_nonisolated_agent_is_reauthorized_before_preflight_and_worker_credentials(self):
+        task = self.begin("1")
+        task['sources'].append('engineering/design:*')
+        a.write_json(self.block/'state/state.json', self.state)
+        req = self.request(task, 'agent', 'agent', dict(input_sha256=a.digest(self.source.read_bytes())))
+        with patch.object(agent_runner, '_preflight') as preflight, patch.object(agent_auth, 'credential') as credential:
+            with self.assertRaisesRegex(a.NeedsHuman, '本侧授权'):
+                agent_runner.run(self.block, FRAMEWORK, self.state, task, authorize=check_workspace)
+            with self.assertRaisesRegex(a.NeedsHuman, '本侧授权'):
+                worker.dispatch('agent', req)
+            preflight.assert_not_called()
+            credential.assert_not_called()
 
     def test_worker_uses_parent_credentials_for_selected_reviewer(self):
         a.write_config(self.owner/"config/cli.yaml", a.read_config(FRAMEWORK/"config-templates/cli.ppaibb-gemini.yaml.example"))
@@ -252,7 +266,7 @@ class WorkerTest(unittest.TestCase):
         self.state.update(seed_extension=dict(config="c", seeds=[2]), additional_seeds={"c":[2]})
         task = self.begin("3.4")
         result = dict(status="PASS", config="c", seed=2, stimulus_sha256="d"*64)
-        with patch("workflow.driver.current", return_value=self), \
+        with patch("capabilities.runtime.current", return_value=self), \
                 patch.object(eda_runner, "preflight", return_value=[]), \
                 patch.object(eda_runner, "allowed_sources", return_value={}), \
                 patch.object(eda_runner, "collect_tool", return_value=(result, {})), \

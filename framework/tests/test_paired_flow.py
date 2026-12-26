@@ -7,9 +7,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
-from core import artifacts as a
-from core.controller import Controller
-from stages import paired
+from capabilities import artifacts as a
+from engine.controller import Controller
+from engine.nodes import paired
 
 
 class PairedFlow(unittest.TestCase):

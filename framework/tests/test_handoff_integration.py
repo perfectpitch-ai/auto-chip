@@ -6,9 +6,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
-from core import artifacts as a
-from workflow import driver
-from workflow.controller import Controller
+from capabilities import artifacts as a
+from engine import driver
+from engine.controller import Controller
 
 
 EXTRA = 'engineering/verification/extra.json'

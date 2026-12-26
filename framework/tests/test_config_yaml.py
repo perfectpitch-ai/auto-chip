@@ -8,9 +8,9 @@ import unittest
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from core import agent_auth, artifacts as a, config_yaml, scope
-from workflow import driver
-from workflow.controller import Controller
+from capabilities import agent_auth, artifacts as a, config_yaml, scope
+from engine import driver
+from engine.controller import Controller
 from test_harness import acceptance_spec
 
 

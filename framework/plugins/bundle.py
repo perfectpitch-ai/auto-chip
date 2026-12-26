@@ -1,5 +1,5 @@
 """Read only the existing approved mounts. Live messages have their own journal."""
-from core import artifacts as a
+from capabilities import artifacts as a
 
 
 def files(block, mounts):

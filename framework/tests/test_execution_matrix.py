@@ -11,7 +11,7 @@ from unittest.mock import patch
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from adapters import vcs_adapter as vcs
-from core import artifacts as a, eda_runner as runner, execution_matrix as matrix
+from capabilities import artifacts as a, eda_runner as runner, execution_matrix as matrix
 from tools.tool_driver import normalize
 
 

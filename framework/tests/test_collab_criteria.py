@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import artifacts as a, collab_criteria as criteria, scope
+from capabilities import artifacts as a, collab_criteria as criteria, scope
 
 
 SPEC = 'sources/BlockSPEC.md'

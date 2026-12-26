@@ -8,7 +8,7 @@ import re
 import sys
 import tempfile
 from adapters import vcs_adapter
-from core import artifacts as a, eda_runner
+from capabilities import artifacts as a, eda_runner
 
 
 def frozen(block):

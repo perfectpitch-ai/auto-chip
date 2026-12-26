@@ -14,10 +14,10 @@ sys.path.insert(0, str(FRAMEWORK))
 sys.path.insert(0, str(FRAMEWORK / 'tests'))
 import test_execution_matrix as fixtures
 from adapters import vcs_adapter as vcs
-from core import artifacts as a, eda_runner as eda, mutation_runner as runner
+from capabilities import artifacts as a, eda_runner as eda, mutation_runner as runner
 from plugins import runtime_worker as worker
 from contracts import validate
-from workflow import driver
+from engine import driver
 
 
 # Run the actual Base server, SDK and worker in separate processes. Only the
@@ -31,7 +31,7 @@ from plugins.runtime_worker import dispatch
 fixture = ExecutionMatrixTests()
 fixture.jobs = []
 fixture.case = 'mismatch'
-with patch('core.eda_runner.execute', fixture.execute):
+with patch('capabilities.eda_runner.execute', fixture.execute):
     print(json.dumps(dispatch('eda', json.load(sys.stdin))))
 """
 
@@ -122,7 +122,7 @@ class MutationTests(unittest.TestCase):
         self.case = case
         with patch.object(eda, 'preflight', return_value=[]), patch.object(eda, 'execute', self.f.execute), \
                 patch.dict(os.environ, HARNESS_BASE_BLOCK=str(self.block)), \
-                patch('workflow.driver.current', return_value=self if rpc else None):
+                patch('capabilities.runtime.current', return_value=self if rpc else None):
             return runner.run(self.block, FRAMEWORK, self.state, self.task)
 
     def execute(self, task, kind, slot, payload, files):

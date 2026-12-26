@@ -11,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
 from hierarchical_demo import DemoBackend, SPEC
 from capabilities import execution_matrix as matrix
-from core import artifacts as a
-from workflow import driver
-from workflow.controller import Controller, framework_hash
+from capabilities import artifacts as a
+from engine import driver
+from engine.controller import Controller, framework_hash
 
 # Only the external commands are replaced. The production CLI has no test switch.
 ECHO = '''import json,sys
@@ -218,9 +218,11 @@ class BaseFlowTests(unittest.TestCase):
                 self.assertEqual(exchange['request'][field], exchange['response'][field])
         # Upper layers can be released without importing any L1 module. The
         # backend has no access to workflow, tool or stage implementations.
-        for layer in ('workflow', 'capabilities', 'base', 'sdk', 'contracts'):
-            forbidden = {'base'} if layer != 'base' else {'workflow','capabilities','core','adapters','stages','sdk'}
-            for path in (F/layer).glob('*.py'):
+        for layer in ('engine', 'capabilities', 'base', 'sdk', 'contracts'):
+            forbidden = {'base'} if layer != 'base' else {'engine','capabilities','core','adapters','stages','sdk'}
+            if layer == 'capabilities':
+                forbidden.add('engine')
+            for path in (F/layer).rglob('*.py'):
                 for node in ast.walk(ast.parse(path.read_text())):
                     if isinstance(node, ast.Import):
                         modules = [alias.name for alias in node.names]

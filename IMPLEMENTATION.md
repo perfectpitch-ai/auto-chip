@@ -4,9 +4,9 @@
 
 | 入口 | 调用模块 | 负责的判断 |
 | --- | --- | --- |
-| `collab` 自主协作（默认） | [`stage23_collab.py`](framework/stages/stage23_collab.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
-| [分层集成 `hierarchical`](docs/hierarchical.md) | `stages/hierarchical.py`、`core/hierarchy_plan.py`、`core/hierarchy_integration.py` | 子线调度、模块验收、顶层装配、黑盒场景追溯、批次回派和直修后重验 |
-| `dual` 合并阶段 | `stage23_dual.py` | 复用两位作者、对齐任务、实现修复和 EDA 步骤，指定验证作者诊断 |
+| `collab` 自主协作（默认） | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
+| [分层集成 `hierarchical`](docs/hierarchical.md) | `engine/nodes/hierarchical.py`、`capabilities/hierarchy_plan.py`、`capabilities/hierarchy_integration.py` | 子线调度、模块验收、顶层装配、黑盒场景追溯、批次回派和直修后重验 |
+| `dual` 合并阶段 | `dual.py` | 复用两位作者、对齐任务、实现修复和 EDA 步骤，指定验证作者诊断 |
 | 阶段 1、方案提交、冻结重算 | `scope.py` | 输入摘要、条款适用性、门槛与组合 |
 | 角色派发与三组评审 | `agent_probe.py`、`agent_runner.py`、`model_proxy.py` | 隔离实测、路由与网关声明 |
 | 2.1 至 2.6 | `plan_history.py`、`plan_checks.py` | 增量底稿、分组累计差异、功能与接口对齐、评审范围和全量一致性 |
@@ -52,7 +52,7 @@
 - **人类**：提供必需的规格说明书（SPEC）和按需选用的三份文档（Block 需求、设计约束、验证约束）；裁决 AI 无法自动解决的需求歧义、环境故障或预算调整。**修改需求必须直接改回 `inputs/` 原文**。
 - **Agent（AI 角色）**：按限定权限完成输入分析、方案编写、代码实现、问题修复和独立评审。
 - **控制器（`controller.py`）**：全局状态的唯一写入者，负责锁管理、跨阶段调度、基线校验、检查点落盘与人工恢复。
-- **阶段脚本（`stages/`）**：编排各自阶段内的具体步骤、条件分支与回环。
+- **节点处理器（`engine/nodes/`）**：编排各自阶段内的具体步骤、条件分支与回环。
 - **执行器（`agent_runner.py` / `eda_runner.py`）**：各自内置容器隔离管理，负责拉起受限容器跑任务并收回结果与原始日志。
 - **评审计算器（`review.py`）**：纯规则计算模块，负责算分、计票、过滤受控反馈与统计同一问题的修复进展（不调用大模型）。
 - **产物与存储层（`artifacts.py`）**：负责内容寻址存储、白名单输入打包、提交校验、Schema 校验与文档渲染。
@@ -172,9 +172,20 @@ flowchart TD
 
 ### 2.1 模块调用全景图（以 `classic` 为例）
 
-![Harness 脚本调用关系](docs/assets/script-calls.png)
-
-[打开可缩放 SVG 调用图](docs/assets/script-calls.svg)
+```mermaid
+flowchart TD
+  CLI[harness.py] --> Controller[engine/controller.py]
+  YAML[workflows/*.yaml] --> Scheduler[engine/scheduler.py]
+  Controller --> Scheduler
+  Scheduler --> Registry[engine/registry.py]
+  Controller --> Executor[engine/executor.py]
+  Executor --> Nodes[engine/nodes]
+  Nodes --> Capabilities[capabilities]
+  Controller --> State[engine/state.py]
+  State --> Driver[engine/driver.py]
+  Driver --> SDK[sdk / base v1]
+  SDK --> Base[base]
+```
 
 > 阶段 4 调用 `eda_runner.acceptance_gate` 只读核对证据，不会拉起 EDA 容器。两类执行器分别管理容器隔离。评审 Agent 由 `agent_runner.py` 运行，`review.py` 和 `issue_ballot.py` 负责计票、归因与反馈分发。
 
@@ -187,16 +198,16 @@ harness.py (main)
        ├─ 读取或恢复检查点 → 核对版本与基线、选择就绪任务、保存开始检查点
        ├─ 并行 Agent 任务 → agent_runner.execute_parallel
        │    ├─ 逐任务核对预算与输入 → 并行运行 Agent CLI
-       │    └─ 调度器逐项收件 → 阶段脚本 finish_agent，方案评审可补派新任务
+       │    └─ 调度器逐项收件 → 节点处理器 finish_agent，方案评审可补派新任务
        ├─ 单任务 → 通过已绑定的处理器调用 execute
        │    ├─ Agent 任务 → agent_runner.execute_task
        │    │     ├─ 打包只读授权输入与 task.json → 容器执行 Agent CLI
-       │    │     └─ artifacts.collect 校验并锁定提交 → 交回阶段脚本
+       │    │     └─ artifacts.collect 校验并锁定提交 → 交回节点处理器
        │    ├─ EDA 任务 → eda_runner.run
        │    │     ├─ 冻结工程与 job.json → 容器启动 tool_driver.py → 工具适配器 → 真实 EDA 工具
-       │    │     └─ 收集执行结果、原始日志与异常现场 → 交回阶段脚本
-       │    ├─ collab → stage23_collab 同步消息和工程 → 执行工具 → 失败查因或通过后独立审查 → 程序裁决
-       │    ├─ review.adjudicate → dual 单份诊断 / classic 三席计票 → 阶段脚本执行前进/打回/修复/补证/转人工
+       │    │     └─ 收集执行结果、原始日志与异常现场 → 交回节点处理器
+       │    ├─ collab → collaboration 同步消息和工程 → 执行工具 → 失败查因或通过后独立审查 → 程序裁决
+       │    ├─ review.adjudicate → dual 单份诊断 / classic 三席计票 → 节点处理器执行前进/打回/修复/补证/转人工
        │    └─ 最终交付 → stage4 核对冻结快照 → 输出报告与交付包 → COMPLETE
        └─ Controller.save → Base 版本提交 → 发布检查点、manifest、history 和 state.json
 ```
@@ -209,10 +220,10 @@ harness.py (main)
 | --- | --- | --- |
 | `harness.py` | `Controller`、`artifacts`、两类 runner 的预检与探针 | 解析 CLI 参数、加 Block 文件锁、运行 `doctor` 与 `isolation-probe` |
 | `Controller` | `Workflow`、组件处理器、`agent_runner`、`artifacts` | 选择可并行任务、维护状态机、处理基线失效与人工恢复 |
-| `stage1_input` | `agent_runner`、`artifacts`/控制器持久化接口 | 调度输入检查并产出基线与问题报告 |
-| `stage2_plan` | `agent_runner`、`plan_checks`、`review`、`artifacts` 和控制器 | 收齐双方方案、循环对齐、判断评审范围、分组裁决与全量一致性检查 |
-| `stage3_verify` | `agent_runner`、`eda_runner`、`review`、`artifacts`/控制器接口 | 编排实现/修复、工具执行、证据报告、结果评审与止损 |
-| `stage4_delivery` | `artifacts`、`eda_runner.acceptance_gate`、控制器接口 | 只读核对冻结成果并打包交付（绝不调用 `eda_runner.run`） |
+| `input_check` | `agent_runner`、`artifacts`/控制器持久化接口 | 调度输入检查并产出基线与问题报告 |
+| `planning` | `agent_runner`、`plan_checks`、`review`、`artifacts` 和控制器 | 收齐双方方案、循环对齐、判断评审范围、分组裁决与全量一致性检查 |
+| `verification` | `agent_runner`、`eda_runner`、`review`、`artifacts`/控制器接口 | 编排实现/修复、工具执行、证据报告、结果评审与止损 |
+| `delivery` | `artifacts`、`eda_runner.acceptance_gate`、控制器接口 | 只读核对冻结成果并打包交付（绝不调用 `eda_runner.run`） |
 | `Controller`、`agent_runner` | `plan_history` | 固定可读历史、生成累计差异并保留最近完整稿 |
 | `agent_runner` | `artifacts`、本模块容器管理 | 准备授权目录、管理 Agent 容器生命周期、收集并校验提交 |
 | `eda_runner` | `artifacts`、本模块容器管理、容器内 `tool_driver` | 冻结工程、管理 EDA 容器生命周期、收集工具证据与硬门槛检查 |
@@ -228,39 +239,42 @@ harness.py (main)
 | 源码文件 | 核心函数 / 类 | 负责什么 |
 | --- | --- | --- |
 | [harness.py](framework/harness.py) | `main`, `doctor` | 唯一 CLI 入口、参数解析、Block 文件锁、静态体检与退出码 |
-| [workflow/driver.py](framework/workflow/driver.py) | `Runtime` | 恢复运行、登记并发作业、核对回执、提交快照 |
+| [engine/driver.py](framework/engine/driver.py) | `Runtime` | 恢复运行、登记并发作业、核对回执、提交快照 |
 | [capabilities](framework/capabilities/__init__.py) | `advance`, `agent_report`, `eda_report` | 生成作业计划和有证据的能力报告 |
 | [sdk/client.py](framework/sdk/client.py) | `BaseClient` | 启动指定构建、协议校验、交换不可变文件 |
 | [base/server.py](framework/base/server.py) | `Server` | 执行受信插件并登记作业、事件和回执 |
-| [workflow/handoffs.py](framework/workflow/handoffs.py) | `Handoffs`, `verify` | 编译[文件交接要求](README.md#workflow-handoffs)，核对来源、发布内容和文件格式，保留角色权限 |
-| [workflow/engine.py](framework/workflow/engine.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.yaml)，校验依赖和交付链，约束滚动补位与组内并发 |
-| [stages/__init__.py](framework/stages/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
-| [stages/hierarchical.py](framework/stages/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
-| [workflow/controller.py](framework/workflow/controller.py) | `run`, `begin`, `save`, `invalidate`, `resume` | 全局状态唯一写者、依赖闭包失效、原子检查点、显式恢复 |
-| [stages/stage1_input.py](framework/stages/stage1_input.py) | `definitions`, `execute`, `on_error` | 编排 SPEC 与已启用可选文档检查，确保输入问题回补原文 |
-| [stages/stage23_collab.py](framework/stages/stage23_collab.py) | `author_tasks`, `gate_tasks`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
+| [engine/handoffs.py](framework/engine/handoffs.py) | `Handoffs`, `verify` | 编译[文件交接要求](README.md#workflow-handoffs)，核对来源、发布内容和文件格式，保留角色权限 |
+| [engine/scheduler.py](framework/engine/scheduler.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/workflows/README.md)，校验依赖和交付链，约束滚动补位与组内并发 |
+| [engine/nodes/__init__.py](framework/engine/nodes/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
+| [engine/nodes/hierarchical.py](framework/engine/nodes/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
+| [engine/controller.py](framework/engine/controller.py) | `start`, `resume` | 选择工作流、固定基线、显式恢复 |
+| [engine/executor.py](framework/engine/executor.py) | `run`, `next_batch` | 选择就绪任务、并发派发、处理异常 |
+| [engine/state.py](framework/engine/state.py) | `begin`, `save`, `invalidate` | 绑定任务版本、保存检查点、使下游依赖失效 |
+| [engine/routing.py](framework/engine/routing.py) | `Routes.target` | 按 YAML 决定暂停或返修，限制次数和目标 |
+| [engine/nodes/input_check.py](framework/engine/nodes/input_check.py) | `definitions`, `execute`, `on_error` | 编排 SPEC 与已启用可选文档检查，确保输入问题回补原文 |
+| [engine/nodes/collaboration.py](framework/engine/nodes/collaboration.py) | `author_tasks`, `gate_tasks`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
 | [tools/collab.py](framework/tools/collab.py) | 作者容器内的命令行工具 | 读取协作状态，提交消息、白板和认领操作 |
-| [core/collab_channel.py](framework/core/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
+| [capabilities/collab_channel.py](framework/capabilities/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
 | [capabilities/collab_workspace.py](framework/capabilities/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
-| [core/collab_audit.py](framework/core/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
-| [core/collab_debug.py](framework/core/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
-| [stages/stage23_dual.py](framework/stages/stage23_dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
-| [stages/stage2_plan.py](framework/stages/stage2_plan.py) | `preflight`, `_alignment`, `_choose`, `finish_plan_review` | 双方交稿检查、对齐与分组返修、批准记录复用、实现前版本检查 |
-| [stages/plan_checks.py](framework/stages/plan_checks.py) | `alignment_issues`, `validate`, `feedback` | 校验独立判断、一致性检查与分侧反馈 |
-| [core/plan_history.py](framework/core/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
-| [core/plan_recovery.py](framework/core/plan_recovery.py) | `collect_pending`, `attach_pending` | 人工指定方案返修时，按侧保留尚未关闭的问题编号、原始条款号、现象及可见位置。疑点仍须由独立评审逐项表决 |
-| [stages/stage3_verify.py](framework/stages/stage3_verify.py) | `execute`, `on_error`, `result_review`, `schedule_repair` | 编排实现与同侧修复、EDA 执行与异常交接、结果评审与修复计数 |
-| [stages/stage4_delivery.py](framework/stages/stage4_delivery.py) | `finish` | 核对冻结快照与当前视图一致性，生成报告与交付包并置 `COMPLETE` |
-| [core/agent_auth.py](framework/core/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
-| [core/agent_runner.py](framework/core/agent_runner.py) | `run`, `cli_command`, `execute_task`, `execute_parallel`, `execute` | CLI 选择、显式角色会话、并发执行、授权挂载、容器隔离与提交收集 |
-| [core/eda_runner.py](framework/core/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
+| [capabilities/collab_audit.py](framework/capabilities/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
+| [capabilities/collab_debug.py](framework/capabilities/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
+| [engine/nodes/dual.py](framework/engine/nodes/dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
+| [engine/nodes/planning.py](framework/engine/nodes/planning.py) | `preflight`, `_alignment`, `_choose`, `finish_plan_review` | 双方交稿检查、对齐与分组返修、批准记录复用、实现前版本检查 |
+| [engine/nodes/plan_checks.py](framework/engine/nodes/plan_checks.py) | `alignment_issues`, `validate`, `feedback` | 校验独立判断、一致性检查与分侧反馈 |
+| [capabilities/plan_history.py](framework/capabilities/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
+| [engine/plan_recovery.py](framework/engine/plan_recovery.py) | `collect_pending`, `attach_pending` | 人工指定方案返修时，按侧保留尚未关闭的问题编号、原始条款号、现象及可见位置。疑点仍须由独立评审逐项表决 |
+| [engine/nodes/verification.py](framework/engine/nodes/verification.py) | `execute`, `on_error`, `result_review`, `schedule_repair` | 编排实现与同侧修复、EDA 执行与异常交接、结果评审与修复计数 |
+| [engine/nodes/delivery.py](framework/engine/nodes/delivery.py) | `finish` | 核对冻结快照与当前视图一致性，生成报告与交付包并置 `COMPLETE` |
+| [capabilities/agent_auth.py](framework/capabilities/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
+| [capabilities/agent_runner.py](framework/capabilities/agent_runner.py) | `run`, `cli_command`, `execute_task`, `execute_parallel`, `execute` | CLI 选择、显式角色会话、并发执行、授权挂载、容器隔离与提交收集 |
+| [capabilities/eda_runner.py](framework/capabilities/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
 | [tools/tool_driver.py](framework/tools/tool_driver.py) | `main` | EDA 容器内唯一入口：安全 `argv` 调度适配器并落盘日志与规范结果 |
-| [core/review.py](framework/core/review.py) | `tally`, `locked_snapshot`, `dispatch_batches`, `evaluate_progress` | 核对锁票、按问题计票、按任务分发受控反馈、评估每个问题的修复进展 |
-| [core/artifacts.py](framework/core/artifacts.py) | `Store`, `prepare`, `collect`, `artifact_path`, `render` | 内容寻址存储、授权输入打包、路径与 Schema 校验、报告模板渲染 |
+| [capabilities/review.py](framework/capabilities/review.py) | `tally`, `locked_snapshot`, `dispatch_batches`, `evaluate_progress` | 核对锁票、按问题计票、按任务分发受控反馈、评估每个问题的修复进展 |
+| [capabilities/artifacts.py](framework/capabilities/artifacts.py) | `Store`, `prepare`, `collect`, `artifact_path`, `render` | 内容寻址存储、授权输入打包、路径与 Schema 校验、报告模板渲染 |
 
-### 3.2 控制器与阶段脚本的统一协议
+### 3.2 控制器与节点处理器的统一协议
 
-[内置编排](framework/flows.yaml)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
+[内置编排](framework/workflows/README.md)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
 
 1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。分层流程的 `foreach` 必须在顶层循环之前完成。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
 2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，子流程返回实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。
@@ -281,7 +295,7 @@ harness.py (main)
 
 **消息传输**
 
-设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/core/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/capabilities/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
+设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/capabilities/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/capabilities/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
 
 一位作者可以在同一次调用中多次查看、发言、等待和修改白板。若另一位作者已结束本次调用，仍可在下一次调用中接收更新。请求和回复依赖调度器轮询，不保证发送后对方已立刻读取。协作命令和操作示例见 [README](README.md#collab-commands)。
 
@@ -482,7 +496,7 @@ harness.py (main)
 <a id="fastone-runtime"></a>
 ### Fastone 上的 Singularity 与 Slurm
 
-运行时按 Block 显式选择。默认 Docker 和 Podman 的参数与密钥路径保持原样。Fastone 站点使用 `core/fastone.py` 在登录节点执行模型任务，通过 `srun -p compute` 提交 EDA 作业。两个执行器的输入、提交、证据和验收格式不变。需要站点提供 Python 3.12、Singularity、Slurm、Codex CLI、VCS S-2021.09-SP2 和 Verdi T-2022.06 的 URG。路径定义在站点后端，迁移前需逐项核对。
+运行时按 Block 显式选择。默认 Docker 和 Podman 的参数与密钥路径保持原样。Fastone 站点使用 `capabilities/fastone.py` 在登录节点执行模型任务，通过 `srun -p compute` 提交 EDA 作业。两个执行器的输入、提交、证据和验收格式不变。需要站点提供 Python 3.12、Singularity、Slurm、Codex CLI、VCS S-2021.09-SP2 和 Verdi T-2022.06 的 URG。路径定义在站点后端，迁移前需逐项核对。
 
 Fastone 试跑建议在首次启动前设置 `workflow.max_parallel_agents=3`。Singularity 桥使用 `RLIMIT_NPROC`，同一用户的线程也占用额度。本站点在 `pids_limit=256` 时实测六席同时启动出现线程创建失败。三席仍可交错调度两组，席位总数和每组通过门槛保持不变。如果已有运行因资源问题停下，先核实作业均已退出，用 `resume --retry --resolution` 记录重试理由，再分次 `run --max-steps 2` 限制每批任务数，保留已成功席位。
 
@@ -515,7 +529,7 @@ python3.12 -B framework/harness.py doctor --block blocks/fastone
 `eda_runner.py` 在宿主机读取已锁定的 `tools.yaml` 配置，准备冻结的设计和验证工程，将适配器命令写入 `job.json`，再拉起受限容器并登记作业记录。容器内的 `tool_driver.py` 从 `job.json` 读取 `command` 参数列表，启动部署方提供的工具适配器。适配器负责调用 VCS 等商业 EDA 工具。
 
 ```text
-stage3_verify → eda_runner.run
+verification → eda_runner.run
                   ├─ 冻结 /source 与 /job/job.json
                   ├─ 启动受限容器、监控作业状态与超时
                   └─ 容器内 tool_driver.py
@@ -523,7 +537,7 @@ stage3_verify → eda_runner.run
                          → 真实 EDA 工具（VCS 编译 / simv / 覆盖率分析等）
                        ← /work/result.json、stdout/stderr 及原始证据文件
                   ← collect_tool / failure_result（收集并校验）
-stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 → 按所选流程进入结果处理
+verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 → 按所选流程进入结果处理
 ```
 
 > 工程包含 [VCS / URG 适配器](framework/adapters/README.md)。商业工具和许可证由部署环境提供。内置适配器要求仿真成功后才采集覆盖率，由执行器把同轮仿真工作目录只读挂载到 `/upstream/simulate`。
@@ -585,7 +599,7 @@ stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 1. 调度器根据本轮执行的硬门槛选择分支。实测失败交给 Debug，工具异常按原规则补跑。通过后才执行 [独立审查角色](framework/roles/collab_audit.md)。每次调用使用普通角色模型和独立的新会话，只读授权的原始输入、两份方案、验收矩阵、工程和执行证据。审查员没有作者协作通道，也不能修改工程。
 2. 审查员先从原文拆出可独立判定的行为，再逐点核对设计方案、RTL、验证测试点、TB 激励、Checker 和仿真证据。每个点给出判断、理由和材料位置。实现或证据缺失可以填空并判 FAIL，原文定位必填。若原文存在歧义或无法关联到验收范围，使用 `BLOCKED` 标明 SPEC 问题，转人工确认。
-3. [专用校验器](framework/core/collab_audit.py) 核对 `contracts/spec-audit.json`。每个必验条款与检查的组合都要有功能点，每个引用都要指向本轮授权文件的非空行。VCS 的实测证据须来自关联的 `vcs/simulate.log`，并早于结束标记。若执行门槛记录了 `witnesses`，日志行必须与本条款、检查和计数的见证记录匹配。没有此类授权日志的后端可引用本轮 `evidence/regression.json`。机械检查能发现遗漏的映射、无效引用和矛盾结论。拆分是否穷尽所有行为、Checker 能否识别具体错误仍由审查员判断。
+3. [专用校验器](framework/capabilities/collab_audit.py) 核对 `contracts/spec-audit.json`。每个必验条款与检查的组合都要有功能点，每个引用都要指向本轮授权文件的非空行。VCS 的实测证据须来自关联的 `vcs/simulate.log`，并早于结束标记。若执行门槛记录了 `witnesses`，日志行必须与本条款、检查和计数的见证记录匹配。没有此类授权日志的后端可引用本轮 `evidence/regression.json`。机械检查能发现遗漏的映射、无效引用和矛盾结论。拆分是否穷尽所有行为、Checker 能否识别具体错误仍由审查员判断。
 4. 报告中的 FAIL 按条款和功能点编号建立独立问题，同轮合并成一个 `origin=audit` 批次。作者照常自行认领和修复，可同时更新本侧方案。修复后重新同步、构建、自检、回归。中途若仿真失败，先走 Debug，审查问题保持待复审。即使底层检查通过，也不能代替对应功能点的复审。
 5. 复审收到的 `feedback/audit-points.json` 仅保留旧点编号、所属条款、行为和关联检查。旧点不可删换，允许新增。逐项重新检查当前证据后才能关闭对应问题。程序在 3.5 复算硬门槛并校验提交、任务版本和输入摘要，仅在全部功能点通过且没有未决问题时冻结交付，生成《协作与根因分析报告》和《独立功能点审查报告》。阶段 4 对冻结的同一份审查记录再做一致性校验，缺失或失效时验收失败。
 
@@ -676,7 +690,7 @@ stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 ### 10.2 以后怎么扩展框架
 
-- **新增业务阶段**（例如独立的综合或形式验证阶段）：在 `framework/stages/` 中按 `definitions` / `execute` / `on_error` 协议实现新模块并注册到 `Controller`，明确其授权输入、证据结构、评审与打回出口，同步补充 Schema、文档模板和单元测试。
+- **新增业务节点**（例如独立的综合或形式验证阶段）：在 `framework/engine/nodes/` 中按 `definitions` / `execute` / `on_error` 协议实现新模块并注册到 `engine/registry.py`，明确其授权输入、证据结构、评审与打回出口，同步补充 Schema、文档模板和单元测试。
 - **接入新 EDA 工具**：按第 6 章的适配合同编写适配器并在 `tools.yaml` 中启用，同时在验证方案的验收矩阵中声明该工具。
-- **新增 Schema 校验关键字**：同步扩展 `framework/core/artifacts.py` 中的轻量校验器与单元测试。
+- **新增 Schema 校验关键字**：同步扩展 `framework/capabilities/artifacts.py` 中的轻量校验器与单元测试。
 - **唯一禁忌**：不要写临时脚本绕过 `Controller` 的状态机、授权白名单或证据冻结机制。

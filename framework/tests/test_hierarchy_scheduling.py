@@ -8,9 +8,10 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hierarchical_demo import DemoBackend, SPEC, rtl
 from test_harness import F
-from core import artifacts as a, hierarchy_integration as integration
-from core.controller import Controller
-from stages.hierarchical import unit_path
+from engine.recipes import sequences
+from capabilities import artifacts as a, hierarchy_integration as integration
+from engine.controller import Controller
+from engine.nodes.hierarchical import unit_path
 
 
 class Scheduling(unittest.TestCase):
@@ -75,7 +76,7 @@ class Scheduling(unittest.TestCase):
                 Controller(child,F).run(1)
 
     def test_child_uses_its_own_sequence(self):
-        recipes = a.read_config(F/'flows.yaml')
+        recipes = sequences()
         child = recipes['collab']
         child.remove('criteria')
         body = child[1]['loop']

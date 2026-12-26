@@ -8,8 +8,8 @@ import unittest
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from adapters import vcs_adapter
-from core import artifacts
-from core.controller import Controller
+from capabilities import artifacts
+from engine.controller import Controller
 
 VCS = ["python3", "/adapters/vcs_adapter.py"]
 HEADER = "## VCS / URG 工程约定"

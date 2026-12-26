@@ -1,5 +1,5 @@
 """协作区。运行中仅接收两侧公开事件，收件后由调度器执行共同就绪和复验。"""
-from core import artifacts as a
+from capabilities import artifacts as a
 
 SIDES = ('design', 'verification')
 FIELDS = {

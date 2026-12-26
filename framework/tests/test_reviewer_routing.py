@@ -17,9 +17,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from core import agent_auth, agent_probe, agent_runner, model_proxy
-from core.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_config, read_json, task_key, write_config, write_json
-from core.controller import Controller, definitions
+from capabilities import agent_auth, agent_probe, agent_runner, model_proxy
+from capabilities.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_config, read_json, task_key, write_config, write_json
+from engine.controller import Controller, definitions
+from engine.authorization import check_workspace
 from test_harness import SyntheticBackend
 
 KEY = "offline-routing-test-only"
@@ -432,7 +433,7 @@ class RoutingTests(unittest.TestCase):
     def test_changing_role_contents_invalidates_same_path(self):
         framework = self.block.parent / "framework"
         atomic_write(framework / "AGENTS.md", "common")
-        atomic_write(framework / "flows.yaml", "recipe 1")
+        atomic_write(framework / "workflows/collab.yaml", "recipe 1")
         worker = framework / "plugins/runtime_worker.py"
         atomic_write(worker, "worker 1")
         atomic_write(framework / "plugins/bundle.py", "bundle 1")
@@ -460,10 +461,10 @@ class RoutingTests(unittest.TestCase):
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
         atomic_write(worker, "worker 1")
-        atomic_write(framework / "flows.yaml", "recipe 2")
+        atomic_write(framework / "workflows/collab.yaml", "recipe 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
-        atomic_write(framework / "flows.yaml", "recipe 1")
+        atomic_write(framework / "workflows/collab.yaml", "recipe 1")
         atomic_write(role, "scope 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
@@ -523,7 +524,7 @@ class RoutingTests(unittest.TestCase):
         with patch.object(agent_runner, "prepare", side_effect=prepare), \
                 patch.object(agent_runner, "_preflight", side_effect=preflight), \
                 patch.object(agent_runner, "execute", side_effect=backend or self.fake_agent):
-            agent_runner.run(self.block, ROOT, self.state, item)
+            agent_runner.run(self.block, ROOT, self.state, item, authorize=check_workspace)
         item.update(status="DONE", record=dict(model_audit=item["model_audit"]))
         return item["model_audit"]
 
@@ -596,11 +597,11 @@ class RoutingTests(unittest.TestCase):
         local = threading.local()
         runner = agent_runner.run
 
-        def run_with_context(block, framework, state, task):
+        def run_with_context(block, framework, state, task, **kwargs):
             # 模拟容器只能读取本次派发副本，不能在调度线程收票时遍历全局成果。
             local.state = state
             try:
-                return runner(block, framework, state, task)
+                return runner(block, framework, state, task, **kwargs)
             finally:
                 del local.state
 

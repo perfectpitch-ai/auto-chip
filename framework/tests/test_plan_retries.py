@@ -5,8 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixtures
-from core import artifacts as a, plan_history
-from stages import plan_checks as checks, stage2_plan as plan
+from capabilities import artifacts as a, plan_history
+from engine.nodes import plan_checks as checks, planning as plan
 
 
 class PlanRetries(unittest.TestCase):

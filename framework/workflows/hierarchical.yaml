@@ -1,0 +1,16 @@
+profile: hierarchical
+sequence:
+  - input
+  - foreach: collab
+  - loop:
+      - parallel: authors
+      - sync
+      - eda
+      - switch:
+          FAIL: debug
+          PASS: audit
+      - resolve
+  - delivery
+checkpoints:
+  "1": input
+  "2": modules

@@ -1,0 +1,14 @@
+profile: classic
+sequence:
+  - input
+  - parallel: plans
+  - align
+  - parallel: plan_review
+  - loop:
+      - parallel: implement
+      - eda
+      - parallel: result_review
+  - delivery
+checkpoints:
+  "1": input
+  "2": plan_review

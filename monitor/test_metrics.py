@@ -5,7 +5,7 @@ import unittest
 
 from metrics import Metrics, _plan_elapsed, dual_actor
 import test_server
-from stages import plan_checks, stage2_plan
+from engine.nodes import plan_checks, planning
 
 
 class TimelineTests(unittest.TestCase):
@@ -253,7 +253,7 @@ class MetricsTests(unittest.TestCase):
             key = task['id']
             if key == plan_checks.AUDIT and task['attempt'] == 1:
                 finding = dict(side='verification', requirement_id='SPEC-001', symptom='reset_error',
-                               path=stage2_plan.VP, line=1, detail='未涵盖复位清零')
+                               path=planning.VP, line=1, detail='未涵盖复位清零')
                 test_server.write_json(outbox / plan_checks.OUTPUTS[key],
                                        dict(action='revise', scope='verification', findings=[finding],
                                             reason='补回验证场景'))
@@ -261,8 +261,8 @@ class MetricsTests(unittest.TestCase):
                 test_server.write_json(outbox / plan_checks.OUTPUTS[key],
                                        dict(action='review', scope='verification', findings=[],
                                             reason='只复核验证变更'))
-            if task['attempt'] == 2 and stage2_plan.VP in task['outputs']:
-                with (outbox / stage2_plan.VP).open('a') as fp:
+            if task['attempt'] == 2 and planning.VP in task['outputs']:
+                with (outbox / planning.VP).open('a') as fp:
                     fp.write('SPEC-001 补回复位场景。')
             return packet, outbox
 

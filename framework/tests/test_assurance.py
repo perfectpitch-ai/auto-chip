@@ -11,9 +11,9 @@ sys.path[:0]=[str(F),str(F/'tests')]
 import benchmark
 import test_harness
 import test_optional_inputs
-from core import artifacts as a, quality, scope, review, eda_runner
-from core.controller import Controller
-from core.seed_extension import schedule
+from capabilities import artifacts as a, quality, scope, review, eda_runner
+from engine.controller import Controller
+from capabilities.seed_extension import schedule
 
 PLAN="## 外部接口与时序\n|名称|方向|位宽|\n|clk|输入|1|\n|data|输出|8|\n"
 DUT="module dut #(parameter W=8) (input wire clk, output logic [W-1:0] data); endmodule"

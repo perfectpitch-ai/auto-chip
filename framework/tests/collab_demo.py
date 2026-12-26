@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-from core.artifacts import read_json, write_json
+from capabilities.artifacts import read_json, write_json
 from test_harness import SyntheticBackend
 
 

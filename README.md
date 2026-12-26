@@ -6,7 +6,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 ## 选择运行流程
 
-四种流程共用[组件和调度规则](framework/workflow/engine.py)，默认编排直接查看 [flows.yaml](framework/flows.yaml)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
+四种流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用四个已初始化的 Block 目录。
 
@@ -965,14 +965,14 @@ sequence:
 
 - 列表按依赖顺序编排。直接写组件名时按单任务调度，`parallel` 允许同组的独立任务并发。组内 `limit` 取 1 至 6，受全局并发和剩余步骤限制。控制器处理裁决和汇合。
 - `loop` 从两侧实现开始。发生问题时按归因重开相关任务，补证和工具异常按既有条件处理。只在通过验收后进入交付。
-- 独立 `collab` 开启双审时，`criteria` 紧跟 `input`，`mutants` 和 `mutation` 依次紧跟 `eda`。`parallel: plan_pair` 必须紧跟 `sync`，`parallel: exit_pair` 必须紧跟 `resolve`。旧编排缺少这些步骤时引擎自动插入。关闭双审请设置 `paired_reviews: false`，仅从 `sequence` 删除步骤仍会自动补回。
+- 独立 `collab` 开启双审时，`criteria` 紧跟 `input`，`mutants` 和 `mutation` 依次紧跟 `eda`。`parallel: plan_pair` 必须紧跟 `sync`，`parallel: exit_pair` 必须紧跟 `resolve`。旧版 Block 只有在整条新增验收链均缺失时才做兼容转换。派生的协作流程必须保留双审。
 - 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `foreach: collab` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
-- 从 [flows.yaml](framework/flows.yaml) 复制所选流程下的列表，粘贴到 `sequence:` 下即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
+- 从 [workflows/](framework/workflows/) 中对应的 YAML 复制步骤列表，粘贴到 `sequence:` 下即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
 
 <a id="workflow-handoffs"></a>
 #### 4.6.1 定义阶段之间必须交接的文件
 
-在 [flows.yaml](framework/flows.yaml) 的 `handoffs` 中维护公共规则，用 `flows: [collab, hierarchical]` 这样的列表选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
+在 [_handoffs.yaml](framework/workflows/_handoffs.yaml) 的 `handoffs` 中维护公共规则，用 `flows: [collab, hierarchical]` 这样的列表选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
 
 启用双审时，框架增加四份必交的 JSON 报告，均按 [`collab-review`](framework/schemas/collab-review.schema.json) 校验。
 
@@ -1214,9 +1214,7 @@ python3 framework/harness.py doctor --block blocks/dma_demo_r2
 
 下图以 `classic` 为例。其他流程的任务与报告见流程选择、下方产物表和[分层说明](docs/hierarchical.md)。图中，**蓝色**代表人工维护的输入与配置，**橙色**代表隔离工作区，**红色**代表运行输出、交付与历史归档；左列是所有模块共用的框架，右列是单个 Block 独有的数据。
 
-![目录结构与文件地图](docs/assets/directory-map.png)
-
-[打开可缩放 SVG 目录地图](docs/assets/directory-map.svg)
+[工作流目录和新建流程示例](framework/workflows/README.md) · [三层代码边界](framework/contracts/README.md)
 
 **1. 工程根目录（共享框架 + 文档）**：
 
@@ -1230,14 +1228,13 @@ harness-project/
 │   └── script-calls.png / .svg
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
-│   ├── workflow/                     # L3 工作流、控制器、跨进程运行驱动
+│   ├── workflows/                    # L3 每条流程的 YAML 与公共交接规则
+│   ├── engine/                       # L3 调度、执行、状态、授权、返修与节点实现
 │   ├── capabilities/                 # L2 作业计划、证据报告、协作和工具矩阵
 │   ├── base/                         # L1 Python Base 服务和持久化
 │   ├── contracts/、sdk/              # v1 接口、报文样例与宿主客户端
 │   ├── base-launch.yaml              # 受信的后端构建清单
-│   ├── core/                         # Agent/EDA 适配、评审计票、产物发布和旧导入入口
-│   ├── flows.yaml                    # 四条流程的默认编排与公共交接规则
-│   ├── stages/                       # 组件任务合同、角色权限和步骤处理器
+│   ├── core/                         # 旧工具的兼容导入入口
 │   ├── tools/collab.py               # collab 作者容器内的消息、白板和问题认领命令
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
 │   ├── plugins/                      # 宿主专用执行插件，不挂入 EDA 容器或回放包

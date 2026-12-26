@@ -4,9 +4,10 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import artifacts as a
-from core.controller import definitions
-from core.workflow import Workflow, RECIPES
+from engine.recipes import sequences
+from capabilities import artifacts as a
+from engine.controller import definitions
+from engine.scheduler import Workflow, RECIPES
 
 
 class FlowCompatibility(unittest.TestCase):
@@ -63,7 +64,7 @@ class FlowCompatibility(unittest.TestCase):
 
 class WorkflowConfig(unittest.TestCase):
     def test_invalid_recipes_fail_closed(self):
-        recipes = a.read_config(RECIPES)
+        recipes = sequences()
         classic, collab = recipes['classic'], recipes['collab']
         body = collab[-2]['loop']
         for flow, steps in [
@@ -88,13 +89,13 @@ class WorkflowConfig(unittest.TestCase):
         for invalid in ['os.system', {'command': 'echo'}, {'parallel': 'input'},
                         {'parallel': 'authors', 'role': 'auditor'},
                         *[{'parallel': 'authors', 'limit': v} for v in (0, 7, True, None, '3')]]:
-            steps = a.read_config(RECIPES)['collab']
+            steps = sequences()['collab']
             steps[-2]['loop'][0] = invalid
             with self.subTest(invalid=invalid), self.assertRaises(a.HarnessError):
                 Workflow('collab', steps)
 
     def test_separate_limits_also_apply_to_rolling_refills(self):
-        steps = a.read_config(RECIPES)['classic']
+        steps = sequences()['classic']
         steps[1] = 'plans'
         steps[3]['limit'] = 2
         program = Workflow('classic', steps)

@@ -6,8 +6,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixtures
-from core import artifacts as a, review
-from core.controller import Controller
+from capabilities import artifacts as a, review
+from engine.controller import Controller
 
 F = fixtures.F
 POLICY = a.read_config(F/'config-templates/workflow.yaml')

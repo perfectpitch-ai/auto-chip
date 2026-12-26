@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_issue_review as issues
 from test_harness import F, SyntheticBackend
 import harness
-from core import agent_runner, artifacts as a
-from core.controller import Controller, definitions
-from stages import stage2_plan as plan
+from capabilities import agent_runner, artifacts as a
+from engine.controller import Controller, definitions
+from engine.authorization import check_workspace
+from engine.nodes import planning as plan
 
 
 class DualFlow(unittest.TestCase):
@@ -42,7 +43,10 @@ class DualFlow(unittest.TestCase):
             return json.loads(out.getvalue())
 
         self.assertEqual(invoke('status')['flow'], 'dual')
-        with patch.object(agent_runner, 'run', side_effect=self.backend.agent):
+        def synthetic(block, framework, state, task, *, authorize, owner):
+            authorize(block, state, task, framework=framework)
+            return self.backend.agent(block, framework, state, task)
+        with patch.object(agent_runner, 'run', side_effect=synthetic):
             result = invoke('run', '--flow', 'classic')
             self.assertIn('2.6', result['tasks'])
             self.assertEqual(invoke('run')['flow'], 'classic')
@@ -96,7 +100,7 @@ class DualFlow(unittest.TestCase):
         obsolete = 'engineering/design/obsolete.sv'
         rtl = 'engineering/design/dut.sv'
         def agent(block, framework, state, task):
-            agent_runner._check_workspace(block, state, task)
+            check_workspace(block, state, task)
             packet, box = self.backend.agent(block, framework, state, task)
             if task['id']=='2.1':
                 (box/obsolete).write_text('// draft only')
@@ -284,8 +288,7 @@ class DualFlow(unittest.TestCase):
                 if key=='3.1' and task.get('started'):
                     task.update(attempt=2,mode='repair')
                 task['started'] = True
-                agent_runner._check_workspace(self.block,state,task)
-                agent_runner.run(self.block,F,state,task)
+                agent_runner.run(self.block,F,state,task,authorize=check_workspace)
         self.assertEqual(set(calls), {'design-e0','verification-e0'})
         self.assertEqual(len(state['sessions']), 2)
         routing = dict(agents, reviewer_models=['r1','r2','r3'])

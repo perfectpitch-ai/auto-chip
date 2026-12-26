@@ -7,9 +7,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F
 import test_paired_flow as fixtures
-from core import artifacts as a
-from workflow import driver
-from workflow.controller import Controller, framework_hash
+from capabilities import artifacts as a
+from engine import driver
+from engine.controller import Controller, framework_hash
 
 
 class ReviewUpgrade(unittest.TestCase):
@@ -79,10 +79,10 @@ class ReviewUpgrade(unittest.TestCase):
             self.upgrade(retry=True)
         with self.assertRaisesRegex(a.HarnessError, '旧框架'):
             c.resume('检查旧目录', route='replan-both', upgrade_reviews_from=self.new)
-        self.modify('flows.yaml')
-        with self.assertRaisesRegex(a.HarnessError, 'flows.yaml'):
+        self.modify('workflows/collab.yaml')
+        with self.assertRaisesRegex(a.HarnessError, 'workflows/collab.yaml'):
             self.upgrade()
-        shutil.copyfile(self.old/'flows.yaml', self.new/'flows.yaml')
+        shutil.copyfile(self.old/'workflows/collab.yaml', self.new/'workflows/collab.yaml')
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 修改了规格')
         with self.assertRaisesRegex(a.HarnessError, '不允许同时更改输入'):
             self.upgrade()

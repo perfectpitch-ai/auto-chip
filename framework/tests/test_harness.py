@@ -13,17 +13,17 @@ from unittest.mock import patch
 
 F=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(F))
-from core.artifacts import INPUTS, Store, clean
-from core.artifacts import prepare, allowed_sources
-from core.artifacts import HarnessError, configs, read_config, read_json, safe_file, write_config, write_json
-from core.review import tally, identify_issue, evaluate_progress, stop_reason
-from core.eda_runner import acceptance_gate, source_fingerprint, collect_tool
-from core.review import sanitize
-from core.agent_runner import container_args
-from core.controller import Controller
-from core.scope import IDENT
-from core.artifacts import collect
-from core.artifacts import validate
+from capabilities.artifacts import INPUTS, Store, clean
+from capabilities.artifacts import prepare, allowed_sources
+from capabilities.artifacts import HarnessError, configs, read_config, read_json, safe_file, write_config, write_json
+from capabilities.review import tally, identify_issue, evaluate_progress, stop_reason
+from capabilities.eda_runner import acceptance_gate, source_fingerprint, collect_tool
+from capabilities.review import sanitize
+from capabilities.agent_runner import container_args
+from engine.controller import Controller
+from capabilities.scope import IDENT
+from capabilities.artifacts import collect
+from capabilities.artifacts import validate
 
 
 def acceptance_spec(sources=None):
@@ -261,7 +261,7 @@ class HarnessTests(unittest.TestCase):
     def run_all(self):return self.s.run(100)
 
     def test_generated_reports_follow_templates_and_show_acceptance_rows(self):
-        from core.artifacts import human_report
+        from capabilities.artifacts import human_report
         self.assertEqual(self.run_all()['status'],'COMPLETE')
         templates=read_json(F/'templates/sections.json')
         names=['设计方案评审报告','验证方案评审报告','验证结果评分与归因报告','验证观测接口约定','Block验收报告']
@@ -419,7 +419,7 @@ class HarnessTests(unittest.TestCase):
 
     def test_container_flags_enforce_mount_and_privilege_boundaries(self):
         cfg={'runtime':'docker','image':'example@sha256:'+'a'*64,'network':'none','memory':'1g','cpus':'1','pids_limit':32}
-        with patch('core.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('core.agent_runner.os.getuid',return_value=1000):
+        with patch('capabilities.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agent_runner.os.getuid',return_value=1000):
             args=container_args(cfg,'test',[(self.block/'inputs','/input',True)],['python3','-V'])
         self.assertIn('--read-only',args);self.assertIn('ALL',args)
         self.assertTrue(any('dst=/input,readonly' in arg for arg in args))
@@ -478,13 +478,13 @@ class HarnessTests(unittest.TestCase):
 
     def test_retry_refuses_live_external_job(self):
         self.s.run(1)
-        from core.agent_runner import require_quiet_jobs
+        from capabilities.agent_runner import require_quiet_jobs
         write_json(self.block/'state/jobs/agent'/(self.s.state['run_id']+'-live.json'),{'name':'old-job','runtime':'docker','state':'CREATING'})
-        with patch('core.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('core.agent_runner.inspect',return_value={'State':{'Status':'running'}}):
+        with patch('capabilities.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agent_runner.inspect',return_value={'State':{'Status':'running'}}):
             with self.assertRaises(HarnessError):require_quiet_jobs(self.block,self.s.state['run_id'])
 
     def test_harness_lock_rejects_second_writer(self):
-        from core.artifacts import lock
+        from capabilities.artifacts import lock
         with lock(self.block):
             with self.assertRaises(HarnessError):
                 with lock(self.block):pass
@@ -521,7 +521,7 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue({'1','2.1','2.2','3.1','3.2','3.3','3.4','3.5','4'}.issubset(stages))
 
     def test_codex_disables_external_tools_and_explicit_resume(self):
-        from core.agent_runner import codex_command
+        from capabilities.agent_runner import codex_command
         args=codex_command({'model':'configured-model'},'role-specific-session')
         self.assertIn('web_search="disabled"',args)
         self.assertIn('mcp_servers={}',args)
@@ -656,7 +656,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(len(sections),22)
         self.assertIn('验证结果归因报告',sections)
         self.assertTrue(all((F/'templates'/(n+'.md')).is_file() for n in sections))
-        self.assertFalse((F/'core/isolation.py').exists())
+        self.assertFalse((F/'capabilities/isolation.py').exists())
 
     def test_interface_partial_output_cannot_launch_review(self):
         original=self.backend.agent
@@ -675,7 +675,7 @@ class HarnessTests(unittest.TestCase):
 
 
     def test_eda_runner_keeps_successful_tool_evidence_before_later_failure(self):
-        from core import eda_runner
+        from capabilities import eda_runner
         while self.s.state is None or self.s.state['tasks']['3.2']['status']!='DONE':self.s.run(1)
         task=self.s.state['tasks']['3.3'];self.s.begin(task)
         cfg=self.s.state['baseline']['configs']['tools']

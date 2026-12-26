@@ -7,9 +7,9 @@ import unittest
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from core import artifacts as a
-from workflow.controller import Controller
-from workflow.engine import FLOWS, RECIPES
+from capabilities import artifacts as a
+from engine.controller import Controller
+from engine.scheduler import FLOWS, RECIPES
 
 
 class WorkflowYaml(unittest.TestCase):
@@ -22,8 +22,8 @@ class WorkflowYaml(unittest.TestCase):
         self.path = self.block / 'config/workflow.yaml'
 
     def test_template_and_init_use_yaml_for_every_flow(self):
-        self.assertEqual(RECIPES.name, 'flows.yaml')
-        self.assertIn('classic:\n  - input', RECIPES.read_text())
+        self.assertEqual(RECIPES.name, 'workflows')
+        self.assertIn('sequence:\n  - input', (RECIPES/'classic.yaml').read_text())
         template = F / 'config-templates/workflow.yaml'
         self.assertIn('flow: collab', template.read_text())
         for flow in FLOWS:

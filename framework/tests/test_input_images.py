@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
-from core import artifacts as a
-from core.controller import Controller
+from capabilities import artifacts as a
+from engine.controller import Controller
 from harness import doctor
 
 PNG = b"\x89PNG\r\n\x1a\nsynthetic-png"
@@ -51,7 +51,7 @@ class InputImageTests(unittest.TestCase):
     def test_duplicate_declaration_fails_doctor_and_snapshot(self):
         with self.assertRaises(a.HarnessError):
             self.capture({"spec": ["spec-01.png", "spec-01.png"]})
-        with patch("core.agent_runner.preflight", return_value=[]), patch("core.eda_runner.preflight", return_value=[]):
+        with patch("capabilities.agent_runner.preflight", return_value=[]), patch("capabilities.eda_runner.preflight", return_value=[]):
             result = doctor(self.block)
         self.assertFalse(result["ready"])
         self.assertTrue(any("spec-01.png" in text for text in result["problems"]))

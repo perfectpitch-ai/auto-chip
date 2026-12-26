@@ -1,0 +1,13 @@
+profile: dual
+sequence:
+  - input
+  - parallel: drafts
+  - align
+  - loop:
+      - parallel: finalize
+      - eda
+      - diagnosis
+  - delivery
+checkpoints:
+  "1": input
+  "2": align

@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_issue_review as votes
-from core import artifacts as a
-from core.controller import Controller
+from capabilities import artifacts as a
+from engine.controller import Controller
 
 
 class ParallelAgents(unittest.TestCase):
@@ -90,7 +90,7 @@ class ParallelAgents(unittest.TestCase):
 
     def test_legacy_config_keeps_serial_dispatch(self):
         self.configure(None)
-        with patch('core.agent_runner.execute_parallel', side_effect=AssertionError('unexpected parallelism')):
+        with patch('capabilities.agent_runner.execute_parallel', side_effect=AssertionError('unexpected parallelism')):
             self.assertEqual(self.s.run(100)['status'], 'COMPLETE')
 
     def test_refill_defers_when_an_active_seat_rebuilds_its_input_directory(self):
@@ -281,7 +281,7 @@ class ParallelAgents(unittest.TestCase):
 
         self.enhanced(inject)
         self.s.run(24)
-        with patch('core.agent_runner.ThreadPoolExecutor', side_effect=KeyboardInterrupt):
+        with patch('capabilities.agent_runner.ThreadPoolExecutor', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.s.run(2)
         self.s = Controller(self.block, votes.F, self.s.agent_backend, self.backend.eda)

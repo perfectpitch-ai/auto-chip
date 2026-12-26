@@ -1,0 +1,27 @@
+profile: collab
+sequence:
+  - input
+  - criteria
+  - loop:
+      - parallel: authors
+      - sync
+      - parallel: plan_pair
+      - eda
+      - mutants
+      - mutation
+      - switch:
+          FAIL: debug
+          PASS: audit
+      - resolve
+      - parallel: exit_pair
+  - delivery
+checkpoints:
+  "1": input
+  "2": sync
+# 只能返回安全的返修入口或暂停。上限取本文件与 Block 配置的较小值。
+on_failure:
+  plan_pair: {return_to: authors}
+  scenarios: {return_to: authors}
+  mutation: {return_to: authors}
+  invalid_mutant: {return_to: mutants, max_repairs: 1}
+  exit_pair: {return_to: authors}

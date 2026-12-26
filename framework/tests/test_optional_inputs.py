@@ -7,10 +7,10 @@ import unittest
 from unittest.mock import patch
 
 from test_harness import F, SyntheticBackend, acceptance_spec
-from core import VERSION
-from core.artifacts import (INPUTS, HarnessError, allowed_sources, check_contract, configs,
+from capabilities import VERSION
+from capabilities.artifacts import (INPUTS, HarnessError, allowed_sources, check_contract, configs,
                             input_scope, prepare, read_config, read_inputs, read_json, snapshot, write_config)
-from core.controller import Controller
+from engine.controller import Controller
 from harness import doctor
 
 
@@ -42,7 +42,7 @@ class OptionalInputTests(unittest.TestCase):
         write_config(self.block/'config/project.yaml', cfg)
 
     def test_full_mixed_case_ids_in_markdown_and_chinese_text(self):
-        from core.artifacts import original_requirement_ids_by_source
+        from capabilities.artifacts import original_requirement_ids_by_source
         (self.block/'inputs/BlockSPEC.md').write_text(
             '依据样例ExampleBlock-SPEC-REQ-001对应正文。<td>ExampleBlock-SPEC-REQ-002</td>\n'
             'SPEC-003 / REQ-X / IO-7。重复引用 ExampleBlock-SPEC-REQ-001')
@@ -104,7 +104,7 @@ class OptionalInputTests(unittest.TestCase):
 
     def test_doctor_reports_scope_and_ignores_unconfigured_file_with_notice(self):
         (self.block/'inputs/验证约束.md').write_text('此文件未启用，不得读取')
-        with patch('core.agent_runner.preflight',return_value=[]), patch('core.eda_runner.preflight',return_value=[]):
+        with patch('capabilities.agent_runner.preflight',return_value=[]), patch('capabilities.eda_runner.preflight',return_value=[]):
             # Tool setup is independent of input scope; fill only enough to isolate the input check.
             cfg=read_config(self.block/'config/tools.yaml')
             for entry in cfg['tools'].values():

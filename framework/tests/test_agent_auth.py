@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
-from core import agent_runner
-from core.artifacts import HarnessError, atomic_write, configs, read_config, read_json, snapshot, write_config, write_json
-from core.controller import Controller
+from capabilities import agent_runner
+from capabilities.artifacts import HarnessError, atomic_write, configs, read_config, read_json, snapshot, write_config, write_json
+from engine.controller import Controller, definitions
+from engine.authorization import check_workspace
 from harness import doctor
 
 SECRET = "synthetic-key-for-tests-only"
@@ -120,9 +121,11 @@ class AgentAuthTests(unittest.TestCase):
     def test_run_separates_sessions_and_reads_each_new_key(self):
         cfg = dict(self.agent, auth_mode="api_key", api_base_url=GATEWAY)
         state = {"baseline": {"configs": {"agents": cfg, "project": {"max_submission_bytes": 64}}},
-                 "run_id": "test", "sessions": {"role": "old-auth-thread"}}
-        task = {"id": "1", "role": "role", "attempt": 1}
-        workspace = self.block / "workspaces/role"
+                 "run_id": "test", "epoch": 0, "tasks": definitions('classic'), "sessions": {}}
+        task = state['tasks']['1']
+        task['role'] = task['role_base'] + '-e0'
+        state['sessions'][task['role']] = 'old-auth-thread'
+        workspace = self.block / "workspaces" / task['role']
         old = workspace / "session"
         write_json(old / "auth.json", {"test": "legacy"})
         outbox = workspace / "outbox"
@@ -148,7 +151,7 @@ class AgentAuthTests(unittest.TestCase):
                 os.environ["HARNESS_API_KEY"] = SECRET + str(attempt)
                 if attempt == 3:
                     cfg["api_base_url"] = GATEWAY + "/another"
-                agent_runner.run(self.block, FRAMEWORK, state, task)
+                agent_runner.run(self.block, FRAMEWORK, state, task, authorize=check_workspace)
         self.assertEqual(len(list(workspace.glob("session-*"))), 2)
         self.assertEqual(read_json(old / "auth.json"), {"test": "legacy"})
 

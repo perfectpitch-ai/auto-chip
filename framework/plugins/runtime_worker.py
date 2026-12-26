@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 
 from plugins import bundle
-from core import agent_auth, agent_runner, artifacts as a, eda_runner, execution_matrix as matrix
+from engine.authorization import check_workspace
+from capabilities import agent_auth, agent_runner, artifacts as a, eda_runner, execution_matrix as matrix
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
@@ -19,6 +20,9 @@ def _input(block, path, payload):
 
 
 def _agent(block, owner, state, task, payload, manifest):
+    # Rebuild authorization independently of the dispatching process and the
+    # caller's isolation settings, before reading credentials or mounting files.
+    check_workspace(block, state, task, framework=FRAMEWORK)
     base = a.task_workspace(block, task)
     contract = _input(block, base/"input/task.json", payload)
     bundle.verify(block, {"input": base/"input"}, manifest)
@@ -30,7 +34,6 @@ def _agent(block, owner, state, task, payload, manifest):
     baseline = state["baseline"]["configs"]["agents"]
     if agent_runner._isolated(state):
         agent_runner.require_probe(owner, FRAMEWORK, baseline)
-        agent_runner._check_workspace(block, state, task)
     config = agent_runner.task_config(baseline, task)
     reviewer = agent_runner.strict_reviewer(config, task)
     key = agent_auth.credential(baseline, block=owner, reviewer_model=config["model"] if reviewer else None)
@@ -50,7 +53,7 @@ def _agent(block, owner, state, task, payload, manifest):
 
 def _eda(block, state, task, slot, payload, manifest):
     if task["id"] == "3.mutation":
-        from core import mutation_runner
+        from capabilities import mutation_runner
         root = eda_runner.workspace(block, state, task) / a.identifier(slot)
         job = _input(block, root / "job/job.json", payload)
         bundle.verify(block, {"source": root / "source", "job": root / "job"}, manifest)

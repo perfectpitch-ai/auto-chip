@@ -7,9 +7,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_collab_flow as fixture
 from collab_demo import DemoBackend
-from core import artifacts as a, scope
+from capabilities import artifacts as a, scope
 from test_harness import acceptance_spec
-from stages.stage23_collab import ACC, AUDIT, AUDIT_REPORT, AUTHORS, DEBUG, DP, VP
+from engine.nodes.collaboration import ACC, AUDIT, AUDIT_REPORT, AUTHORS, DEBUG, DP, VP
 
 
 def fail(report, point=0, side='verification', reason='验证未覆盖边界条件'):

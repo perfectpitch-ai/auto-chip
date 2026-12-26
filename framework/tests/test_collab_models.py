@@ -8,12 +8,13 @@ from unittest.mock import patch
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from core import agent_auth, agent_runner as runner, artifacts as a, reviewer_chat
+from capabilities import agent_auth, agent_runner as runner, artifacts as a, reviewer_chat
 from harness import doctor
 from plugins import bundle, runtime_worker
-from stages import paired, stage23_collab
-from workflow.controller import Controller
-from workflow.engine import Workflow
+from engine.nodes import paired, collaboration
+from engine.controller import Controller
+from engine.authorization import check_workspace
+from engine.scheduler import Workflow
 
 
 class PairedModels(unittest.TestCase):
@@ -47,7 +48,7 @@ class PairedModels(unittest.TestCase):
             for model, secret in ((self.gpt, 'offline-gpt-secret'), (self.gemini, 'offline-gemini-secret')):
                 self.assertEqual(agent_auth.credential(config, block=self.block, reviewer_model=model), secret)
         with patch.object(runner, 'preflight', return_value=[]), patch.object(runner, 'require_probe'), \
-                patch('core.eda_runner.preflight', return_value=[]):
+                patch('capabilities.eda_runner.preflight', return_value=[]):
             self.assertFalse(any('reviewer_models' in s for s in doctor(self.block)['problems']))
             self.assertTrue(any('reviewer_models' in s for s in doctor(self.block, 'classic')['problems']))
         with self.assertRaisesRegex(a.NeedsHuman, 'reviewer_models'):
@@ -117,7 +118,7 @@ class PairedModels(unittest.TestCase):
         self.state['baseline'].update(flow='collab', scope_sha=store.put('{}'),
                                       inputs=dict(spec=store.put('SPEC-001')),
                                       input_scope=a.input_scope(dict(inputs={'spec': 'BlockSPEC.md'})))
-        names = (paired.DP, paired.VP, paired.ACC, stage23_collab.GATE, stage23_collab.AUDIT_REPORT,
+        names = (paired.DP, paired.VP, paired.ACC, collaboration.GATE, collaboration.AUDIT_REPORT,
                  rtl, 'engineering/verification/tb.sv', evidence, peer, *paired.assurance.PROOFS)
         self.state['artifacts'] = {name: dict(sha256=store.put(name)) for name in names}
         homes = set()
@@ -161,4 +162,4 @@ class PairedModels(unittest.TestCase):
         for change in (dict(sources=task['sources'] + [peer]), dict(outputs=[peer]),
                        dict(role=self.state['tasks']['3.exit.gpt']['role'])):
             with self.assertRaises(a.NeedsHuman):
-                runner._check_workspace(self.block, self.state, dict(task, **change))
+                check_workspace(self.block, self.state, dict(task, **change))

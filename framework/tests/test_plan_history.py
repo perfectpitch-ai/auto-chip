@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixture
-from core import agent_runner, artifacts as a, plan_history as history
-from core.controller import Controller, definitions
-from stages.stage2_plan import DP, VP, ACC, OBS, REQ
+from capabilities import agent_runner, artifacts as a, plan_history as history
+from engine.controller import Controller, definitions
+from engine.authorization import check_workspace
+from engine.nodes.planning import DP, VP, ACC, OBS, REQ
 
 
 class PlanHistory(unittest.TestCase):
@@ -211,8 +212,7 @@ class PlanHistory(unittest.TestCase):
             task.update(role=task['role_base'] + '-e0', attempt=attempt)
             if key in history.INDEPENDENT:
                 task['role'] += '-a' + str(attempt)
-            agent_runner._check_workspace(self.block, state, task)
-            agent_runner.run(self.block, fixture.F, state, task)
+            agent_runner.run(self.block, fixture.F, state, task, authorize=check_workspace)
 
         with patch.object(agent_runner, 'prepare', side_effect=prepare), \
              patch.object(agent_runner, '_preflight', return_value=([], 'fixture')), \

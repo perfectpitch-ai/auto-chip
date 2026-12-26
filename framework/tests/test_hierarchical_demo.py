@@ -7,9 +7,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hierarchical_demo import DemoBackend, PLAN, SCENARIO, SPEC
 from test_harness import F
-from core import artifacts as a, collab_audit, hierarchy_integration as integration
-from core.controller import Controller
-from stages.hierarchical import unit_path
+from capabilities import artifacts as a, collab_audit, hierarchy_integration as integration
+from engine.controller import Controller
+from engine.nodes.hierarchical import unit_path
 
 
 class HierarchicalDemoTest(unittest.TestCase):

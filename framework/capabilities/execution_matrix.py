@@ -4,7 +4,7 @@ from pathlib import Path
 
 from adapters.vcs_adapter import Failure, digest as vcs_digest, stimulus_digest
 from tools.tool_driver import INFRA_KINDS, result_kind
-from core.artifacts import HarnessError, digest, identifier, read_json, validate
+from capabilities.artifacts import HarnessError, digest, identifier, read_json, validate
 
 PAIRED = ("simulate", "coverage")
 INTEGRATION = ("build", "verification_selftest")

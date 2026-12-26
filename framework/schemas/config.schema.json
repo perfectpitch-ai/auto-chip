@@ -172,7 +172,8 @@
       "type": "object",
       "properties": {
         "flow": {
-          "enum": ["collab", "hierarchical", "dual", "classic"]
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
         },
         "paired_reviews": {"type": "boolean"},
         "required_scenarios": {"type": "array", "items": {"type": "object"}},

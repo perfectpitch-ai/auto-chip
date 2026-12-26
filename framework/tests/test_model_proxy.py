@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import model_proxy
+from capabilities import model_proxy
 
 KEY = "synthetic-only-key"
 URL = "https://gateway.example.invalid:8443/team"

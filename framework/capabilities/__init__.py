@@ -1,10 +1,12 @@
 """L2 只生成作业计划和报告。调度、发布、重试与最终验收由工作流负责。"""
 import hashlib
 import io
+from pathlib import Path
 
 from contracts import ProtocolError, dumps, loads, validate, validate_bundle
 
 
+VERSION = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 _PROFILES = {'agent.run@1': 'agent@1', 'eda.run@1': 'eda@1'}
 
 

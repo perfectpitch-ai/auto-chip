@@ -10,24 +10,24 @@ import json
 from pathlib import Path
 import sys
 
-from core import VERSION
-from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
-from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
-from core import agent_runner, eda_runner, scope
-from workflow import driver
-from workflow.controller import CLI_PROFILES, Controller
-from workflow.engine import FLOWS, Workflow
+from capabilities import VERSION
+from capabilities.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
+from capabilities.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
+from capabilities import agent_runner, eda_runner, scope
+from engine import driver
+from engine.controller import CLI_PROFILES, Controller
+from engine.recipes import ids, profile
 
 FRAMEWORK=Path(__file__).resolve().parent
 
 
 def doctor(block, flow=None):
-    cfg=configs(block)
+    cfg=configs(block, framework=FRAMEWORK)
     problems=[]
-    flow=Controller(block,FRAMEWORK).selected_flow(flow, cfg)
-    program=Workflow(flow, cfg['workflow'].get('sequence'), framework=FRAMEWORK,
-                     handoffs=cfg['workflow'].get('handoffs'),
-                     paired_reviews=cfg['workflow'].get('paired_reviews', True))
+    controller=Controller(block, FRAMEWORK)
+    workflow_id=controller.selected_flow(flow, cfg)
+    flow=profile(workflow_id, FRAMEWORK)
+    program=controller._compile(workflow_id, cfg)
     if program.paired_reviews and cfg['workflow'].get('max_parallel_agents', 1) < 2:
         problems.append('双审要求 max_parallel_agents 至少为 2')
     try:
@@ -56,29 +56,31 @@ def doctor(block, flow=None):
         read_inputs(block,cfg)
         read_input_images(block,cfg)
         if options.get('requirements'):
-            from core.artifacts import snapshot
+            from capabilities.artifacts import snapshot
             snapshot(block,cfg)
     except (HarnessError,OSError,ValueError) as exc:
         problems.append('原始输入待准备: '+str(exc))
     scope=input_scope(cfg['project'])
     # 未启用文件不进入基线；明确提示，避免用户只拷贝文件却忘记配置路径。
-    from core.artifacts import INPUTS
+    from capabilities.artifacts import INPUTS
     ignored=[name for key,name in INPUTS.items()
              if scope[key]=='not_provided' and (Path(block)/'inputs'/name).exists()]
-    return {'ready':not problems,'version':VERSION,'flow':flow,'handoffs':program.handoffs.rules,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
+    return {'ready':not problems,'version':VERSION,'flow':flow,'workflow_id':workflow_id,
+            'handoffs':program.handoffs.rules,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
             'note':'doctor 仅检查配置与依赖；部署后还需 isolation-probe 和真实 Block 端到端验收。'}
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version',action='version',version=VERSION)
+    workflows=ids(FRAMEWORK)
     sub=parser.add_subparsers(dest='command',required=True)
     for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe','scope-draft','add-seeds'):
         command=sub.add_parser(name)
         command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
         if name in ('init', 'run', 'doctor'):
-            command.add_argument('--flow',choices=FLOWS,
-                                 help='collab 自主协作（默认），hierarchical 子模块并行与黑盒集成，dual 双 Agent 对齐，classic 三席独立评审。首次 run 固定。')
+            command.add_argument('--flow',choices=workflows,
+                                 help='选择 workflows/ 下的 YAML 文件名，不含扩展名。首次 run 后固定。')
         if name=='init':
             command.add_argument('--name',required=True)
             command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
@@ -112,9 +114,9 @@ def main(argv=None):
         elif args.command=='doctor':
             result=doctor(block, args.flow)
         elif args.command=='scope-draft':
-            result=scope.draft(block,configs(block))
+            result=scope.draft(block,configs(block, framework=FRAMEWORK))
             if args.format == 'yaml':
-                from core.config_yaml import dumps
+                from capabilities.config_yaml import dumps
                 print(dumps(result), end='')
                 return 0
         elif args.command=='pause':
@@ -127,7 +129,7 @@ def main(argv=None):
                 scheduler=Controller(block,FRAMEWORK)
                 if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile,flow=args.flow)
                 elif args.command=='add-seeds':
-                    from core.seed_extension import schedule
+                    from capabilities.seed_extension import schedule
                     result=schedule(scheduler,args.config,args.seed)
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
@@ -137,7 +139,7 @@ def main(argv=None):
                     if not scheduler.state:raise HarnessError('尚未启动')
                     result=clean(block,scheduler.state,args.apply)
                 elif args.command=='isolation-probe':
-                    cfg=configs(block)
+                    cfg=configs(block, framework=FRAMEWORK)
                     result={}
                     for key,module,config in (('agent',agent_runner,cfg['agents']),('eda',eda_runner,cfg['tools'])):
                         if args.target in (key,'both'):

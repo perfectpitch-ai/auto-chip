@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
-from core import agent_auth, agent_runner
-from core.artifacts import HarnessError, configs, read_config, read_json, snapshot, write_config, write_json
-from core.controller import Controller
+from capabilities import agent_auth, agent_runner
+from capabilities.artifacts import HarnessError, configs, read_config, read_json, snapshot, write_config, write_json
+from engine.controller import Controller
 from harness import doctor
 
 KEY = "synthetic-config-test-key"

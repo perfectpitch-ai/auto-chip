@@ -1,14 +1,14 @@
 # Harness 三层架构和 base/v1
 
-用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../flows.yaml)保留原有配置、任务编号、交付清单与验收规则。Block 人工配置和内置流程使用 YAML，兼容旧版 JSON 内容。任务交接、运行快照和 Base 通信继续使用 JSON。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
+用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../workflows/README.md)保留原有配置、任务编号、交付清单与验收规则。Block 人工配置和内置流程使用 YAML，兼容旧版 JSON 内容。任务交接、运行快照和 Base 通信继续使用 JSON。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
 
 | 层次 | 代码入口 | 负责的决定 |
 |---|---|---|
-| L3 工作流 | [控制器](../workflow/controller.py)、[流程编排](../workflow/engine.py)、[阶段](../stages/)、[运行驱动](../workflow/driver.py) | 定义下一步、角色权限、计费和重试，判断证据是否仍有效，冻结交付 |
+| L3 工作流 | [控制器](../engine/controller.py)、[流程编排](../engine/scheduler.py)、[执行器](../engine/executor.py)、[状态管理](../engine/state.py)、[节点](../engine/nodes/)、[运行驱动](../engine/driver.py) | 定义下一步、角色权限、计费和重试，判断证据是否仍有效，冻结交付 |
 | L2 能力 | [能力接口](../capabilities/__init__.py)、[执行矩阵](../capabilities/execution_matrix.py)、[协作规则](../capabilities/collab_workspace.py) | 按授权文件生成作业计划，校验产物并返回执行情况、证据和业务结论 |
 | L1 Base | [服务进程](../base/server.py)、[存储实现](../base/store.py) | 按发布清单启动受信插件，以任务键去重，保存不可变字节、作业事实、快照和协作回执 |
 
-上层通过 [BaseClient](../sdk/client.py) 调用 Base。[JSON Schema](contract.schema.json) 与[字段校验](./__init__.py)独立于 Base。旧的 `core.controller`、`core.workflow`、`core.execution_matrix`、`core.collab_workspace` 导入继续生效。宿主仍复用 `core/` 下的 Agent、EDA、隔离探针、证据收件和导出代码。生产 CLI 的 `run`、`resume` 和 `add-seeds` 在 Block 锁内打开运行作用域。只读命令、部署探针和不启用作用域的内部测试入口保留原调用方式。
+上层通过 [BaseClient](../sdk/client.py) 调用 Base。[JSON Schema](contract.schema.json) 与[字段校验](./__init__.py)独立于 Base。旧的 `core.controller`、`core.workflow`、`core.execution_matrix`、`core.collab_workspace` 导入继续生效。Agent、EDA、隔离探针、证据收件与校验已归入 `capabilities/`。工作区授权由引擎显式注入，执行插件启动前再次核对。生产 CLI 的 `run`、`resume` 和 `add-seeds` 在 Block 锁内打开运行作用域。只读命令、部署探针和不启用作用域的内部测试入口保留原调用方式。
 
 ## 从任务到结论
 

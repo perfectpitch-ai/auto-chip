@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import review_delta as d, artifacts as a, collab_review
+from capabilities import review_delta as d, artifacts as a, collab_review
 from contracts import loads
 
 TB = 'engineering/verification/tb.sv'

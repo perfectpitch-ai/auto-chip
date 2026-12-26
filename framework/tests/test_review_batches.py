@@ -5,8 +5,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_issue_review as votes
-from core import agent_runner, artifacts as a
-from core.controller import Controller
+from capabilities import artifacts as a
+from engine.controller import Controller
 
 
 class ReviewBatches(unittest.TestCase):
@@ -16,7 +16,7 @@ class ReviewBatches(unittest.TestCase):
 
     def feedback(self, task_id):
         task = self.s.state['tasks'][task_id]
-        agent_runner._check_workspace(self.block, self.s.state, task)
+        self.s.authorize_workspace(self.block, self.s.state, task)
         paths = [name for name in a.allowed_sources(self.s.state, task) if name.startswith('feedback/')]
         self.assertEqual(len(paths), 1)
         return a.read_json(self.s.run_dir / paths[0])
