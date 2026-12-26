@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto-Chip · Agent 大楼</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="tower.css">
+  <script defer src="demo.js"></script>
+  <script defer src="office.js"></script>
+  <script defer src="skyline.js"></script>
+  <script defer src="tower.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body class="in-tower">
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l3-8 5 16 3-8h6"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></symbol>
+    <symbol id="flow" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1.3"/><rect x="2" y="16" width="6" height="5" rx="1.3"/><rect x="16" y="16" width="6" height="5" rx="1.3"/><path d="M12 8v4M5 16v-4h14v4"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4l13 8L6 20z"/></symbol>
+    <symbol id="cycle" viewBox="0 0 24 24"><path d="M4 10V4m0 6h6M4 10a8.3 8.3 0 1 1 1.8 8"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="tower-icon" viewBox="0 0 24 24"><path d="M2 21h20M5 21V5h10v16M8 5V2h4v3m3 5h4v11M8 9h1m2 0h1m-4 4h1m2 0h1m-4 4h1m2 0h1"/></symbol>
+    <symbol id="robot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3h-2m-1 9v3m6-3v3M2 11v5m20-5v5"/></symbol>
+    <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.5" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/><path d="M17 3v5m-2.5-2.5h5"/></symbol>
+    <symbol id="arrange" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap nav">
+      <svg class="mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+        <path fill="#6ef3e2" d="M1 27 14.6 3.5h7.1L8 27z"/>
+        <path fill="#44c7fb" d="m22.8 6 12.4 21h-7.4l-8.6-14.8z"/>
+        <path fill="#789aff" d="m18 15 7 12H11z"/>
+        <path stroke="#65e4fa" stroke-width="2.8" d="M8 32h20"/>
+      </svg>
+      <strong>Auto-Chip</strong>
+      <nav id="views" aria-label="进度视图">
+        <a href="#tower" id="tower-nav"><svg><use href="#tower-icon"/></svg>研发大楼</a>
+        <a href="#office" id="office-nav"><svg><use href="#robot"/></svg>Agent 办公室</a>
+      </nav>
+      <div class="sync"><i></i><span id="connection" role="status">正在连接</span></div>
+      <button class="square" id="reload" title="立即刷新" aria-label="立即刷新"><svg><use href="#refresh"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="tower" aria-label="多工作流进度">
+      <div class="tw-summary">
+        <div class="tw-identity">
+          <div class="tw-title"><h1 id="tw-title">研发大楼</h1><span class="badge demo" id="tw-demo" hidden></span></div>
+          <div id="tw-address" class="tw-address"></div>
+        </div>
+        <div id="tw-totals" aria-label="全楼统计"></div>
+      </div>
+      <div id="tw-progress" role="group" aria-label="任务进度"></div>
+      <div id="tw-warning" role="status" hidden></div>
+      <div class="tw-shell">
+        <div class="tw-tools">
+          <button id="tw-back" hidden><svg><use href="#arrow"/></svg>返回大楼</button>
+          <div class="tw-modes" id="tw-modes" role="group" aria-label="大楼视图">
+            <button id="tw-section" aria-pressed="true"><svg><use href="#tower-icon"/></svg>楼层</button>
+            <button id="tw-all" aria-pressed="false"><svg><use href="#arrange"/></svg>全楼</button>
+          </div>
+          <label class="tw-search">
+            <svg><use href="#magnify"/></svg>
+            <input id="tw-query" type="search" autocomplete="off" aria-label="全楼搜索" placeholder="搜索工作流、角色、工位号">
+            <kbd>/</kbd>
+          </label>
+          <select id="tw-filter" aria-label="按状态筛选">
+            <option value="">全部状态</option><option value="active">执行中</option>
+            <option value="alert">需关注</option><option value="wait">等候与暂停</option>
+            <option value="done">已完成</option><option value="off">待命与跳过</option>
+          </select>
+          <div class="tw-fill"></div>
+          <select id="tw-layout" aria-label="切换模拟规模" hidden></select>
+          <button id="tw-sky"></button><button id="tw-motion"></button>
+        </div>
+        <div class="tw-body">
+          <aside class="tw-lift" id="tw-lift" aria-label="电梯">
+            <div class="tw-lift-head">楼层导航</div>
+            <div id="tw-stops"></div>
+          </aside>
+          <div class="tw-stage">
+            <div id="tw-slice">
+              <div id="tw-city">
+                <canvas id="tw-pixels" width="800" height="464" aria-hidden="true"></canvas>
+                <div id="tw-doors" role="group" aria-label="点房间进入办公室"></div>
+              </div>
+            </div>
+            <div id="tw-matrix" hidden></div>
+            <div id="tw-room" hidden>
+              <div id="tw-floor">
+                <div id="tw-scene">
+                  <canvas id="tw-art" width="640" height="360" aria-hidden="true"></canvas>
+                  <div id="tw-desks" role="group" aria-label="房间内的 Agent 工位"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tw-footer">
+              <button id="tw-prev" title="上一层"><svg><use href="#arrow"/></svg></button>
+              <strong id="tw-position"></strong>
+              <button id="tw-next" title="下一层"><svg><use href="#arrow"/></svg></button>
+              <span id="tw-tip"></span>
+              <button id="tw-tour" title="自动切换有活动的办公室"></button>
+            </div>
+          </div>
+          <aside class="tw-side" aria-label="工作流和工位详情">
+            <div class="tw-side-head"><h2 id="tw-heading"></h2><button id="tw-index">工作流</button><button id="tw-clear" hidden>清除筛选</button></div>
+            <div id="tw-list"></div>
+            <div id="tw-pager" hidden></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
