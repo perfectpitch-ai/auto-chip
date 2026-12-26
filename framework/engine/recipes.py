@@ -95,8 +95,14 @@ def operations(doc, sequence, optional, paired):
             name = component(step)
             if doc['profile'] == 'collab' and name in optional and not paired:
                 continue
-            if name in options and options[name] != step:
-                option = options[name]
+            # Old recipes used parallel syntax for two seats. A review now
+            # has one reviewer followed by its deterministic decision.
+            if name in ('plan_pair', 'exit_pair') and step == {'parallel': name}:
+                step = name
+            option = options.get(name, step)
+            if name in ('plan_pair', 'exit_pair') and option == {'parallel': name}:
+                option = name
+            if option != step:
                 if name == 'modules' and isinstance(option, dict):
                     require('handoffs' not in step or option.get('handoffs') == step['handoffs'],
                             '旧 sequence 不得移除子线交接要求')

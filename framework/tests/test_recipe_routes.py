@@ -55,6 +55,6 @@ class RecipeRoutes(unittest.TestCase):
             if node == 'criteria':
                 steps.remove(node)
             else:
-                steps[-2]['loop'].remove(node if node == 'mutation' else {'parallel':node})
+                steps[-2]['loop'].remove(node)
             with self.subTest(node=node), self.assertRaises(a.HarnessError):
                 self.configure(sequence=steps)

@@ -32,7 +32,7 @@ GOALS = {
     "3.5": "调度器核对验收条件。通过后冻结本轮版本，否则把同一批问题发给两位作者。",
     **{key: ("独立对照 SPEC，检查设计与验证方案是否一致、完整。" if key.startswith("3.plan.")
              else "独立检查功能实现与验证证据是否一致，判断是否满足交付条件。") for key in REVIEW_SEATS},
-    **{key: f"汇总 GPT 和 Gemini 的{title}意见，保留全部问题。双方都通过才能继续。"
+    **{key: f"核对 GPT 的{title}报告，保留全部问题。通过后才能继续。"
        for key, title in REVIEW_GATES.items()},
 }
 OUTPUTS = {"contracts/module-plan.json": "模块拆分方案",
@@ -61,11 +61,21 @@ AUDIT_REFS = {
 }
 
 
+def reviewers(state):
+    """新协作默认只派 GPT。按检查点的任务判断历史双席，不能从缺失的回执推断已通过。"""
+    tasks = state.get("tasks", {})
+    if any(gate + ".gemini" in tasks for gate in REVIEW_GATES):
+        return tuple(REVIEWERS)
+    return ("gpt",)
+
+
 def paired(state):
     if state.get("flow") != "collab":
         return False
     if state.get("tasks") or state.get("run_id"):
-        return REVIEW_STEPS.keys() <= state.get("tasks", {}).keys()
+        tasks = state.get("tasks", {})
+        return all(gate in tasks and all(f"{gate}.{name}" in tasks for name in reviewers(state))
+                   for gate in REVIEW_GATES)
     return state.get("paired_reviews") is True
 
 
@@ -80,7 +90,10 @@ def goal(state, key, default=None):
         if key == "3.sync":
             return "交换双方留言。双方均 Ready 后进入方案评审，否则继续协作。"
         if key == "3.5":
-            return "核对仿真结果与功能点审查。达标后交给 GPT 和 Gemini 进行出口一致性校验。"
+            names = " 和 ".join(REVIEWERS[k] for k in reviewers(state))
+            return f"核对仿真结果与功能点审查。达标后交给 {names} 进行出口一致性校验。"
+        if key in REVIEW_GATES and len(reviewers(state)) == 2:
+            return f"汇总 GPT 和 Gemini 的{REVIEW_GATES[key]}意见，保留全部问题。双方都通过才能继续。"
     return GOALS.get(key, default)
 
 
@@ -92,7 +105,7 @@ def steps(state):
     if paired(state):
         for gate, before in (("3.plan", "3.3"), ("3.exit", "4")):
             pos = keys.index(before)
-            keys[pos:pos] = [*(f"{gate}.{name}" for name in REVIEWERS), gate]
+            keys[pos:pos] = [*(f"{gate}.{name}" for name in reviewers(state)), gate]
     if assured(state):
         keys.insert(1, "2.criteria")
         pos = keys.index("3.4") + 1
@@ -155,31 +168,34 @@ def _classification(item):
 def reviews(state):
     """仅展示汇总后可反馈的内容。原始证据、输入指纹和模型审计明细不出检查点。"""
     records = []
+    required = reviewers(state)
     for row in state.get("collab", {}).get("reviews", []):
         if not isinstance(row, dict) or row.get("stage") not in ("plan", "exit"):
             continue
         rnd, reports, models = _number(row.get("round")), row.get("reports"), row.get("models")
         if not rnd or not isinstance(reports, dict) or not isinstance(row.get("issues"), list):
             continue
+        if set(reports) != set(required):
+            continue
         public, issues = {}, []
-        for name in REVIEWERS:
+        for name in required:
             report = reports.get(name)
             if (not isinstance(report, dict) or report.get("task_id") != f'3.{row["stage"]}.{name}'
                     or not _number(report.get("attempt")) or report.get("verdict") not in ("PASS", "FAIL")):
                 break
             public[name] = dict(attempt=report["attempt"], verdict=report["verdict"],
                                 model=model_name(models.get(name)) if isinstance(models, dict) else None)
-        if len(public) != len(REVIEWERS):
+        if len(public) != len(required):
             continue
         for item in row["issues"]:
-            if not isinstance(item, dict) or item.get("reviewer") not in ("gpt", "gemini"):
+            if not isinstance(item, dict) or item.get("reviewer") not in required:
                 continue
             hint = item.get("suggested_side")
             issues.append(dict(reviewer=item["reviewer"], requirement_id=_audit_id(item.get("requirement_id")),
                                check_ids=_ids(item.get("check_ids")), problem=_text(item.get("problem"), 1200),
                                action=_text(item.get("action"), 800), **_classification(item),
                                suggested_side=hint if hint in ("design", "verification", "both") else "unknown"))
-        # 旧记录没有分级，任何问题都阻塞。新记录仍须同版两席通过。
+        # 旧记录没有分级，任何问题都阻塞。该运行的所有评审都需通过。
         passed = (row.get("verdict") == "PASS" and len(issues) == len(row["issues"])
                   and all(_nonblocking(i, row["stage"]) for i in issues)
                   and all(r["verdict"] == "PASS" and isinstance(reports[k].get("issues", []), list)
@@ -239,9 +255,9 @@ def review_progress(state, key, status):
                     and audit.get("actual_model") == audit.get("expected_model")):
                 model = model_name(audit.get("actual_model"))
     else:
-        seats = {name: state["tasks"].get(f"{key}.{name}", {}) for name in REVIEWERS}
+        seats = {name: state["tasks"].get(f"{key}.{name}", {}) for name in reviewers(state)}
         count = sum(t.get("status") == "DONE" for t in seats.values())
-        text = f"已收报告 {count}/2"
+        text = f"已收报告 {count}/{len(seats)}"
         if status in ("DONE", "FAIL", "WAITING"):
             current = next((r for r in reversed(reviews(state)) if key == "3." + r["stage"]
                             and r["round"] == state["collab"].get("round", 1)
@@ -251,10 +267,10 @@ def review_progress(state, key, status):
                     verdict, text = "FAIL", f'未通过 · {len(current["issues"])} 项问题'
                 elif status == "DONE" and task.get("verdict") == "PASS" and all(
                         t.get("status") == "DONE" and t.get("verdict") == "PASS" for t in seats.values()):
-                    verdict, text = "PASS", "双方通过"
+                    verdict, text = "PASS", "双方通过" if len(seats) == 2 else "GPT 通过"
     if status == "WAITING":
         text = "等待人工处理"
-    return dict(summary=text, detail=GOALS[key] + (f" 实际模型 {model}" if model else ""),
+    return dict(summary=text, detail=goal(state, key) + (f" 实际模型 {model}" if model else ""),
                 verdict=verdict, model=model)
 
 

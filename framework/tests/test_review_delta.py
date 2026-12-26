@@ -21,11 +21,10 @@ def finding(severity='P2', sid='SC-001', **fields):
                 problem='early release', action='check output', evidence_refs=[TB+'#L1'], **fields)
 
 
-def result(n, issues, peer=None):
+def result(n, issues):
     status = 'FAIL' if any(map(collab_review.blocking, issues)) else 'PASS'
     return dict(stage='plan', round=n, verdict=status, reports={
-        'gpt': dict(verdict=status, issues=issues),
-        'gemini': dict(verdict='PASS', issues=peer or [])})
+        'gpt': dict(verdict=status, issues=issues)})
 
 
 class ReviewDelta(unittest.TestCase):
@@ -66,28 +65,40 @@ class ReviewDelta(unittest.TestCase):
         report['issues'][0]['change_reason']='new counterexample'
         validate()
 
-    def test_history_is_seat_private_and_pinned_in_basis(self):
-        seats = {key:dict(id=key, kind='agent',sources=[TB, DOC],attempt=2, deps=[],status='PENDING')
-                 for key in ('3.plan.gpt','3.plan.gemini')}
-        history = [result(1,[finding()],[finding(sid='SC-002')])]
-        state = dict(tasks=seats,baseline=dict(hash='base'),epoch=0,collab=dict(reviews=history),
+    def test_history_is_pinned_to_gpt_inputs_and_changes_review_scope(self):
+        task = dict(id='3.plan.gpt', kind='agent', sources=[TB, DOC], attempt=2, deps=[], status='PENDING')
+        history = [result(1, [finding()])]
+        state = dict(tasks={task['id']:task}, baseline=dict(hash='base'), epoch=0, collab=dict(reviews=history),
                      artifacts={p:dict(sha256=h) for p,h in self.old.items()})
         ctx = SimpleNamespace(block=self.block,state=state)
         d.remember(ctx,history[0])
         state['artifacts']={p:dict(sha256=h) for p,h in self.new.items()}
-        for index, task in enumerate(seats.values(), 1):
-            before=a.task_basis(state,task)
-            d.attach(ctx,task)
-            self.assertNotEqual(before,a.task_basis(state,task))
-            data=loads(self.store.get(a.allowed_sources(state,task)[d.CONTEXT]))
-            self.assertEqual(data['mode'],'incremental')
-            self.assertEqual([f['scenario_id'] for f in data['history']],['SC-00'+str(index)])
+        before=a.task_basis(state,task)
+        d.attach(ctx,task)
+        self.assertNotEqual(before,a.task_basis(state,task))
+        data=loads(self.store.get(a.allowed_sources(state,task)[d.CONTEXT]))
+        self.assertEqual(data['mode'],'incremental')
+        self.assertEqual([f['scenario_id'] for f in data['history']], ['SC-001'])
         history.append(result(2,[finding('P1')]))
         d.remember(ctx,history[-1])
-        seat=seats['3.plan.gemini']
-        seat['attempt']+=1
-        d.attach(ctx,seat)
-        self.assertEqual(loads(self.store.get(a.allowed_sources(state,seat)[d.CONTEXT]))['mode'],'full')
+        task['attempt']+=1
+        d.attach(ctx,task)
+        self.assertEqual(loads(self.store.get(a.allowed_sources(state,task)[d.CONTEXT]))['mode'],'full')
+
+    def test_archived_findings_stay_attributed_to_the_original_reviewer(self):
+        legacy = result(1, [finding()])
+        legacy['reports']['gemini'] = dict(verdict='FAIL', issues=[finding('P1', sid='SC-002')])
+        legacy['verdict'] = 'FAIL'
+        history = [legacy, result(2, [])]
+        gpt, = d.ledger(history, 'plan', 'gpt')
+        self.assertEqual((gpt['scenario_id'], gpt['closed_round']), ('SC-001', 2))
+        old, = d.ledger(history, 'plan', 'gemini')
+        self.assertEqual(old['scenario_id'], 'SC-002')
+        self.assertNotIn('closed_round', old)
+        ctx = SimpleNamespace(block=self.block, state={'collab': {}, 'tasks': {}})
+        with self.assertRaises(a.HarnessError):
+            d.remember(ctx, legacy)
+        self.assertNotIn('review_baselines', ctx.state['collab'])
 
     def test_shared_repair_preserves_distinct_issues_and_lifecycle(self):
         one=finding('P1',mechanism_id='reset')

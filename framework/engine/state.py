@@ -173,7 +173,8 @@ class RunState:
             if retry and key in root_ids and (key in plan_history.AUTHORS or
                                               self.program.collaborative and key in collaboration.AUTHORS):
                 task.setdefault('repair_origin',a.task_key(task))
-            elif task['kind'] == 'agent':
+            elif task['kind'] == 'agent' and '1' not in affected:
+                # A full rebase replaces the graph below, including any retired seats.
                 # 上一批的反馈、修复模式与问题编号不能进入新一轮授权。
                 for field in ('sources', 'outputs', 'purpose'):
                     task[field] = defaults[key][field]

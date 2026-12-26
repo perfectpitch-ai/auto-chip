@@ -1,16 +1,16 @@
 # 评审模型路由与 Agent 隔离自测
 
-独立运行的 `collab` 默认由 GPT 和 Gemini 并行双审。三模型独立评审只用于 `classic`，`init --assured` 固定选择该流程。`dual` 仍由验证作者在 `3.5.check` 归因。`hierarchical` 的各子模块和顶层沿用原独立审查，不增加双审。
+独立 `collab` 的方案评审和出口评审均只派发 GPT，各用一次独立会话。三模型独立评审只用于 `classic`，`init --assured` 固定选择该流程。`dual` 仍由验证作者在 `3.5.check` 归因。`hierarchical` 保留子模块和顶层各自的独立审查。
 
-## 在 Fastone 上运行默认的协作双审
+## 在 Fastone 上运行 GPT 单席评审
 
-新建 Block 时选用 [ppaibb-gemini 模板](../framework/config/cli.ppaibb-gemini.yaml.example)。`--cli-profile` 只用于初始化。省略时生成空白模板，双审仍默认开启。
+新建 Block 时选用 [ppaibb-gpt 模板](../framework/config/cli.ppaibb-gpt.yaml.example)。`--cli-profile` 只用于初始化，省略时生成空白模板。配置宿主机个人密钥文件 `~/.config/auto-chip/ppaibb-api-key` 后，普通角色和 GPT 评审都使用该凭据。文件权限为 `0600` 或 `0400`。
 
 ```sh
-python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --flow collab --cli-profile ppaibb-gemini
+python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --flow collab --cli-profile ppaibb-gpt
 ```
 
-准备好输入、[Fastone 运行环境](../IMPLEMENTATION.md#fastone-runtime)、模型凭据和 EDA 配置，确认 `config/workflow.yaml` 中的 `max_parallel_agents` 至少为 `2`。按顺序运行探针和体检，通过后连续推进流程。
+准备好输入、[Fastone 运行环境](../IMPLEMENTATION.md#fastone-runtime)、模型凭据和 EDA 配置。在 `config/workflow.yaml` 中保留 `paired_reviews: true`。并发上限可设为 1。按顺序运行探针和体检，通过后连续推进流程。
 
 ```sh
 python3 framework/harness.py isolation-probe --block blocks/chip_demo --target agent
@@ -18,14 +18,14 @@ python3 framework/harness.py doctor --block blocks/chip_demo
 python3 framework/harness.py run --block blocks/chip_demo --max-steps 100
 ```
 
-- 设计与验证双方共同 Ready 后，`3.plan.gpt` 和 `3.plan.gemini` 并行核对原文、双方方案、验收矩阵和工程。两席都通过后才允许构建。
+- 双方共同就绪后，`3.plan.gpt` 核对原文、双方方案、验收矩阵和工程。程序核对本轮 GPT 结论和证据后才允许构建。
 - 执行失败仍交给 `3.5.debug`。执行通过后，`3.5.audit` 使用普通角色的 `model` 和独立新会话逐点核对功能。程序在 `3.5` 复核执行门槛和审查结果。
-- `3.5` 放行后，`3.exit.gpt` 和 `3.exit.gemini` 独立检查原始功能是否真正实现、是否有有效判据和实测证据。两席都通过才可冻结。交付时程序复核两轮双审的报告和模型身份。
-- 每次双审收齐两份[独立报告](../README.md#workflow-handoffs)，不打分、不投票。任一席报告阻塞问题即返修。责任明确时优先派发单侧，接口修改、归属不明或同一关卡反复失败时重新召集双方。P2 建议保留，方案中的实测疑点转为[强制变异](assurance.md#collab-scenarios)。调度器合并两席全部问题和修复要求，作者只收到共享字段，完整证据保留在评审记录中。运行中可在只读看板的 `#collab/reviews` 页面跟踪各轮问题。交付后查阅交付目录下的 `documents/双审记录.md` 或 `interface/paired-reviews.json`。每个阶段最多自动返修三次，仍有问题即暂停。
+- `3.5` 放行后，`3.exit.gpt` 在全新会话中复核实际实现、判据和实测证据。出口通过才可冻结。交付时程序重新核对两个阶段的报告、版本和模型身份。
+- 每次评审只收一份 [GPT 报告](../README.md#workflow-handoffs)。有阻塞问题就按责任方返修，P2 建议保留，方案中的实测疑点转为[强制变异](assurance.md#collab-scenarios)。作者只收到共享字段。看板的 `#collab/reviews` 页面展示历次问题，交付后可查阅 `documents/评审记录.md` 和 `interface/paired-reviews.json`。
 
-若要使用原单模型流程，首次运行前将 `config/workflow.yaml` 的 `paired_reviews` 改为 `false`。这会关闭两次双审、冻结场景和强制变异，保留 `3.5.audit`。Docker 和 Podman 直连部署请使用[单模型配置](../README.md#agent-auth)，省略 `reviewer_models` 和关联的评审专用字段。保留 `reviewer_models` 时仍有隔离探针和部署要求。已有运行更改配置须按基线变更流程重新检查。
+配置键 `paired_reviews` 沿用原名。设为 `false` 会同时关闭两次 GPT 评审、场景冻结和强制变异，保留 `3.5.audit`。Docker 和 Podman 直连部署可使用[基础配置](../README.md#agent-auth)，省略 `reviewer_models` 和关联的评审专用字段。更换框架后请用新 Block 从头运行，已有运行可在原版本继续查看。历史两席提交不能充当新版本的单席验收报告。
 
-## ppaibb 的模型与凭据
+## classic 三模型模板与凭据
 
 若新建 `classic` Block，使用下面的命令。要启用全套严格验收，再加 `--assured`。
 
@@ -46,19 +46,19 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --fl
 | --- | --- | --- | --- |
 | 普通角色、`collab` GPT、`classic` r1 | `openai.gpt-6.3-astra` | `global.openai.gpt-6.3-astra` | 个人文件 `ppaibb-api-key` |
 | `classic` r2 | `openai.gpt-6.2-sol` | `global.openai.gpt-6.2-sol` | 个人文件 `ppaibb-api-key` |
-| `collab` Gemini、`classic` r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` 或个人密钥文件 |
+| `classic` r3 | `gemini-4-neon` | `gemini-4-neon` | `GEMINI_API_KEY` 或个人密钥文件 |
 
 模板按请求原名核对 Gemini。使用真实材料前，先用无敏感信息的任务确认该账号支持工具调用和结构化提交，并核对评审记录中的实际模型 ID。若收到 `model_not_found`，请核对该密钥所属分组和获准的模型 ID。身份不符时该席位暂停，不会自动改用其他模型或凭据。
 
 已有 Block 不要重新初始化。旧版内联 `api_key` 仍可用。若迁移到个人文件，先确认文件可读，将 `api_key` 改为 `null`，再设置 `api_key_source`。确认使用同一网关后，按模板更新 `reviewer_models`、`reviewer_api_key_env` 和 `response_model_prefixes`，移除原有的统一 `response_model_prefix`。修改前先结束或暂停已有运行，再按基线变更流程重新做隔离自测和复查。
 
-- `reviewer_api_key_env` 按评审请求模型 ID 绑定密钥变量。目前仅允许 `https://ppaibb.space/v1` 上的 `gemini-4-neon` 评审使用 `GEMINI_API_KEY`。变量名进入基线，值仅在宿主检查和派发时读取。缺失时 `doctor` 会报告错误，直接派发该席位也会失败。其他角色仍用原凭据。
+- `reviewer_api_key_env` 按评审请求模型 ID 绑定密钥变量。目前仅允许 `https://ppaibb.space/v1` 上的 `gemini-4-neon` 评审使用 `GEMINI_API_KEY`。变量名进入基线，值仅在宿主检查和派发时读取。启用对应的 `classic` 席位时，凭据缺失会导致 `doctor` 报错，直接派发该席位也会失败。其他角色仍用原凭据。
 - `response_model_prefixes` 按完整请求 ID 指定固定前缀。未列出的模型须原名返回。只允许填写已配置的模型，不能同时使用统一的 `response_model_prefix`。各席位的预期响应 ID 也必须互异。
 - 要换成其他同网关模型，可修改对应的 `reviewer_models` 项，并同步移除旧模型的前缀和独立凭据绑定。使用个人 GPT 文件时，其他供应商的模型须有单独获准的凭据绑定。
 
 ## 自定义评审模型
 
-旧 Block 可继续使用 `config/cli.json`。切换为 YAML 时只保留 `config/cli.yaml`。在私有 `config/cli.yaml` 的既有 Codex 网关配置中添加 `reviewer_models`。独立运行的 `collab` 可以只填两项，例如 `reviewer_models: [openai.gpt-6.3-astra, gemini-4-neon]`。从模板删去 Sol 时也请移除 `response_model_prefixes` 中的 Sol 项。也可以与 `classic` 共用三项模板。`collab` 双审选取首个 GPT 和唯一的 Gemini，模板中的 Sol 不参与双审。下面的三项占位符仅演示 `classic` 的配置。
+在私有 `config/cli.yaml` 的 Codex 网关配置中添加 `reviewer_models`。独立 `collab` 可只填 `reviewer_models: [openai.gpt-6.3-astra]`。已有两项或三项配置仍可用，协作流程只选择列表中首个 GPT，无需 Gemini 凭据。列表无 GPT 时不能放行。若切换到单项配置，请同步移除旧模型的前缀与专用凭据映射。旧 Block 可继续读取 `config/cli.json`，切换后只保留 YAML。下面的三项占位符仅演示 `classic` 配置。
 
 ```yaml
 reviewer_models:
@@ -70,9 +70,9 @@ reviewer_models:
 - 由部署方核实三种模型的规范 ID、网关的模型映射、源码传输与留存授权、预算和网关协议兼容性。不要在字段中填凭据或任意参数。保留 `cli.yaml` 的 0600 权限，禁止提交该文件。
 - 原 `model` 继续用于输入检查、方案、接口、实现和修复。`classic` 中 2.4、2.5、3.5 的 `r1`、`r2`、`r3` 分别绑定上述数组的三项。复核或重试沿用相同评审位。所有角色仍用一个 Codex 启动器和现有 HTTPS 网关。
 - `config/workflow.yaml` 中的 `max_parallel_agents` 控制并发数，模型绑定与启动或完成顺序无关。`classic` 单模型配置也可以并行运行三个独立会话。严格三模型配置即使串行运行，也须核对三个不同的模型身份。
-- 配置此字段就会启用严格身份检查及隔离证明。双审可选两项，三席评审要求三项。空值、数量错误和重复 ID（含大小写差异）均拒绝。仅更新密钥可沿用既有基线，模型或网关变更须重新核对配置与证明。
+- 配置此字段就会启用严格身份检查及隔离证明。GPT 单席评审只需一项，三席评审要求三项。空值、数量错误和重复 ID（含大小写差异）均拒绝。仅更新密钥可沿用既有基线，模型或网关变更须重新核对配置与证明。
 - 若在 `config/project.yaml` 的 `assurance` 对象中将 `multi_model` 设为 `true`，须选择 `classic` 并配齐三种评审模型。仅需隔离检查时，将 `isolation` 设为 `true` 即可。
-- 双审和严格三模型都需要 Fastone 的 Singularity 宿主代理。Docker 和 Podman 直连模式没有可信的宿主响应记录，保留其单模型入口。无法核实模型身份时暂停，不自动改用直连或单模型。
+- GPT 单席评审和严格三模型都需要 Fastone 的 Singularity 宿主代理。Docker 和 Podman 直连模式没有可信的宿主响应记录，保留其单模型入口。无法核实模型身份时暂停，不自动改用直连或单模型。
 
 ## 模型身份与异常处理
 

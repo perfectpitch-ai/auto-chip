@@ -140,14 +140,6 @@ handoffs:
         schema: scenario-map
 
   - flows: [collab]
-    from: "3.2"
-    to: "3.plan.gemini"
-    files:
-      contracts/scenario-map.json:
-        format: json
-        schema: scenario-map
-
-  - flows: [collab]
     from: "3.plan"
     to: "3.mutants"
     files:
@@ -270,25 +262,9 @@ handoffs:
         schema: collab-review
 
   - flows: [collab]
-    from: "3.plan.gemini"
-    to: "3.plan"
-    files:
-      contracts/3.plan.gemini.json:
-        format: json
-        schema: collab-review
-
-  - flows: [collab]
     from: "3.exit.gpt"
     to: "3.exit"
     files:
       contracts/3.exit.gpt.json:
-        format: json
-        schema: collab-review
-
-  - flows: [collab]
-    from: "3.exit.gemini"
-    to: "3.exit"
-    files:
-      contracts/3.exit.gemini.json:
         format: json
         schema: collab-review

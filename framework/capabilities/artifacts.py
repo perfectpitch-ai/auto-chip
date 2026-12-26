@@ -156,7 +156,7 @@ def configs(block, *, owner=None, framework=None):
         validate(fixed, read_json(schema_path)['properties']['scenarios'])
         if (len({s['id'] for s in fixed}) != len(fixed) or sum(s['mutation'] for s in fixed) > 5
                 or profile(values['workflow'].get('flow', 'collab'), framework or ROOT) != 'collab' or not values['workflow'].get('paired_reviews', True)):
-            raise HarnessError('required_scenarios 仅适用于独立双审 collab，编号不得重复且最多五项变异')
+            raise HarnessError('required_scenarios 仅适用于启用独立评审的 collab，编号不得重复且最多五项变异')
     # 旧项目显式写入的固定规则仍须通过校验。新配置省略时补齐，保持基线与调度语义一致。
     for group in ("workflow", "retention"):
         for key, spec in schema["properties"][group]["properties"].items():
@@ -561,7 +561,7 @@ _RECEIPT_FIELDS = ('status', 'notes')
 
 
 def _agent_response_schema(framework, task):
-    """双审报告另有独立版本校验，模型的最终回复只需确认完成或阻塞。"""
+    """协作评审报告另有独立版本校验，模型的最终回复只需确认完成或阻塞。"""
     from capabilities.agents.identity import PAIRED_SEATS
     schema = submission_schema(framework, task)
     if task['id'] in PAIRED_SEATS:
@@ -571,13 +571,13 @@ def _agent_response_schema(framework, task):
 
 
 def _submission_packet(task, response):
-    """仅展开精确匹配的双审回执。旧包及混合格式按原样严格校验，绝不覆盖错误身份。"""
+    """仅展开精确匹配的协作评审回执。旧包及混合格式按原样严格校验，绝不覆盖错误身份。"""
     from capabilities.agents.identity import PAIRED_SEATS
     if (task['id'] not in PAIRED_SEATS or not isinstance(response, dict)
             or response.keys() != set(_RECEIPT_FIELDS)):
         return response
     if len(task['outputs']) != 1:
-        raise HarnessError('双审席位须绑定唯一报告')
+        raise HarnessError('协作评审须绑定唯一报告')
     path = task['outputs'][0]
     files = [dict(name=path, path=path, kind='contract')] if response['status'] == 'COMPLETE' else []
     return dict(response, task_id=task['id'], role_id=task['role'], attempt=task['attempt'],

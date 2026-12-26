@@ -19,7 +19,7 @@ class RepairScope(unittest.TestCase):
     def test_reuse_survives_base_restart_and_repeated_failure_reopens_both(self):
         self.failing = {('3.plan.gpt', 1), ('3.plan.gpt', 2)}
         with driver.scope(self.block):
-            state = self.s.run(8)
+            state = self.s.run(7)
             self.assertEqual(state['tasks']['3.1'], 'DONE')
             self.assertEqual(state['tasks']['3.2'], 'PENDING')
             self.assertEqual(self.backend.regressions, 0)
@@ -30,7 +30,7 @@ class RepairScope(unittest.TestCase):
         self.assertEqual(self.backend.agent_calls.count('3.1'), 2)
         self.assertEqual(self.backend.agent_calls.count('3.2'), 3)
         self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 3)
-        self.assertEqual(self.backend.agent_calls.count('3.plan.gemini'), 3)
+        self.assertNotIn('3.plan.gemini', self.backend.agent_calls)
         self.assertEqual(self.backend.regressions, 1)
 
     def test_stale_author_submission_cannot_be_reused(self):

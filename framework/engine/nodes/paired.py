@@ -7,10 +7,9 @@ from engine.authorization import PAIRED_SEATS
 from . import ORIGINALS, task, assurance, repair
 from .planning import DP, VP, ACC
 
-REPORT = 'docs/双审记录.md'
+REPORT = 'docs/评审记录.md'
 HISTORY = 'contracts/paired-reviews.json'
 DECISIONS = {'3.plan', '3.exit'}
-FAMILIES = ('gpt', 'gemini')
 
 
 def tasks(phase):
@@ -25,42 +24,41 @@ def tasks(phase):
         sources += ['diagnostic-evidence:*', collab.GATE, collab.AUDIT_REPORT,
                     assurance.SCENARIOS, assurance.PROBES, assurance.MUTANTS, assurance.MUTATION, assurance.RAW]
         purpose = '逐条核对实际实现、刺激、判据与本轮实测见证，判定是否足以验收。'
-    seats = []
-    for family in FAMILIES:
-        key = group + '.' + family
-        seats.append(task(key, 'agent', key, 'collab_' + phase + '_review', [dep],
-                          sources, ['contracts/' + key + '.json'], purpose))
-    return seats + [task(group, 'decision', 'scheduler', '', [s['id'] for s in seats],
-                         [s['outputs'][0] for s in seats], [assurance.PROBES] if phase == 'plan' else [], '汇总两份报告，任何未通过都不能放行。')]
+    key = group + '.gpt'
+    name = 'contracts/' + key + '.json'
+    return [task(key, 'agent', key, 'collab_' + phase + '_review', [dep],
+                 sources, [name], purpose),
+            task(group, 'decision', 'scheduler', '', [key], [name],
+                 [assurance.PROBES] if phase == 'plan' else [], '核验本轮 GPT 评审报告与版本，通过后放行。')]
 
 
 def current(ctx, state, phase):
-    """Recheck the exact revision and both model receipts, also during frozen delivery."""
-    reports, models, issues = {}, {}, []
-    for family in FAMILIES:
-        key = '3.' + phase + '.' + family
-        seat = state['tasks'][key]
-        name = 'contracts/' + key + '.json'
-        entry = a.require_artifact(state, name)
-        record = seat.get('record', {})
-        if (seat['status'] != 'DONE' or seat.get('outcome') != 'COMPLETE'
-                or seat.get('output_map', {}).get(name) != entry
-                or record.get('artifacts', {}).get(name) != entry
-                or record.get('packet', {}).get('basis_hash') != seat.get('basis_hash')
-                or record.get('sha256') != seat.get('submission_hash')
-                or a.read_json(a.task_directory(ctx.block, state, seat)/'submission.json') != record
-                or a.digest(a.artifact_path(ctx.run_dir, name).read_bytes()) != entry['sha256']):
-            raise a.HarnessError('评审报告未完成或版本不一致 ' + key)
-        if ctx.agent_backend is None:
-            agent_runner.check_paired_identity(state, seat)
-        audit = seat['record'].get('model_audit') or {}
-        models[family] = audit.get('actual_model')
-        report = read_report(ctx.block, state, seat, seat['output_map'])
-        reports[family] = report
-        issues.extend(dict(issue, reviewer=family) for issue in report['issues'])
-    passed = all(r['verdict'] == 'PASS' for r in reports.values())
-    return dict(stage=phase, round=state['collab']['round'], verdict='PASS' if passed else 'FAIL',
-                reports=reports, models=models, issues=issues)
+    """Verify the current GPT receipt and report again at frozen delivery."""
+    group = '3.' + phase
+    key = group + '.gpt'
+    seat = state['tasks'][key]
+    name = 'contracts/' + key + '.json'
+    entry = a.require_artifact(state, name)
+    record = seat.get('record', {})
+    if (state['tasks'][group]['deps'] != [key] or seat['status'] != 'DONE'
+            or seat.get('outcome') != 'COMPLETE'
+            or seat.get('output_map') != {name: entry}
+            or record.get('artifacts') != {name: entry}
+            or record.get('packet', {}).get('basis_hash') != seat.get('basis_hash')
+            or record.get('sha256') != seat.get('submission_hash')
+            or a.read_json(a.task_directory(ctx.block, state, seat)/'submission.json') != record
+            or a.digest(a.artifact_path(ctx.run_dir, name).read_bytes()) != entry['sha256']):
+        raise a.HarnessError('评审报告未完成或版本不一致 ' + key)
+    if ctx.agent_backend is None:
+        agent_runner.check_paired_identity(state, seat)
+    model = (record.get('model_audit') or {}).get('actual_model')
+    report = read_report(ctx.block, state, seat, seat['output_map'])
+    if seat.get('verdict') != report['verdict']:
+        raise a.HarnessError('评审结论与原始报告不一致 ' + key)
+    # Keep the keyed report format for historical viewers and issue tracking.
+    return dict(stage=phase, round=state['collab']['round'], verdict=report['verdict'],
+                reports={'gpt': report}, models={'gpt': model},
+                issues=[dict(issue, reviewer='gpt') for issue in report['issues']])
 
 
 def require_pass(ctx, state, phase):
@@ -68,11 +66,10 @@ def require_pass(ctx, state, phase):
     result = current(ctx, state, phase)
     if (result['verdict'] != 'PASS' or item.get('verdict') != 'PASS'
             or item['status'] != 'DONE' or item.get('submission_hash') != a.digest(result)):
-        raise a.HarnessError('双审尚未全部通过 ' + phase)
+        raise a.HarnessError('GPT 评审尚未通过 ' + phase)
     return dict(verdict='PASS', models=result['models'],
-                suggestions=sum(i['severity'] == 'P2' for i in result['issues']), reports={
-        key: state['artifacts']['contracts/3.' + phase + '.' + key + '.json']['sha256']
-        for key in FAMILIES})
+                suggestions=sum(i['severity'] == 'P2' for i in result['issues']),
+                reports={'gpt': state['artifacts']['contracts/3.' + phase + '.gpt.json']['sha256']})
 
 
 def prepare_repair(ctx, result):
@@ -104,7 +101,7 @@ def resolve(ctx, item):
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
         prepare_repair(ctx, result)
         feedback = result['issues']
-        reason = f"{label}未通过，合并 {len(feedback)} 条问题，修订后重新双审"
+        reason = f"{label}未通过，合并 {len(feedback)} 条问题，修订后重新评审"
         failures = sum(r['stage'] == phase and r['verdict'] == 'FAIL' for r in history)
         limit = state['baseline']['configs']['workflow']['total_repair_limit']
         target = ctx.program.routes.target(ctx.program.groups[item['id']], failures, limit)
@@ -126,7 +123,7 @@ def resolve(ctx, item):
     if phase == 'exit':
         require_pass(ctx, state, 'plan')
         assurance.current(ctx, state)
-    ctx.decision_record(item, dict(action='advance', verdict='PASS', reason=label + '两席均通过'))
+    ctx.decision_record(item, dict(action='advance', verdict='PASS', reason=label + '通过，已核验 GPT 报告'))
     if phase == 'exit':
         freeze_delivery(ctx, item, submission_hash=a.digest(result))
     else:
@@ -138,8 +135,9 @@ def summary(ctx):
     history = ctx.state['collab'].get('reviews', [])
     if not history:
         return {}
+    path = REPORT if REPORT in ctx.state['artifacts'] else 'docs/双审记录.md'
     return dict(paired_reviews={
-        'report': str(a.artifact_path(ctx.run_dir, REPORT)),
+        'report': str(a.artifact_path(ctx.run_dir, path)),
         'rounds': [dict(stage=r['stage'], round=r['round'], verdict=r['verdict'],
                         reviewers={key: v['verdict'] for key, v in r['reports'].items()},
                         issue_count=len(r['issues'])) for r in history],
@@ -148,10 +146,10 @@ def summary(ctx):
 
 
 def render(history):
-    lines = ['# 协作双审记录', '每轮两份独立报告均通过才可继续。原始报告见同一运行或交付目录下的 interface/paired-reviews.json。']
+    lines = ['# 协作评审记录', '方案和出口各由 GPT 独立评审，程序核验本轮结论及交付证据。历次报告见 interface/paired-reviews.json。']
     rows = []
     for phase, name in [('plan', '方案'), ('exit', '出口')]:
-        for family in FAMILIES:
+        for family in sorted({key for r in history if r['stage'] == phase for key in r['reports']}):
             for row in review_delta.ledger(history, phase, family):
                 updates = ' → '.join(f"R{n} {grade}" for n, grade in row['changes'])
                 status = (f"第 {row['closed_round']} 轮通过，未再报告" if row['status'] == 'closed'

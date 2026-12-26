@@ -27,8 +27,36 @@ test('方案与出口校验共享汇总页，按两席实际版本区分本轮�
   assert.equal(context.currentReview(view,'plan'),undefined);
 });
 
+test('GPT 单席的方案与出口都只画一个评审节点，也不等待其他模型',()=>{
+  const el = (tag,cls,text='')=>({
+    tag,cls,text,dataset:{},children:[],append(...items){this.children.push(...items);},
+  });
+  const dom = {el,journeyLink:(url,text)=>({...el('a','',text),url})};
+  vm.runInNewContext(fs.readFileSync(__dirname+'/collab.js','utf8'),dom);
+  const nodes=['3.plan','3.plan.gpt','3.exit','3.exit.gpt'].map(id=>({
+    id,attempt:3,progress:{verdict:'PASS',summary:'GPT 通过'},status:'DONE',
+  }));
+  const reviews=['plan','exit'].map(stage=>({stage,round:2,verdict:'PASS',issues:[],
+    reports:{gpt:{attempt:3,verdict:'PASS',model:'example-gpt'}}}));
+  const view={nodes,collab:{round:2,messages:[{round:2}],reviews,audits:[{round:2}]},loops:[]};
+  assert.equal(dom.reviewTitle(view),'GPT 单席评审');
+  for (const record of reviews) {
+    const stage=record.stage;
+    assert.equal(dom.currentReview(view,stage),record);
+    assert.deepEqual([...dom.reviewParents(view)['3.'+stage]],['3.'+stage+'.gpt']);
+    const card=JSON.stringify(dom.pairCard(view,stage,record));
+    assert.ok(card.includes('#agents/3.'+stage+'.gpt-a3'));
+    assert.ok(!/gemini/i.test(card));
+    assert.ok(!/gemini/i.test(JSON.stringify(dom.pairCard(view,stage,null))));
+  }
+  const replay=dom.pairedReplay(view);
+  assert.ok(!/gemini/i.test(JSON.stringify([dom.reviewParents(view),replay])));
+  assert.equal(replay.rounds.filter(r=>r['3.plan.gpt'] || r['3.exit.gpt']).length,2);
+});
+
 test('双审回放在方案失败时停在构建前，出口失败时重新评审并重新仿真',()=>{
-  const view={collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:2},{round:3}],reviews:[
+  const nodes=['3.plan.gpt','3.plan.gemini','3.exit.gpt','3.exit.gemini'].map(id=>({id}));
+  const view={nodes,collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:2},{round:3}],reviews:[
     {stage:'plan',round:1,verdict:'FAIL'},
     {stage:'plan',round:2,verdict:'PASS'},{stage:'exit',round:2,verdict:'FAIL'},
     {stage:'plan',round:3,verdict:'PASS'},{stage:'exit',round:3,verdict:'PASS'},
@@ -65,7 +93,8 @@ test('双审卡片显示两席各自的模型、任务和同一条款的两条�
 });
 
 test('场景仅冻结一次，缺少判定时先返修，变异未检出时不进入审查',()=>{
-  const view={collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:3}],reviews:[
+  const nodes=['3.plan.gpt','3.exit.gpt'].map(id=>({id}));
+  const view={nodes,collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:3}],reviews:[
     ...[1,2,3].map(round=>({stage:'plan',round,verdict:'PASS'})),{stage:'exit',round:3,verdict:'PASS'},
   ],assurance:[
     {round:1,stage:'scenarios',passed:false},{round:2,stage:'scenarios',passed:true},

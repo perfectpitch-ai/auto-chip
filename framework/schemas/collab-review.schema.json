@@ -3,7 +3,7 @@
   "title": "协作流程单席核查报告",
   "type": "object",
   "properties": {
-    "task_id": {"enum": ["3.plan.gpt", "3.plan.gemini", "3.exit.gpt", "3.exit.gemini"]},
+    "task_id": {"enum": ["3.plan.gpt", "3.exit.gpt"]},
     "attempt": {"type": "integer", "minimum": 1},
     "basis_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "verdict": {"enum": ["PASS", "FAIL"]},

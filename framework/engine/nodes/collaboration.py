@@ -375,7 +375,7 @@ def finish_agent(ctx, item, record):
     if item['id'] in paired.PAIRED_SEATS:
         report = read_artifact(ctx, item['outputs'][0])
         item['verdict'] = report['verdict']
-        _decision(ctx, item, 'advance', '独立报告已锁定，等待两席汇总')
+        _decision(ctx, item, 'advance', 'GPT 评审报告已锁定，等待程序核验')
         return
     reason = {'2.criteria': '必测场景已冻结', '3.mutants': '变异计划已锁定，等待隔离执行',
               DEBUG: '根因批次已提交，等待复算', AUDIT: '独立审查已提交，等待裁决'}.get(

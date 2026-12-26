@@ -26,14 +26,14 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 
 | 流程 | 从 SPEC 到实现 | 回归后如何决定下一步 |
 | --- | --- | --- |
-| **`collab`（默认）** | 设计与验证作者并行编写方案和工程，交换消息，在共享白板上确认约定。共同 Ready 后由 GPT 和 Gemini 并行评审 | 实测失败由 Debug 查因。执行通过后保留逐项 SPEC 独立审查，再由 GPT 和 Gemini 并行检查功能和验收证据。每次双审均须两席通过 |
+| **`collab`（默认）** | 设计与验证作者并行编写方案和工程，在共享白板上确认约定。双方就绪后由 GPT 做方案评审 | 实测失败由 Debug 查因。实测通过后先逐项独立审查 SPEC，再由 GPT 在全新会话核对实现和验收证据 |
 | [**`hierarchical`**](docs/hierarchical.md) | 拆分 Agent 按 SPEC 分配子模块、接口和跨模块场景。各条子线独立运行 `collab`，通过回归和一致性审查后才可汇合 | 集成设计负责接线和适配，验证从外部端口做黑盒回归。问题由集成侧处理或回派原子线，涉及模块改动须重验。顶层总审查通过才交付 |
 | **`dual`** | 合并阶段 2 和 3。设计与验证各一个 Agent，分别制定方案、写首版 RTL 和 TB，双方自行对齐，再由原作者定稿 | 原验证 Agent 分析执行证据，调度器复核门槛。问题发回原设计或验证 Agent，修复后重新构建、自检和回归 |
 | **`classic`** | 方案和实现由不同 Agent 承担。保留独立判断、两组三席方案评审和全量一致性检查 | 三席独立结果评审，调度器按逐项表决和硬门槛决定修复、补证或交付 |
 
 四条流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。分层流程的[操作说明和本地演示](docs/hierarchical.md)包含并发限制、两级审查和返修规则。
 
-**独立运行的 `collab` 默认开启两次双审。** Fastone 上新建 Block 时用 [`init --flow collab --cli-profile ppaibb-gemini`](docs/reviewer-routing.md)，配置两种模型的凭据并通过隔离探针。要沿用单模型流程，在首次运行前将 [`config/workflow.yaml`](#workflow-config) 的 `paired_reviews` 改为 `false`。`hierarchical` 的子模块和顶层均沿用原独立审查流程。
+**独立 `collab` 默认在方案和出口各设一个 GPT 评审席位。** Fastone 初始化时使用 [`--cli-profile ppaibb-gpt`](docs/reviewer-routing.md)，只需 GPT 凭据。保留 [`paired_reviews: true`](#workflow-config)，该兼容字段同时启用场景冻结、变异验证和两次评审。`hierarchical` 的子模块和顶层沿用原独立审查流程。
 
 `init --flow` 写入 `config/workflow.yaml` 的 `flow`。首次 `run --flow` 优先于该配置，选择随本次运行固定，原配置文件保留。可先用 `doctor --flow` 预检，预检不会锁定选择。续跑省略参数即可，`status` 显示当前流程。切换流程时请使用新 Block 目录。
 
@@ -101,24 +101,24 @@ python3 -B -m unittest discover -s framework/tests -v
 
 | 步骤 | 谁做什么 | 下一步 |
 | --- | --- | --- |
-| `1` | 程序验证已配置的原始文件、附图和批准范围，固定版本 | 双审模式进入 `2.criteria`。单模型模式仍由独立输入检查 Agent 完成语义检查 |
+| `1` | 程序验证已配置的原始文件、附图和批准范围，固定版本 | 默认进入 `2.criteria`。关闭独立评审时由输入检查 Agent 完成语义检查 |
 | `2.criteria` | 独立角色核对输入语义，在 `criteria.json` 记录已审来源与结论，冻结场景并选出 1 到 5 个变异目标 | 验证作者收到清单，设计作者只读获准的原始材料和本侧工程 |
 | `3.1`、`3.2` | 设计作者编写详细方案和 RTL。验证作者编写验证方案、验收矩阵、TB、参考模型与检查器。各自可同步调整方案和工程 | 仅需交流时可以只发消息、标记未就绪。标记 Ready 时提交完整成果 |
 | `3.sync` | 调度器核对双方提交、消息已读位置、白板确认和本批问题认领情况 | 有未读的对方消息、未确认的新约定或未认领的问题时继续协作。各项满足且两份 Ready 凭据均有效后进入 `3.plan` |
-| `3.plan.gpt`、`3.plan.gemini` → `3.plan` | GPT 和 Gemini 各自对照原文，核查两份方案、验收矩阵、RTL 和 TB，找出双方共同误解、漏实现或漏测的行为 | 调度器收齐两份报告。两席都通过才进入 `3.3` |
+| `3.plan.gpt` → `3.plan` | GPT 对照原文、双方方案、验收矩阵、RTL 和 TB，找出共同误解、漏实现或漏测的行为 | 程序核验报告和 GPT 身份，结论为 `PASS` 后进入 `3.3` |
 | `3.3`、`3.4` | 构建、接口检查和自检通过后执行仿真回归 | 通过后按配置和种子逐项核对冻结场景。实测失败进入根因分析，工具或证据异常则先补跑 |
 | `3.mutants`、`3.mutation` | 独立角色提出单点 RTL 故障。已有计划仍有效时复用出题结果，调度器对每个故障在独立副本运行 VCS，保留原 TB | 全部检出才进入独立审查。漏检会退回修复，编译异常、超时和工具失败不算检出 |
 | `3.5.debug` | 能唯一定位的 VCS 语法错误直接归因。其他功能失败由 Debug Agent 只读分析 | 交由程序核对后纳入问题池，作者自行决定如何处理 |
 | `3.5.audit` | 独立审查 Agent 按 SPEC 拆分功能点，逐点核对设计方案、RTL、验证测试点、TB 激励、Checker 和仿真证据 | 只读核验。发现缺口时整批进入问题池，下一次执行通过后重新审查全部功能点 |
 | `3.5` | 程序复算执行门槛、核验审查报告并更新问题池 | 池中每项至少一侧认领，整批修复后重新同步和复验。执行、审查均通过且无未决问题才进入 `3.exit` |
-| `3.exit.gpt`、`3.exit.gemini` → `3.exit` | 两席重新独立核对全部适用条款。对照实际实现、刺激、判据、仿真记录和独立审查报告，判断证据是否足以验收 | 两席都通过且方案双审仍有效才冻结交付版本 |
-| `4` | 复核冻结快照、执行证据、独立审查和已启用的两次双审，生成交付包 | 查看 `acceptance.json` 的 `flow` 和 `acceptance_status` |
+| `3.exit.gpt` → `3.exit` | GPT 在新会话中核对全部适用条款、实际实现、刺激、判据、仿真记录和独立审查报告 | 出口通过、方案报告仍有效且实测证据一致才冻结交付 |
+| `4` | 复核冻结快照、执行证据、独立审查和已启用的两次评审，生成交付包 | 查看 `acceptance.json` 的 `flow` 和 `acceptance_status` |
 
 **哪些问题会阻塞**　P0 表示明确的规格冲突或功能缺失。P1 表示缺少必要判据或无法执行。这些问题都必须修复。方案阶段，若已有激励与判据、只缺实测，P1 的 `empirical` 类可进入仿真，每个疑点都追加为必须检出的变异。出口不接受待实测项。P2 仅限已有等效覆盖的增强建议，完整保留，不计入阻塞。详见[验收场景和变异](docs/assurance.md#collab-scenarios)。
 
-**双审如何处理分歧**　两席在独立会话中评审同一版材料，互不查看对方结论，不打分、不投票。任一席报告 `FAIL`，调度器汇总两席的全部问题，保留来源、条款、检查点、建议处理方、问题和修复要求，通过 `feedback/paired-review.json` 发给参与返修的作者。作者修订后重新同步，从方案双审开始复验。出口失败也要重新构建和回归。缺少有效报告或模型身份无法核实时不能放行。
+**评审退回后如何处理**　GPT 报告 `FAIL` 时，调度器通过 `feedback/paired-review.json` 一次交回问题、证据索引和修复要求。作者修订后重新同步，从方案评审开始复验。出口退回后也要重新构建和回归。缺少有效报告或模型身份无法核实时暂停。
 
-**返修如何省掉重复调用**　归属明确时只调度责任方，另一侧保留已核验的原始提交。接口变化、归属争议或单侧未收敛会重新召集双方。两席按授权证据索引定位原始材料。增量复核、计划复用和退回全审的条件见[协作评审说明](framework/workflows/README.md#协作评审怎样收敛)。
+**返修如何省掉重复调用**　归属明确时只调度责任方，另一侧保留已核验的原始提交。接口变化、归属争议或单侧未收敛会重新召集双方。GPT 按授权证据索引定位原始材料。增量复核、计划复用和退回全审的条件见[协作评审说明](framework/workflows/README.md#协作评审怎样收敛)。
 
 **一次协作如何推进**
 
@@ -179,7 +179,7 @@ python3 -B -m unittest discover -s framework/tests -v
 | **基线（baseline）** | 本轮运行锁定下来的“原始输入 + 配置文件 + 框架代码”快照。运行中途改动其中任何一项，都算基线变更。 |
 | **硬门槛** | 连评审多数票都不能绕过的死标准，包括：必要工具已执行、验证自检（含错误注入）命中、代码与功能覆盖率达标、无未解决失败项。 |
 | **问题池（Issue Pool）** | Debug 根因和独立审查发现的缺口经调度器核对后入池。任一侧或双方可认领，按原检查或功能点复验。 |
-| **共同 Ready** | `collab` 双方就绪提交均有效，`3.sync` 已核对消息、白板和本批问题。启用双审时须再通过方案评审才能构建。 |
+| **共同 Ready** | `collab` 双方就绪提交均有效，`3.sync` 已核对消息、白板和本批问题。启用评审时须再通过方案评审才能构建。 |
 | **有效多数**（`classic`） | 3 人独立评分，每维 0～2 分，总分 ≥ 5 且各维均非零才计票。自动归因要求同一问题至少两张有效票确认相同责任方。单人发现的具体疑点需要复核。 |
 | **受控反馈** | 按问题传回原始条款号、现象分类和约定的信号数值。RTL 实现问题可附有效的编码条款号。验证源码、参考模型和完整测试计划不得传给设计侧。 |
 
@@ -229,14 +229,14 @@ python3 framework/harness.py --version
 按部署环境选择一条初始化命令，两个示例使用同一个目标目录。
 
 ```sh
-# Fastone 上默认开启 GPT 和 Gemini 双审
-python3 framework/harness.py init --block blocks/dma_demo --name dma_demo --flow collab --cli-profile ppaibb-gemini
+# Fastone 上使用 GPT 评审方案和最终交付
+python3 framework/harness.py init --block blocks/dma_demo --name dma_demo --flow collab --cli-profile ppaibb-gpt
 
-# Docker 或 Podman 单模型部署，继续按下文配置单模型并关闭双审
+# Docker 或 Podman 直连部署，按下文配置并关闭独立评审
 python3 framework/harness.py init --block blocks/dma_demo --name dma_demo
 ```
 
-`--cli-profile` 是 `init` 的选项。省略它会生成空白凭据模板，双审开关仍然默认开启。已有 Block 请按[模型路由说明](docs/reviewer-routing.md)更新私有配置。
+`--cli-profile` 是 `init` 的选项。省略它会生成空白凭据模板，评审开关仍然默认开启。已有 Block 请按[模型路由说明](docs/reviewer-routing.md)更新私有配置。
 
 - `--block`：决定文件夹建在哪里（相对当前目录）；
 - `--name` 指定模块名，写入配置文件的 `block_id`。
@@ -328,7 +328,7 @@ input_images:
 
 ### 2.4 第 4 步：准备外部运行环境（镜像、网络、认证与适配器）
 
-Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#fastone-runtime)。双审依赖 Singularity 宿主代理核对两席模型身份。下面的 Docker 示例使用单模型。
+Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#fastone-runtime)。GPT 评审依赖 Singularity 宿主代理核对模型身份。下面的 Docker 示例使用直连部署。
 
 `init` 只建骨架。跑真实任务前，先确认本机容器服务正常（`docker version` / `docker info`），并准备好下表 6 项外部依赖（若团队已有现成部署，直接向运维获取对应镜像摘要、网络名、认证方式和适配器即可）：
 
@@ -355,7 +355,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `cli.yaml` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
-| `workflow.yaml` | `flow` 默认 `collab`。双审要求 `max_parallel_agents` 至少为 `2`。单模型部署将 `paired_reviews` 设为 `false` |
+| `workflow.yaml` | `flow` 默认 `collab`。在 Fastone 上保留 `paired_reviews: true`。下方 Docker 直连示例将其设为 `false` |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
 | `scope.yaml` | 启用[严格条款验收](docs/assurance.md)时，由项目负责人确认必验条款、覆盖率门槛和回归组合 |
 
@@ -377,12 +377,12 @@ api_key: "YOUR_API_KEY"
 | `api_key` | 使用个人文件时设为 `null`。其他配置填写网关密钥正文，省去 `Bearer ` 前缀 |
 | `api_key_source` | `ppaibb_personal` 使 ppaibb 的 GPT 角色读取仓库外的 `~/.config/auto-chip/ppaibb-api-key`。不能同时填写密钥正文 |
 | `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `model: gpt-5.4`，填写网关支持的实际 ID |
-| `reviewer_models` | 独立 `collab` 双审和 `classic` 严格三模型均必填。双审可用两个不同的规范模型 ID，严格三席需要三个。双审选首个 GPT 和唯一的 Gemini，`classic` 按顺序分配三席 |
-| `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审绑定 `GEMINI_API_KEY`，未设置时读取宿主个人密钥文件 |
+| `reviewer_models` | 独立 `collab` 评审只需列出一个 GPT。旧列表按顺序选首个 GPT。`classic` 严格三模型使用三个不同的模型 ID |
+| `reviewer_api_key_env` | 仅 `classic` 多模型模板中的 Gemini 评审需单独绑定凭据。GPT 单席模板省略此字段 |
 | `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
 | `response_model_prefixes` | 可选。按请求模型 ID 单独设置响应前缀，与统一前缀二选一 |
 
-使用 [`ppaibb-gemini` 模板](docs/reviewer-routing.md)时，`collab` 的两次双审都调用 Astra 和 `gemini-4-neon`。`classic` 的三席依次为 Astra、Sol 和 `gemini-4-neon`。GPT 评审和普通角色读取 `~/.config/auto-chip/ppaibb-api-key`。Gemini 评审通过 Chat Completions 接口工作，优先使用宿主变量 `GEMINI_API_KEY`，未设置时读取 `~/.config/auto-chip/gemini-api-key`。两个文件均保存在仓库外，权限为 `0600` 或 `0400`。
+使用 [`ppaibb-gpt` 模板](docs/reviewer-routing.md)时，普通角色和 GPT 评审都读取 `~/.config/auto-chip/ppaibb-api-key`。文件留在仓库外，权限为 `0600` 或 `0400`。使用旧 `ppaibb-gemini` 配置运行独立 `collab` 也只派发首个 GPT。严格三模型 `classic` 的凭据配置见[路由说明](docs/reviewer-routing.md)。
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init` 或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 
@@ -404,7 +404,7 @@ fi
 
 #### 批量配置部署环境
 
-下列脚本仅用于 Docker 单模型部署，使用上面的单密钥配置。它会修改 `project.yaml`、`agents.yaml`、`tools.yaml`，并在 `workflow.yaml` 关闭双审。Fastone 双审部署请跳过本示例。脚本会重写这些文件，手写注释会丢失。如需保留注释，可直接编辑对应字段。请在部署环境中设置镜像和网络参数。
+下列脚本仅用于 Docker 单模型部署，使用上面的单密钥配置。它会修改 `project.yaml`、`agents.yaml`、`tools.yaml`，并在 `workflow.yaml` 关闭评审。Fastone 的 GPT 评审部署请跳过本示例。脚本会重写这些文件，手写注释会丢失。如需保留注释，可直接编辑对应字段。请在部署环境中设置镜像和网络参数。
 
 ```sh
 export HARNESS_AGENT_IMAGE='替换为Agent镜像名@sha256:真实摘要'
@@ -525,7 +525,7 @@ python3 framework/harness.py run --block blocks/dma_demo --until-stage 2 --max-s
 python3 framework/harness.py status --block blocks/dma_demo
 ```
 
-`--until-stage 2` 只对这一次命令生效。`hierarchical` 在所有模块独立通过并汇合后返回，顶层作者尚未启动。`collab` 在 `3.sync` 通过后返回，尚未开始方案双审或构建。此时消息、白板、问题认领和双方就绪状态都已核对。`dual` 停在 `2.3.confirm` 完成后，已有两份方案和首版工程，还未定稿或执行工具。`classic` 停在 `2.6` 完成后。若用尽步数，可重复上面的命令。去掉阶段限制后继续运行。
+`--until-stage 2` 只对这一次命令生效。`hierarchical` 在所有模块独立通过并汇合后返回，顶层作者尚未启动。`collab` 在 `3.sync` 通过后返回，尚未开始方案评审或构建。此时消息、白板、问题认领和双方就绪状态都已核对。`dual` 停在 `2.3.confirm` 完成后，已有两份方案和首版工程，还未定稿或执行工具。`classic` 停在 `2.6` 完成后。若用尽步数，可重复上面的命令。去掉阶段限制后继续运行。
 
 ```sh
 python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
@@ -562,7 +562,7 @@ python3 /input/collab.py confirm reset_sample 1
 
 如果还在等对方回复，可提交 `ready: false` 和问题说明，在下一轮继续。准备提交前再次执行 `show`，阅读最新消息，并在同步文件的 `seen_seq` 填写已读快照的 `seq`。若其后有新的对方消息，调度器会让双方继续同步。
 
-认领时请使用问题池实际返回的 `issue_id`。可以先用 `claim` 表示正在处理，也可以在本轮同步文件中直接用 `fix` 认领并提交。`no_change` 表示本侧不认领并撤回本侧此前的认领。若本侧全部选择 `no_change`，提交时须保持上次仿真所用的本侧工程。若同期方案双审另有指向本侧或双方的阻塞问题，可单独修复，须在同步消息中说明对应条款或场景编号与改动。该修复不改变原调试问题归属。`discuss` 表示需要继续讨论，此时将 `ready` 设为 `false`。调度器会等到所有问题都有作者认领并提交修复，才组织整批复验。详见[协作协议与执行条件](IMPLEMENTATION.md#collab-protocol)。
+认领时请使用问题池实际返回的 `issue_id`。可以先用 `claim` 表示正在处理，也可以在本轮同步文件中直接用 `fix` 认领并提交。`no_change` 表示本侧不认领并撤回本侧此前的认领。若本侧全部选择 `no_change`，提交时须保持上次仿真所用的本侧工程。若同期方案评审另有指向本侧或双方的阻塞问题，可单独修复，须在同步消息中说明对应条款或场景编号与改动。该修复不改变原调试问题归属。`discuss` 表示需要继续讨论，此时将 `ready` 设为 `false`。调度器会等到所有问题都有作者认领并提交修复，才组织整批复验。详见[协作协议与执行条件](IMPLEMENTATION.md#collab-protocol)。
 
 #### `classic` 的方案修改与评审
 
@@ -578,7 +578,7 @@ python3 /input/collab.py confirm reset_sample 1
 
 #### 查看本次运行状态
 
-`--max-steps` 按任务计数。`collab` 的每次作者调用、同步检查和程序裁决分别计步，实测失败时调用 Debug，执行通过时调用独立审查员。每次双审中两席各占一步，程序汇总另占一步。要并行派发两席，进入双审时本次运行须至少剩两步。发送消息或修改白板不会单独占用一步。`dual` 的验证作者归因占一步，`classic` 的三位评审员各占一步，程序裁决另占一步。省略该参数或设为 `1` 时只跑一个任务。连续运行时，`config/workflow.yaml` 中的 `max_parallel_agents` 限制同时运行的 Agent 数量。
+`--max-steps` 按任务计数。`collab` 的每次作者调用、同步检查和程序裁决分别计步，实测失败时调用 Debug，执行通过时调用独立审查员。方案和出口各需一次 GPT 评审和一次程序裁决，每项各占一步。发送消息或修改白板不会单独占用一步。`dual` 的验证作者归因占一步，`classic` 的三位评审员各占一步，程序裁决另占一步。省略该参数或设为 `1` 时只跑一个任务。连续运行时，`config/workflow.yaml` 中的 `max_parallel_agents` 限制同时运行的 Agent 数量。
 
 根据 `status` 返回的状态决定下一步：
 
@@ -600,8 +600,8 @@ python3 monitor/server.py --block blocks/dma_demo --port 8088
 
 打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/)。每个服务查看一个 Block。可以在 `init` 后启动，按 Ctrl+C 关闭网页服务不会中断调度。要看第 2.11 节的模拟结果，将路径换成 `blocks/demo_synthetic`。
 
-- 执行时前台页面每秒刷新，其他时候约每 3 秒刷新。`hierarchical` 显示 12 个主节点，可在[子模块](http://127.0.0.1:8088/#collab/units)查看各线进度、版本、审查和返修记录。`collab` 根据本次运行是否开启双审显示相应节点，`dual` 显示 10 个节点。`classic` 显示 14 个节点，更早的检查点保留 12 个节点。返工时进度可能回退，流程结束后单独显示验收结论。
-- `collab` 的 `3.1`、`3.2` 显示两侧当前工作和认领进度。`3.sync` 显示同步轮次和 Ready 状态。开启双审时，`3.plan` 汇总构建前的方案评审。`3.5.debug` 仅在有实测失败时分析根因，执行通过后启动 `3.5.audit`，由 `3.5` 裁决通过后再进入已启用的 `3.exit` 出口检查。
+- 执行时前台页面每秒刷新，其他时候约每 3 秒刷新。`hierarchical` 显示 12 个主节点，可在[子模块](http://127.0.0.1:8088/#collab/units)查看各线进度、版本、审查和返修记录。`collab` 根据本次运行是否开启评审显示相应节点，`dual` 显示 10 个节点。`classic` 显示 14 个节点，更早的检查点保留 12 个节点。返工时进度可能回退，流程结束后单独显示验收结论。
+- `collab` 的 `3.1`、`3.2` 显示两侧当前工作和认领进度。`3.sync` 显示同步轮次和 Ready 状态。开启评审时，`3.plan` 汇总构建前的方案评审。`3.5.debug` 仅在有实测失败时分析根因，执行通过后启动 `3.5.audit`，由 `3.5` 裁决通过后再进入已启用的 `3.exit` 出口检查。
 - 在 `collab` 顶部导航打开 [协作空间](http://127.0.0.1:8088/#collab)。[聊天](http://127.0.0.1:8088/#collab/chat) 按发送顺序显示消息，[白板](http://127.0.0.1:8088/#collab/board) 显示当前约定的版本和确认记录，[问题池](http://127.0.0.1:8088/#collab/pool) 可按批次查看根因、建议处理方、实际认领人和复验状态。
 - [独立审查](http://127.0.0.1:8088/#collab/audit) 可按轮次、结论和关键字筛选功能点，查看每个点的依据及关联批次。只有本轮可公开预览的文件提供行号跳转，历史记录保留原定位。
 - 协作空间只读。页面会标明「实时记录」或「检查点记录」。若双方都已提交却未开始仿真，先看「待协调」列出的原因，再展开「版本与确认历史」或「认领与复验历史」核对发生了哪些变化。
@@ -665,7 +665,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/mon
 | **完整冻结交付包与复现入口** | `blocks/dma_demo/delivery/<run_id>/` |
 | 方案、接口约定、执行与覆盖率、修复记录 | `blocks/dma_demo/runs/<run_id>/documents/` |
 | `collab` 独立审查 | `runs/<run_id>/interface/spec-audit.json` 保存本轮审查提交。通过后在 `runs/<run_id>/documents/独立功能点审查报告.md` 查看每轮结论与定位 |
-| `collab` 双审 | `runs/<run_id>/interface/` 下的 `3.plan.*.json` 和 `3.exit.*.json` 保存本轮报告。`batches/pair-*/result.json` 按次保留汇总，每次汇总时更新 `documents/双审记录.md` 和 `interface/paired-reviews.json`，含中途暂停的轮次。`status` 的 `paired_reviews.latest_issues` 单独列出最近一次双审意见，和原有 Debug 问题池分开。交付时在 `Block验收报告.md` 的“必要检查与自检”中查看 `assurance.paired_reviews` |
+| `collab` 评审 | `runs/<run_id>/interface/` 下的 `3.plan.*.json` 和 `3.exit.*.json` 保存本轮报告。`batches/pair-*/result.json` 按次保留汇总，每次汇总时更新 `documents/评审记录.md` 和 `interface/paired-reviews.json`，含中途暂停的轮次。`status` 的 `paired_reviews.latest_issues` 单独列出最近一次评审意见，和原有 Debug 问题池分开。交付时在 `Block验收报告.md` 的“必要检查与自检”中查看 `assurance.paired_reviews` |
 | `collab` 协作记录 | 执行中可查看 `state/state.json` 的 `collab` 段。通过后在 `runs/<run_id>/documents/协作与根因分析报告.md` 查看异步消息与变更记录、共享白板、问题池、根因批次和最终复验结果 |
 | `dual` 和 `classic` 的对齐记录 | `blocks/dma_demo/runs/<run_id>/interface/` 下的 `alignment.json`。`classic` 另有 `plan-judge.json` 和 `plan-audit.json` |
 | 正式设计与验证工程代码 | `blocks/dma_demo/runs/<run_id>/engineering/` |
@@ -692,7 +692,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s framework/tests -v
 
 **2. 本地演示两个问题如何合成一批修复**
 
-默认的 [`collab` 演示](framework/tests/collab_demo.py) 使用框架自带的协作命令，工程和仿真数据由合成后端生成。两位作者各调用三次，Debug 调用一次，独立审查员调用两次。演示还模拟三次方案双审和一次出口双审，所有双审报告均为预设通过，不调用真实模型。
+默认 [`collab` 演示](framework/tests/collab_demo.py) 使用框架自带的协作命令，工程和仿真数据由合成后端生成。两位作者各调用三次，Debug 调用一次，独立审查员调用两次。演示还模拟三次 GPT 方案评审和一次 GPT 出口评审，评审报告预设通过，不调用真实模型。
 
 | 环节 | 可观察的结果 |
 | --- | --- |
@@ -745,9 +745,9 @@ with lock(block):
     assert controller.state['tasks']['3.1']['attempt'] == rounds
     assert backend.regressions == rounds
     if summary['flow'] == 'collab':
-        for family in ('gpt', 'gemini'):
-            assert backend.agent_calls.count('3.plan.' + family) == 3
-            assert backend.agent_calls.count('3.exit.' + family) == 1
+        assert backend.agent_calls.count('3.plan.gpt') == 3
+        assert backend.agent_calls.count('3.exit.gpt') == 1
+        assert not any(key.endswith('.gemini') for key in backend.agent_calls)
         assert backend.agent_calls.count('3.5.debug') == 1
         assert controller.state['tasks']['3.sync']['status'] == 'DONE'
         assert backend.agent_calls.count('3.5.audit') == 2
@@ -936,13 +936,13 @@ tools:
 | 参数 | 当前值 | 说明 |
 | --- | --- | --- |
 | `flow` | `collab` | 可选 `collab` 协作、`hierarchical` 分层集成、`dual` 对齐定稿或 `classic` 四阶段独立评审 |
-| `paired_reviews` | `true` | 仅独立 `collab` 生效。设为 `false` 时，`3.sync` 通过后直接进入 `3.3`，`3.5` 通过后直接冻结，原 `3.5.audit` 保留，冻结场景和变异同时关闭 |
-| `required_scenarios` | `[]` | 双审模式下随基线冻结的项目必测项。结构见 [criteria.schema.json](framework/schemas/criteria.schema.json) 的 scenarios |
+| `paired_reviews` | `true` | 独立 `collab` 的历史字段名。默认在方案和出口分别启用 GPT 单席评审。设为 `false` 时同时关闭这两次评审、场景冻结和变异验证，保留 `3.5.audit` |
+| `required_scenarios` | `[]` | 评审模式下随基线冻结的项目必测项。结构见 [criteria.schema.json](framework/schemas/criteria.schema.json) 的 scenarios |
 | `max_sync_rounds` | `6` | `collab` 连续未通过 `3.sync` 达到此次数时转人工。一次调用内收发多条消息仍属同一轮 |
 | `sequence` | 旧项目可读 | 仅保留符合所选流程的并发和子线偏好。新项目直接选择 YAML 工作流 |
 | `handoffs` | `[]` | [追加阶段之间必须交接的文件与格式](#workflow-handoffs)，与内置要求一起生效 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
-| `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `6`。双审要求至少为 `2`。关闭双审后，设为 `1` 或缺少该字段时串行执行 |
+| `max_parallel_agents` | `3` | 并发上限为整数 `1` 至 `6`，设为 `1` 时串行执行，GPT 评审仍生效 |
 
 可按需调整 `max_sync_rounds`、`max_auto_steps` 和 `max_parallel_agents`。`hierarchical` 全部子线共享并发额度及父级调用预算。`collab` 和 `dual` 最多并发两位作者。`classic` 设为 `1` 时仍须串行收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
 
@@ -969,14 +969,14 @@ phases:
 
 在 [_handoffs.yaml](framework/workflows/_handoffs.yaml) 的 `handoffs` 中维护公共规则，用 `flows: [collab, hierarchical]` 这样的列表选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
 
-启用双审时，框架增加四份必交的 JSON 报告，均按 [`collab-review`](framework/schemas/collab-review.schema.json) 校验。
+启用评审时，框架要求以下两份 JSON 报告，各自按 [`collab-review`](framework/schemas/collab-review.schema.json) 校验。
 
-| 汇总任务 | GPT 交接文件 | Gemini 交接文件 |
+| 程序裁决 | GPT 评审任务 | 必交文件 |
 | --- | --- | --- |
-| `3.plan` | `contracts/3.plan.gpt.json` | `contracts/3.plan.gemini.json` |
-| `3.exit` | `contracts/3.exit.gpt.json` | `contracts/3.exit.gemini.json` |
+| `3.plan` | `3.plan.gpt` | `contracts/3.plan.gpt.json` |
+| `3.exit` | `3.exit.gpt` | `contracts/3.exit.gpt.json` |
 
-每份报告对应本次任务、尝试序号和输入摘要，须列全条款与检查 ID 的映射，引用授权材料中的有效行。出口报告还须引用独立审查和本轮仿真证据。`PASS` 时问题清单为空，`FAIL` 时逐项提供问题、修复动作和证据。关闭双审时这四份内置交接要求一并停用。
+每份报告绑定本次任务、尝试序号和输入摘要，须列全条款与检查 ID 的映射，引用授权材料中的有效行。出口报告还须引用独立审查和本轮仿真证据。阻塞项全部解决才可通过，P2 建议可保留。关闭独立评审时这两份内置交接要求一并停用。
 
 例如，下面的完整配置要求验证侧 `3.2` 在构建 `3.3` 前交齐检查表和验证方案。检查表必须含 `checks` 和 `coverage` 两个顶层字段，验证方案必须写明验收条件。
 

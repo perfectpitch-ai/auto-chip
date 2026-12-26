@@ -14,10 +14,6 @@ const collabParents = {
   '3.4':['3.3'], '3.5.debug':['3.4'], '3.5':['3.5.debug'], '4':['3.5'],
 };
 const auditedParents = {...collabParents, '3.5.audit':['3.4'], '3.5':['3.5.debug','3.5.audit']};
-const reviewParents = {
-  '3.plan.gpt':['3.sync'], '3.plan.gemini':['3.sync'], '3.plan':['3.plan.gpt','3.plan.gemini'], '3.3':['3.plan'],
-  '3.exit.gpt':['3.5'], '3.exit.gemini':['3.5'], '3.exit':['3.exit.gpt','3.exit.gemini'], '4':['3.exit'],
-};
 const assuranceParents = {
   '2.criteria':['1'], '3.1':['2.criteria'], '3.2':['2.criteria'],
   '3.mutants':['3.4'], '3.mutation':['3.mutants'], '3.5.audit':['3.mutation'],
@@ -98,9 +94,11 @@ function summary() {
   const classes = document.documentElement.classList;
   const audited = collab && !!auditNode(data);
   const paired = !!data.collab?.reviews;
+  const twoReviewers = paired && reviewSeats(data,'plan').length===2;
   const assured = !!data.collab?.assurance;
   if (classes.contains('legacy') !== legacy || classes.contains('dual') !== dual ||
-      classes.contains('paired') !== paired || classes.contains('assured') !== assured ||
+      classes.contains('two-reviewers') !== twoReviewers || classes.contains('paired') !== paired ||
+      classes.contains('assured') !== assured ||
       classes.contains('collab') !== collab || classes.contains('audited') !== audited ||
       classes.contains('hierarchical') !== hierarchical) {
     classes.toggle('legacy', legacy);
@@ -109,6 +107,7 @@ function summary() {
     classes.toggle('hierarchical', hierarchical);
     classes.toggle('audited', audited);
     classes.toggle('paired', paired);
+    classes.toggle('two-reviewers', twoReviewers);
     classes.toggle('assured', assured);
     $('graph').querySelectorAll('.node').forEach(button => button.remove());
   }
@@ -413,7 +412,8 @@ function graph() {
     const branch = auditNode(data) && ['3.5.debug','3.5.audit'].includes(n.id);
     const seat = pairedTask(n.id) && n.id.split('.').length===3;
     if (!button) {
-      button = el('button', branch || seat ? 'node branch' : single.includes(n.id) ? 'node single' : 'node');
+      const parallel = branch || (seat && reviewSeats(data,n.id.split('.')[1]).length===2);
+      button = el('button', parallel ? 'node branch' : seat || single.includes(n.id) ? 'node single' : 'node');
       button.id = 'step-' + n.id;
       button.dataset.step = n.id;
       bindTip(button);
@@ -563,7 +563,7 @@ function drawEdges() {
   const edges = [];
   const loop = currentLoop();
   const audited = isCollaborative(data.flow) && !!auditNode(data);
-  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents : {}),
+  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents(data) : {}),
     ...(data.collab?.assurance ? assuranceParents : {})};
   const graphParents = data.flow === 'hierarchical' ? moduleGraph(base) : data.flow === 'collab' ? base :
     data.flow === 'dual' ? dualParents : hasAudit(data) ? parents : legacyParents;
@@ -725,7 +725,7 @@ function collaborationLog() {
   const scroll = content.scrollTop;
   const fragment = document.createDocumentFragment();
   if (data.collab.reviews) {
-    fragment.append(journeyLink('#collab/reviews','双模型评审 · 已汇总 '+reviews.length+' 次'));
+    fragment.append(journeyLink('#collab/reviews',reviewTitle(data)+' · 已汇总 '+reviews.length+' 次'));
   }
   for (const record of [...audits].reverse()) {
     fragment.append(journeyLink(auditRoute(record.attempt),'独立审查 · '+auditSummary(record)));
@@ -760,7 +760,7 @@ function files(keepPosition = false) {
   if (!$('collab-related').hidden) $('collab-related').href = collabTarget(selected);
   $('collab-related').textContent = ['planner','2.split','2.units'].includes(selected) ? '查看模块分工' :
     assuranceTask(selected) ? '查看场景与变异结果' :
-    pairedTask(selected) || ['gpt','gemini'].includes(selected) ? '查看双模型评审' :
+    pairedTask(selected) || ['gpt','gemini'].includes(selected) ? '查看'+reviewTitle(data) :
     ['auditor','3.5.audit'].includes(selected) ? '查看功能点审查' : '查看协作';
   $('scope').hidden = !focus && !author;
   if (author) {
@@ -1093,8 +1093,8 @@ function playDemo(fromLoop = false) {
     '2.4':'已收评审 1/3', '2.5':'已收评审 2/3', '2.6':'对照原始输入逐条核对',
     '3.1':'待提交 RTL', '3.2':'待提交验证工程', '3.3':'正在构建与自检',
     '3.sync':'双方交换留言并同步 Ready', '3.5.debug':'只读分析失败证据','3.5.audit':'逐项核对 SPEC 与证据',
-    '3.plan.gpt':'独立评审方案','3.plan.gemini':'独立评审方案','3.plan':'汇总两份报告',
-    '3.exit.gpt':'核对交付证据','3.exit.gemini':'核对交付证据','3.exit':'汇总两份报告',
+    '3.plan.gpt':'独立评审方案','3.plan.gemini':'独立评审方案','3.plan':'核对评审报告',
+    '3.exit.gpt':'核对交付证据','3.exit.gemini':'核对交付证据','3.exit':'核对评审报告',
     '3.4':'仿真中 · 覆盖率待采集', '3.5':collab ? '核对验收条件' : dual ? '验证侧分析执行结果' : '已收评审 2/3',
     '4':'核对冻结版本与证据',
   };

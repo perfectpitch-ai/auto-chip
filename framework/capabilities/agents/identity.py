@@ -1,9 +1,8 @@
-"""Agent session isolation and the two independent review seats."""
+"""Agent session isolation and independent GPT review tasks."""
 from capabilities.review import plan_history
 
 
-PAIRED_SEATS = {f"3.{phase}.{family}": family
-                for phase in ("plan", "exit") for family in ("gpt", "gemini")}
+PAIRED_SEATS = frozenset(("3.plan.gpt", "3.exit.gpt"))
 
 
 def independent(task):

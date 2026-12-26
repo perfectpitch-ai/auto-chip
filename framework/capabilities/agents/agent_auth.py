@@ -54,18 +54,15 @@ def _set_response_prefixes(settings, data, key):
         raise ValueError("评审席位的预期响应 ID 不得重复")
 
 
-def reviewer_pair(names):
-    """两项配置必须是 GPT 和 Gemini。三项配置也支持原有的任意三席。"""
-    if (not isinstance(names, list) or len(names) not in (2, 3) or not all(map(model_id, names))
+def reviewer_gpt(names):
+    """校验评审列表。协作流程取首个 GPT，经典流程可单独使用任意三个不同的模型。"""
+    if (not isinstance(names, list) or len(names) not in (1, 2, 3) or not all(map(model_id, names))
             or len({name.casefold() for name in names}) != len(names)):
-        raise ValueError("reviewer_models 须指定 GPT 和 Gemini 两个模型，或三个不同的模型 ID")
-    gpt = [m for m in names if re.match(r"^(?:openai[./])?gpt-", m, re.I)]
-    gemini = [m for m in names if re.match(r"^(?:google[./])?gemini-", m, re.I)]
-    if gpt and len(gemini) == 1:
-        return {"gpt": gpt[0], "gemini": gemini[0]}
-    if len(names) == 2:
-        raise ValueError("两项 reviewer_models 必须分别为 GPT 和 Gemini")
-    return None
+        raise ValueError("reviewer_models 须为 1 至 3 个不同的模型 ID")
+    gpt = next((m for m in names if re.match(r"^(?:openai[./])?gpt-.+", m, re.I)), None)
+    if len(names) < 3 and not gpt:
+        raise ValueError("协作评审的 reviewer_models 必须包含 GPT")
+    return gpt
 
 
 def _check_key(key):
@@ -156,7 +153,7 @@ def _read_cli(block):
         raise ValueError(f"{label} 中的 model 须为有效的模型 ID，或使用 null")
     settings = {"cli": data["cli"], "api_base_url": url, "model": model}
     if "reviewer_models" in data:
-        reviewer_pair(data["reviewer_models"])
+        reviewer_gpt(data["reviewer_models"])
         settings["reviewer_models"] = data["reviewer_models"]
     if "reviewer_api_key_env" in data:
         names = data["reviewer_api_key_env"]
@@ -219,7 +216,7 @@ def validate_config(config):
     if "reviewer_models" in config:
         if mode != "config":
             raise ValueError("reviewer_models 只允许在 config/cli.yaml 中配置")
-        reviewer_pair(config["reviewer_models"])
+        reviewer_gpt(config["reviewer_models"])
     if mode == "config":
         if (config.get("cli") != "codex" or config.get("auth_file") is not None
                 or name is not None or config.get("codex_binary") != "codex"):

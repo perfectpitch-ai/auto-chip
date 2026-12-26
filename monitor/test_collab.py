@@ -68,6 +68,28 @@ class CollabTests(unittest.TestCase):
             self.assertTrue(closed["closed"])
             self.assertEqual(closed["steps"][-1], [gate])
 
+    def test_gpt_review_progress_matches_only_current_attempt(self):
+        tasks = {key: dict(status="DONE", verdict="PASS", attempt=2) for key in collab.REVIEW_STEPS
+                 if not key.endswith(".gemini")}
+        report = dict(task_id="3.plan.gpt", attempt=2, verdict="PASS", issues=[])
+        row = dict(stage="plan", round=3, verdict="PASS", reports={"gpt": report}, issues=[])
+        state = dict(flow="collab", tasks=tasks, collab=dict(round=3, reviews=[row]))
+        self.assertTrue(collab.paired(state))
+        self.assertEqual(collab.progress(state, "3.plan", "DONE")["summary"], "GPT 通过")
+        self.assertNotIn("Gemini", collab.goal(state, "3.5"))
+        report["attempt"] = 1
+        self.assertIsNone(collab.progress(state, "3.plan", "DONE")["verdict"])
+        report["attempt"] = 2
+        tasks["3.plan.gpt"]["status"] = "PENDING"
+        self.assertEqual(collab.progress(state, "3.plan", "PENDING")["summary"], "已收报告 0/1")
+        self.assertIsNone(collab.progress(state, "3.plan", "DONE")["verdict"])
+        # A missing historical report is not an authorization to alter the old policy.
+        for gate in collab.REVIEW_GATES:
+            tasks[gate+".gemini"] = dict(status="PENDING")
+        self.assertEqual(collab.summary(state)["reviews"], [])
+        self.assertEqual(collab.progress(state, "3.plan", "PENDING")["summary"], "已收报告 0/2")
+        self.assertIn("Gemini", collab.goal(state, "3.5"))
+
     def test_paired_history_and_incomplete_or_unconfirmed_receipts(self):
         tasks = {key: dict(status="DONE", verdict="PASS", attempt=2) for key in collab.REVIEW_STEPS}
         reports = {name: dict(task_id="3.plan." + name, attempt=2, verdict="PASS", issues=[])
@@ -180,7 +202,10 @@ class CollabTests(unittest.TestCase):
             project.write_text("{}")
             view = server.snapshot(block)
             self.assertEqual(view["flow"], "collab")
-            self.assertIn("3.plan", [n["id"] for n in view["nodes"]])
+            nodes = {n["id"]: n for n in view["nodes"]}
+            self.assertTrue({"3.plan", "3.plan.gpt", "3.exit", "3.exit.gpt"} <= nodes.keys())
+            self.assertNotIn("gemini", json.dumps(view, ensure_ascii=False).lower())
+            self.assertEqual(nodes["3.exit"]["progress"]["summary"], "已收报告 0/1")
             self.assertTrue(collab.ASSURANCE_STEPS.keys() <= {n["id"] for n in view["nodes"]})
             workflow = block / "config/workflow.yaml"
             workflow.write_text("paired_reviews: false\n")

@@ -1,4 +1,4 @@
-"""Offline checks of evidence navigation, repair scope and the actual two-seat dispatch."""
+"""Offline checks of evidence navigation, repair scope and the actual GPT dispatch."""
 import sys
 import tempfile
 import unittest
@@ -168,13 +168,14 @@ class Impact(unittest.TestCase):
         a.write_config(cfg,dict(a.read_config(cfg),max_agent_calls=60,max_storage_bytes=200_000_000))
         result=ctl.run(100)
         self.assertEqual(result['status'],'COMPLETE',result['wait'])
-        for family in ('gpt','gemini'):
-            name='3.plan.'+family
-            self.assertEqual(contexts[name,1]['mode'],'full')
-            self.assertEqual(contexts[name,2]['mode'],'incremental')
-            self.assertEqual('private counterexample' in a.canonical(contexts[name,2]), family=='gpt')
-            end = next(c for (k,_),c in contexts.items() if k=='3.exit.'+family)
-            self.assertEqual(end['mode'],'full')
-            self.assertTrue(end['index']['runs'])
-            self.assertIn('SPEC-001', end['index']['audit'])
-            self.assertIn('M001', end['index']['mutations'])
+        self.assertCountEqual([key for key, _ in contexts], ['3.plan.gpt', '3.plan.gpt', '3.exit.gpt'])
+        self.assertEqual(contexts['3.plan.gpt',1]['mode'],'full')
+        repair = contexts['3.plan.gpt',2]
+        self.assertEqual(repair['mode'],'incremental')
+        self.assertIn('private counterexample', a.canonical(repair))
+        end = next(c for (k,_),c in contexts.items() if k=='3.exit.gpt')
+        self.assertEqual(end['mode'],'full')
+        self.assertNotIn('private counterexample', a.canonical(end))
+        self.assertTrue(end['index']['runs'])
+        self.assertIn('SPEC-001', end['index']['audit'])
+        self.assertIn('M001', end['index']['mutations'])

@@ -54,7 +54,7 @@ def resume(ctx, previous, latest, resolution):
             or state['status'] != 'NEEDS_HUMAN' or wait.get('task_id') != '3.plan'
             or wait.get('category') != 'decision' or state.get('approved_snapshot')
             or 'review_upgrade' in state['collab']):
-        raise a.HarnessError('只能在独立 collab 方案双审达到返修上限后升级一次')
+        raise a.HarnessError('只能在独立 collab 方案评审达到返修上限后升级一次')
     tasks = state['tasks']
     history = state['collab'].get('reviews', [])
     failures = sum(r['stage'] == 'plan' and r['verdict'] == 'FAIL' for r in history)
@@ -69,7 +69,7 @@ def resume(ctx, previous, latest, resolution):
     collab.preflight(ctx, tasks['3.plan'])
     last = paired.current(ctx, state, 'plan')
     if last['verdict'] != 'FAIL' or history[-1] != last:
-        raise a.HarnessError('方案双审记录与停点不符')
+        raise a.HarnessError('方案评审记录与停点不符')
     criteria = a.require_artifact(state, assurance.CRITERIA)
     if (tasks['2.criteria']['output_map'].get(assurance.CRITERIA) != criteria
             or tasks['1']['basis_hash'] != a.task_basis(state, tasks['1'])):

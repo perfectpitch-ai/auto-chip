@@ -26,7 +26,7 @@ def criteria_tasks():
 def plan_tasks():
     return [task('3.mutants', 'agent', 'mutants', 'collab_mutants', ['3.4'],
                  ORIGINALS + [ACC, CRITERIA, MAPPING, SCENARIOS, PROBES, '?' + LOCKED, 'engineering:*'],
-                 [MUTANTS], '对每个指定场景及方案双审提出的待实测假设，提出一个可执行的局部 RTL 变异。')]
+                 [MUTANTS], '对每个指定场景及方案评审提出的待实测假设，提出一个可执行的局部 RTL 变异。')]
 
 
 def run_tasks():

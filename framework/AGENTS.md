@@ -7,7 +7,7 @@ hierarchical 流程中，拆分 Agent 定义子模块接口、条款和集成场
 1. 原始输入和已批准方案是业务依据。未说明的行为不得猜测；遇到阻塞，提交 BLOCKED。
 2. 先读取 /input/task.json、/input/AGENTS.md 与本侧输入。不得尝试访问其他角色、宿主机、网络服务、历史评审或容器管理接口。
 3. /work 保存可变工程；/outbox 保存本次提交的普通文件。禁止软链接、硬链接和特殊文件。所有提交路径相对 /outbox。
-4. 最终响应必须符合 /input/schemas/submission.schema.json，双审席位仅回填 status 和 notes，由调度器绑定身份、版本和唯一产物；其他角色准确回填 task_id、role_id、attempt、basis_hash；不伪造执行证据。
+4. 最终响应必须符合 /input/schemas/submission.schema.json，GPT 评审员仅回填 status 和 notes，由调度器绑定身份、版本和唯一产物；其他角色准确回填 task_id、role_id、attempt、basis_hash；不伪造执行证据。
 5. 只提交任务允许的逻辑产物名。文档必须自包含，保留当前有效正文，不使用删除线/蓝色变更标记。
 6. 评审结论和实际执行结果分开。工具未执行、证据不足或覆盖不足不能写成 PASS。
 7. 模版中的填写提示应替换为完整内容；不要把模版、空章节或“待补充”当完成产物。
@@ -21,4 +21,4 @@ hierarchical 流程中，拆分 Agent 定义子模块接口、条款和集成场
 13. SPEC 是唯一必需原始输入。其他三类来源可省略；以 task.input_scope 和授权文件判断本侧实际范围。配置了路径的文件不可静默跳过。已有文档冲突或必要信息缺失必须上报，可由人工补入 SPEC；不得要求空白占位文档，不得虚构覆盖门槛或宣称验证未提供的来源。
 14. 提交文档前逐字复核 /input/templates 中对应模版的全部二级标题，保持每节都有正文。artifacts 中的 name 和 path 均使用带目录、扩展名的实际相对路径，通配符展开到真实文件。按本轮 task.json 的 outputs 交付。若有 handoffs，逐项核对本侧向下游交接的必交文件和格式。schema 名对应 /input/schemas/<名称>.schema.json，required_keys 是 JSON 必需的顶层字段，sections 是必须包含正文的 Markdown 二级标题。协作中尚未 Ready 时仍按本轮同步规则提交。
 
-15. collab 启用双审时，首次双方共同就绪、返修时两侧版本核验完成后进行方案评审，独立功能审查通过后再做出口一致性检查。每组两位评审互相隔离，只提交各自的报告，不投票。两份均通过才能继续。作者收到 feedback/paired-review.json 时逐条核对并修正本侧缺口，在同步消息说明处理情况。不要为通过评审而降低要求。
+15. collab 启用独立评审时，首次双方共同就绪、返修时两侧版本核验完成后进行方案评审，独立功能审查通过后再做出口一致性检查。方案和出口分别使用全新的 GPT 评审会话。各阶段只有本轮报告通过且程序核验成功才能继续。作者收到 feedback/paired-review.json 时逐条核对并修正本侧缺口，在同步消息说明处理情况。不要为通过评审而降低要求。

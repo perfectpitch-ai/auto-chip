@@ -108,7 +108,7 @@ function createInbox() {
     if (isCollaborative(data.flow) && row.kind === 'decision') {
       if (row.task === '2.units') return [role(src.includes('3.5') ? '3.5' : '2.split'),role(row.task),Math.max(0,src.length-1)];
       if (row.task === '3.sync') return ['设计与验证双方',role(row.task),0];
-      if (pairedTask(row.task)) return ['GPT 与 Gemini',role(row.task),0];
+      if (pairedTask(row.task)) return [reviewSeats(data,row.task.split('.')[1]).map(k=>pairNames[k]).join(' 与 '),role(row.task),0];
       const source = ['3.5.audit','3.5.debug','3.4','3.3'].find(key=>src.includes(key)) || 'system';
       return [role(source),role(row.task),Math.max(0,src.length-1)];
     }
@@ -249,7 +249,7 @@ function createInbox() {
     else if (row.expected.length) detail.append(el('p','expected','需提交　' + row.expected.join('、')));
     if (row.exchange) detail.append(exchangeEntry(row.exchange));
     if (pairedTask(row.task) || row.materials.some(m=>m.feedback && pairedTask(m.source))) {
-      detail.append(journeyLink('#collab/reviews','查看双模型评审与反馈'));
+      detail.append(journeyLink('#collab/reviews','查看'+reviewTitle(data)+'与反馈'));
     } else if (row.task==='3.5.audit') {
       const record = data.collab.audits?.find(a=>a.attempt===row.attempt && a.round===row.round);
       if (record) detail.append(journeyLink(auditRoute(record.attempt),'查看本次功能点审查与证据'));

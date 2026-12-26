@@ -1,4 +1,4 @@
-"""Single-report checks for both model families and both collab gates."""
+"""Only a current, grounded GPT report can satisfy either collab gate."""
 from pathlib import Path
 import sys
 import tempfile
@@ -62,9 +62,13 @@ class CollabReviewTests(unittest.TestCase):
 
     def test_both_phases_accept_grounded_pass_and_fail(self):
         for phase in ('plan', 'exit'):
-            for seat in ('gpt', 'gemini'):
-                for failure in (True, False):
-                    self.check(self.report(f'3.{phase}.{seat}', failure))
+            for failure in (True, False):
+                self.check(self.report(f'3.{phase}.gpt', failure))
+
+    def test_retired_reviewer_cannot_submit_even_with_matching_task_id(self):
+        for phase in ('plan', 'exit'):
+            with self.subTest(phase=phase), self.assertRaises(a.HarnessError):
+                self.check(self.report(f'3.{phase}.gemini'))
 
     def collect(self, packet, report=None):
         name = 'contracts/' + self.task['id'] + '.json'
@@ -78,8 +82,8 @@ class CollabReviewTests(unittest.TestCase):
 
     def test_receipt_binds_only_this_seat_and_replays_as_full_packet(self):
         for phase in ('plan', 'exit'):
-            for seat in ('gpt', 'gemini'):
-                name = f'3.{phase}.{seat}'
+            with self.subTest(phase=phase):
+                name = f'3.{phase}.gpt'
                 report = self.report(name, failure=True)
                 receipt = dict(status='COMPLETE', notes='有阻塞项')
                 record = self.collect(receipt, report)
@@ -155,13 +159,13 @@ class CollabReviewTests(unittest.TestCase):
             dict(tool='simulate', evidence_prefix=LOG[:-len('vcs/simulate.log')], result=result)]))
         self.put(LOG, 'HARNESS_CHECK CHECK PASS\nHARNESS_WITNESS SPEC-002 CHECK 3\n'
                       'HARNESS_DONE simulate\nHARNESS_CHECK CHECK PASS\n')
-        self.check(self.report('3.exit.gemini', evidence=LOG+'#L1'))
+        self.check(self.report('3.exit.gpt', evidence=LOG+'#L1'))
         witness = dict(path=LOG, line=2, requirement='SPEC-002', check='CHECK', count=3)
         self.put('feedback/gate.json', dict(passed=True, witnesses=[dict(observations=[witness])]))
-        self.check(self.report('3.exit.gemini', evidence=LOG+'#L2'))
+        self.check(self.report('3.exit.gpt', evidence=LOG+'#L2'))
         for ref in [LOG+'#L1', LOG+'#L3', LOG+'#L4', review.REGRESSION+'#L1']:
             with self.subTest(ref=ref), self.assertRaises(a.HarnessError):
-                self.check(self.report('3.exit.gemini', evidence=ref))
+                self.check(self.report('3.exit.gpt', evidence=ref))
         self.put(LOG, 'summary\nHARNESS_WITNESS SPEC-002 CHECK 2\n')
         with self.assertRaises(a.HarnessError):
             self.check(self.report('3.exit.gpt', evidence=LOG+'#L2'))

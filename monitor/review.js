@@ -314,8 +314,10 @@ function createReviewTimeline() {
     if (collab && report.stages.some(s=>s.steps.some(step=>step.id==='3.5.audit'))) {
       collabNames.auditor = report.flow==='hierarchical' ? '总审查' : '独立审查';
     }
-    if (report.flow==='collab' && report.stages.some(s=>s.steps.some(step=>step.id==='3.plan'))) {
-      Object.assign(collabNames,{gpt:'GPT',gemini:'Gemini'});
+    if (report.flow==='collab') {
+      for (const key of ['gpt','gemini']) {
+        if (report.stages.some(s=>s.steps.some(step=>step.id==='3.plan.'+key))) collabNames[key] = DUAL_ACTOR_NAMES[key];
+      }
     }
     if (report.flow==='collab' && report.stages.some(s=>s.steps.some(step=>step.id==='2.criteria'))) {
       Object.assign(collabNames,{criteria:'场景',mutants:'变异'});

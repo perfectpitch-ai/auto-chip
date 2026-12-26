@@ -5,7 +5,7 @@ from pathlib import Path
 from .handoffs import Handoffs
 from .recipes import (ROOT, RECIPES, FLOWS, DEFAULT_FLOW, component, contracts, operations,
                       project, recipe, require, select_flow)
-from .registry import (ASSURED, BRANCHES, COMPONENTS, GROUPS, PAIRS, build,
+from .registry import (ASSURED, BRANCHES, COMPONENTS, GROUPS, build,
                        enabled, validate_contracts)
 from .routing import Routes
 
@@ -20,9 +20,9 @@ class Workflow:
         self.allow_units = kind == 'hierarchical'
         self.collaborative = kind == 'collab' or self.allow_units
         if kind == 'collab' and flow != kind:
-            require(self.paired_reviews, '派生协作流程必须保留双审')
+            require(self.paired_reviews, '派生协作流程必须保留 GPT 评审')
         self.on_failure = doc.get('on_failure', {})
-        require(not self.on_failure or kind == 'collab', '该流程不支持双审失败策略')
+        require(not self.on_failure or kind == 'collab', '该流程不支持评审失败策略')
         self.branches, self.subflow, self.child_sequence = {}, None, None
         self.child_handoffs = None
         self.tasks, self.handlers, self.groups, self.limits, self.nodes = {}, {}, {}, {}, {}
@@ -60,8 +60,6 @@ class Workflow:
         return self.nodes[self.checkpoints[name]][-1]
 
     def batch_budget(self, ready, remaining, limit):
-        if ready and self.groups[ready[0]['id']] in PAIRS:
-            return 2
         return min(remaining, limit)
 
     def _add(self, step):
@@ -87,9 +85,6 @@ class Workflow:
         else:
             require(step == {'switch': {'FAIL': 'debug', 'PASS': 'audit'}}, '未知控制流或不安全的分支')
             self.branches = {status: BRANCHES[target] for status, target in step['switch'].items()}
-        if name in PAIRS:
-            require(step == {'parallel': name}, '双席必须并行评审')
-            self.limits[name] = 2
         handler, items = build(name, self, self._outputs)
         ids = [t['id'] for t in items]
         for task in items:

@@ -51,8 +51,8 @@ class CollabFlow(unittest.TestCase):
         body = steps[1]['loop']
         body.remove('mutants')
         body.remove('mutation')
-        body.remove({'parallel': 'plan_pair'})
-        body.remove({'parallel': 'exit_pair'})
+        body.remove('plan_pair')
+        body.remove('exit_pair')
         steps[1]['loop'][0] = 'authors'
         a.write_config(workflow, dict(config, sequence=steps))
         self.s.run(1)
@@ -70,8 +70,8 @@ class CollabFlow(unittest.TestCase):
         self.assertEqual(self.s.selected_flow(), 'collab')
         self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4',
                                                   '2.criteria', '3.mutants', '3.mutation',
-                                                  '3.plan', '3.plan.gpt', '3.plan.gemini',
-                                                  '3.exit', '3.exit.gpt', '3.exit.gemini'})
+                                                  '3.plan', '3.plan.gpt',
+                                                  '3.exit', '3.exit.gpt'})
         self.assertIn('2.3.confirm', definitions('dual'))
         self.assertIn('2.6', definitions('classic'))
         result = self.s.run(100, until_stage='2')

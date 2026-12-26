@@ -19,8 +19,7 @@ def source_fingerprint(state):
     # 评审、诊断与汇总报告绑定被审版本，本身不属于待运行工程。
     reports = {'contracts/debug-batch.json', 'contracts/spec-audit.json', 'contracts/paired-reviews.json',
                'contracts/mutants.json'}
-    reports.update('contracts/3.' + phase + '.' + model + '.json'
-                   for phase in ('plan', 'exit') for model in ('gpt', 'gemini'))
+    reports.update({'contracts/3.plan.gpt.json', 'contracts/3.exit.gpt.json'})
     return digest({key:value['sha256'] for key,value in state['artifacts'].items()
                    if not (state.get('flow') in ('collab','hierarchical') and key in reports)
                    if key.startswith(('engineering/','contracts/')) or key in ('docs/详细设计方案.md','docs/验证方案.md')})

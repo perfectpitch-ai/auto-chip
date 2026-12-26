@@ -22,7 +22,7 @@ class ReviewUpgrade(unittest.TestCase):
         shutil.copytree(F, self.old, ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copytree(self.old, self.new)
         self.modify('roles/collab_plan_review.md')
-        self.failing = {('3.plan.gemini', n) for n in range(1, 5)}
+        self.failing = {('3.plan.gpt', n) for n in range(1, 5)}
 
     def modify(self, name):
         with (self.new / name).open('a') as stream:
@@ -68,7 +68,7 @@ class ReviewUpgrade(unittest.TestCase):
             self.assertEqual(result['acceptance']['acceptance_status'], 'PASS')
             self.assertEqual(self.backend.agent_calls.count('2.criteria'), 1)
             self.assertNotIn('1', self.backend.agent_calls)
-            self.assertEqual(self.backend.agent_calls.count('3.plan.gemini'), 5)
+            self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 5)
             self.assertEqual(self.backend.regressions, 1)
             # A second failure escalates to both. The manual upgrade also reopens both.
             self.assertEqual(len(self.received), 6)
@@ -92,13 +92,13 @@ class ReviewUpgrade(unittest.TestCase):
 
     def test_reject_changed_report(self):
         state = self.stop()
-        seat = state['tasks']['3.plan.gemini']
+        seat = state['tasks']['3.plan.gpt']
         a.write_json(a.task_directory(self.block, state, seat) / 'submission.json', {})
         with self.assertRaisesRegex(a.HarnessError, '评审报告'):
             self.upgrade()
 
     def test_repair_limit_is_not_reset(self):
-        self.failing.add(('3.plan.gemini', 5))
+        self.failing.add(('3.plan.gpt', 5))
         self.stop()
         self.upgrade()
         c = self.controller(self.new)

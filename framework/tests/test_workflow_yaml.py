@@ -67,8 +67,8 @@ handoffs:
         data = json.loads((self.controller.run_dir / 'config.snapshot.json').read_text())
         self.assertEqual(data['workflow']['handoffs'][-1], a.configs(self.block)['workflow']['handoffs'][0])
         body = data['workflow']['sequence'][-2]['loop']
-        self.assertEqual(body[body.index('sync')+1], {'parallel': 'plan_pair'})
-        self.assertEqual(body[body.index('resolve')+1], {'parallel': 'exit_pair'})
+        self.assertEqual(body[body.index('sync')+1], 'plan_pair')
+        self.assertEqual(body[body.index('resolve')+1], 'exit_pair')
         self.assertIn('# 串行', self.path.read_text())
 
     def test_previous_json_and_comments_leave_baseline_unchanged(self):

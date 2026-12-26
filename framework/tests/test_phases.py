@@ -38,6 +38,31 @@ class PhaseTests(unittest.TestCase):
         self.assertEqual(program.tasks['1']['kind'], 'decision')
         self.assertEqual(Workflow('collab', paired_reviews=False).tasks['1']['kind'], 'agent')
 
+    def test_old_parallel_review_syntax_compiles_to_single_gpt_gate(self):
+        current = self.load()
+        legacy = deepcopy(current.sequence)
+        body = legacy[-2]['loop']
+        for key in ('plan_pair', 'exit_pair'):
+            body[body.index(key)] = {'parallel': key}
+        restored = self.load(sequence=legacy)
+        self.assertEqual(restored.sequence, current.sequence)
+        self.assertEqual(restored.tasks, current.tasks)
+        for phase in ('plan', 'exit'):
+            gate = '3.' + phase
+            self.assertEqual(restored.nodes[phase + '_pair'], [gate + '.gpt', gate])
+            self.assertEqual(restored.tasks[gate]['deps'], [gate + '.gpt'])
+            self.assertEqual(restored.tasks[gate]['sources'], ['contracts/' + gate + '.gpt.json'])
+        self.assertNotIn('gemini', a.canonical(restored.handoffs.rules))
+        # A previous release may also have used this syntax directly in phases.
+        path = self.f/'workflows'/'collab.yaml'
+        doc = a.read_config(path)
+        for steps in doc['phases'].values():
+            for index, op in enumerate(steps):
+                if op in ('plan_pair', 'exit_pair'):
+                    steps[index] = {'parallel': op}
+        a.write_config(path, doc)
+        self.assertEqual(self.load().tasks, current.tasks)
+
     def test_removing_any_operation_from_any_profile_is_rejected_before_dispatch(self):
         for flow in FLOWS:
             target = self.f/'workflows'/(flow+'.yaml')

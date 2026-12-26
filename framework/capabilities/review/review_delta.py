@@ -97,7 +97,7 @@ def ledger(history, phase, family):
     """Only this seat's findings. Absence alone on a failed review cannot close one."""
     rows = []
     for result in history:
-        if result['stage'] != phase:
+        if result['stage'] != phase or family not in result['reports']:
             continue
         report = result['reports'][family]
         for issue in report['issues']:
@@ -123,14 +123,14 @@ def _sources(state, task):
 
 
 def remember(ctx, result):
-    """Called only after the scheduler verifies both submissions against this revision."""
+    """Bind incremental review to a complete GPT decision for this revision."""
     state = ctx.state
     phase = result['stage']
-    sources = [_sources(state, state['tasks']['3.' + phase + '.' + f]) for f in result['reports']]
-    if sources[0] != sources[1]:
-        raise a.HarnessError('双审基础材料不一致')
+    if set(result['reports']) != {'gpt'}:
+        raise a.HarnessError('单席评审只能使用 GPT 报告')
+    sources = _sources(state, state['tasks']['3.' + phase + '.gpt'])
     state['collab'].setdefault('review_baselines', {})[phase] = dict(
-        round=result['round'], sources=sources[0], result_hash=a.digest(result))
+        round=result['round'], sources=sources, result_hash=a.digest(result))
 
 
 def attach(ctx, task):
@@ -149,8 +149,9 @@ def attach(ctx, task):
     if prior:
         history = data['reviews']
         result = next(r for r in reversed(history) if r['stage'] == phase)
-        if prior['result_hash'] != a.digest(result) or prior['round'] != result['round']:
-            raise a.HarnessError('双审历史与已锁定记录不一致')
+        if (prior['result_hash'] != a.digest(result) or prior['round'] != result['round']
+                or set(result['reports']) != {'gpt'}):
+            raise a.HarnessError('评审历史与已锁定记录不一致')
         findings = ledger(history, phase, family)
         recent = sorted(findings, key=lambda x: (x['status'] != 'closed', collab_review.blocking(x),
                                                   x['round']), reverse=True)[:24]
@@ -165,9 +166,7 @@ def attach(ctx, task):
             if result['verdict'] == 'PASS':
                 context['mode'] = mode
             elif result['verdict'] == 'FAIL':
-                # A peer's issue can veto narrow scope. Neither its text nor
-                # its location is ever used to populate the other seat's input.
-                pending = [row for seat in result['reports'] for row in ledger(history, phase, seat)
+                pending = [row for row in findings
                            if row['status'] != 'closed' and collab_review.blocking(row)]
                 impact = review_impact.local_repair(store, prior['sources'], current, changes,
                                                     pending, index['scenarios'])

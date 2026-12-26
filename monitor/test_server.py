@@ -199,7 +199,7 @@ class MonitorTests(unittest.TestCase):
                             for node in self.get()['nodes'] for part in node['parts']))
         self.assertFalse(self.controller.state_path.exists())
 
-    def test_paired_collab_agents_feedback_and_exit(self):
+    def test_gpt_only_collab_agents_feedback_and_exit(self):
         workflow = self.block / 'config/workflow.yaml'
         write_config(workflow, dict(read_config(workflow), paired_reviews=True, max_parallel_agents=2))
 
@@ -212,7 +212,7 @@ class MonitorTests(unittest.TestCase):
                 task['model_audit'] = dict(status='confirmed', source='gateway_https_responses',
                                            expected_model=model, actual_model=model, requests=1, completed=1,
                                            input_tokens=11, output_tokens=8, probe='私有')
-                if (key, state['collab']['round']) in {('3.plan.gpt', 1), ('3.plan.gemini', 1), ('3.exit.gemini', 2)}:
+                if (key, state['collab']['round']) in {('3.plan.gpt', 1), ('3.exit.gpt', 2)}:
                     path = outbox / task['outputs'][0]
                     issue = dict(requirement_id='SPEC-001', check_ids=['CHK-001'], suggested_side='both',
                                  severity='P1', category='missing_check', scenario_id='SC-001',
@@ -226,30 +226,30 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
         view = self.get()
         nodes = {n['id']: n for n in view['nodes']}
-        self.assertEqual(list(nodes), ['1', '2.criteria', '3.1', '3.2', '3.sync', '3.plan.gpt', '3.plan.gemini',
+        self.assertEqual(list(nodes), ['1', '2.criteria', '3.1', '3.2', '3.sync', '3.plan.gpt',
                                        '3.plan', '3.3', '3.4', '3.mutants', '3.mutation', '3.5.debug', '3.5.audit', '3.5',
-                                       '3.exit.gpt', '3.exit.gemini', '3.exit', '4'])
+                                       '3.exit.gpt', '3.exit', '4'])
         self.assertEqual([(r['round'], r['stage'], r['passed']) for r in view['collab']['assurance']],
                          [(rnd, stage, True) for rnd in (2, 3) for stage in ('scenarios', 'mutation')])
         self.assertIn('检出', nodes['3.mutation']['progress']['summary'])
         reviews = view['collab']['reviews']
         self.assertEqual([(r['stage'], r['verdict']) for r in reviews],
                          [('plan','FAIL'), ('plan','PASS'), ('exit','FAIL'), ('plan','PASS'), ('exit','PASS')])
-        self.assertEqual([i['reviewer'] for i in reviews[0]['issues']], ['gpt','gemini'])
-        self.assertEqual(reviews[2]['reports']['gpt']['verdict'], 'PASS')
+        self.assertEqual([i['reviewer'] for i in reviews[0]['issues']], ['gpt'])
+        self.assertEqual(reviews[2]['reports']['gpt']['verdict'], 'FAIL')
         self.assertEqual(reviews[2]['reports']['gpt']['model'], 'gpt-fixture')
-        self.assertEqual(nodes['3.exit.gemini']['progress']['model'], 'gemini-fixture')
+        self.assertEqual(nodes['3.exit.gpt']['progress']['model'], 'gpt-fixture')
         self.assertEqual(reviews[2]['issues'][0]['action'], '补充断言')
         self.assertEqual(reviews[2]['issues'][0]['severity'], 'P1')
         self.assertEqual(reviews[2]['issues'][0]['scenario_id'], 'SC-001')
         self.assertEqual(view['collab']['batches'], [])
-        for key in server.collab.REVIEW_STEPS:
+        for key in server.collab.REVIEW_STEPS.keys() & nodes.keys():
             self.assertEqual(nodes[key]['progress']['verdict'], 'PASS')
         for secret in ('私有', 'basis_hash', 'evidence_refs', 'paired-reviews.json'):
             self.assertNotIn(secret, json.dumps(reviews, ensure_ascii=False))
         self.assertFalse(any('3.plan' in f['path'] or '3.exit' in f['path'] for f in view['files']))
         self.assertEqual([loop['origin'] for loop in view['loops']], ['plan','exit'])
-        self.assertIn(['3.plan.gpt', '3.plan.gemini'], view['loops'][0]['steps'])
+        self.assertIn(['3.plan.gpt'], view['loops'][0]['steps'])
         self.assertTrue(all(loop['closed'] for loop in view['loops']))
         calls = self.get('/api/interactions')['items']
         self.assertEqual([r['task'] for r in calls if r['task'] in server.collab.ASSURANCE_STEPS],
@@ -261,7 +261,10 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(batch, ['3.' + loop['origin'], '3.1', '3.2'])
         self.assertIn('3.exit', [m['source'] for m in calls[-1]['materials']])
         actors = {r['actor']: r['usage']['jobs'] for r in self.get('/api/metrics')['actors']}
-        self.assertEqual((actors['gpt'], actors['gemini']), (5, 5))
+        self.assertEqual(actors['gpt'], 5)
+        self.assertNotIn('gemini', actors)
+        self.assertNotIn('gemini', json.dumps([view, calls], ensure_ascii=False).lower())
+        self.assertTrue(all(list(r['reports']) == ['gpt'] for r in reviews))
         self.assertEqual((actors['criteria'], actors['mutants']), (1, 2))
         self.assertEqual(self.get('/api/quality')['review']['votes'], [])
         first, second = self.get('/api/comparisons')['items']

@@ -504,7 +504,7 @@ def snapshot(block):
         plan_ready = (state["status"] == "READY" and tasks.get("3.sync", {}).get("status") == "DONE"
                       and tasks.get("3.3", {}).get("status") == "PENDING"
                       and (not collab.paired(state) or all(tasks["3.plan." + name]["status"] == "PENDING"
-                                                          for name in collab.REVIEWERS)))
+                                                          for name in collab.reviewers(state))))
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 flow=flow, **extra,
                 demo=(block / "DEMO_ONLY.txt").is_file(), status=state["status"],

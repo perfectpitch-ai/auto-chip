@@ -57,7 +57,7 @@ class CustomWorkflow(unittest.TestCase):
         path = self.block/'config/project.yaml'
         a.write_config(path, dict(a.read_config(path), max_agent_calls=80, max_storage_bytes=200_000_000))
 
-    def test_yaml_only_profile_runs_both_pairs_and_recovers_after_pause(self):
+    def test_yaml_only_profile_runs_both_gpt_reviews_and_recovers_after_pause(self):
         self.assertIn('small-ip', ids(self.framework))
         self.initialize()
         self.assertEqual(self.invoke('status')['workflow_id'], 'small-ip')
@@ -81,8 +81,10 @@ class CustomWorkflow(unittest.TestCase):
         self.assertEqual(completed['status'], 'COMPLETE')
         self.assertEqual(completed['acceptance']['acceptance_status'], 'PASS')
         self.assertNotIn('1', self.backend.agent_calls)
-        for key in ('2.criteria', '3.plan.gpt', '3.plan.gemini', '3.5.audit', '3.exit.gpt', '3.exit.gemini'):
+        for key in ('2.criteria', '3.plan.gpt', '3.5.audit', '3.exit.gpt'):
             self.assertEqual(self.backend.agent_calls.count(key), 1)
+        self.assertNotIn('gemini', a.canonical(doctor['handoffs']))
+        self.assertFalse(any(k.endswith('.gemini') for k in completed['tasks']))
         self.assertEqual(completed['tasks']['3.mutation'], 'DONE')
         ctl = self.controller()
         self.assertEqual(a.read_json(ctl.run_dir/'manifest.json')['workflow_id'], 'small-ip')

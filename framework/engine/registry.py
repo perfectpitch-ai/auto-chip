@@ -6,8 +6,7 @@ from .recipes import require
 
 # Each permission corresponds to a role or evidence contract. A derived file
 # cannot replace a classic review with a dual diagnosis, or omit a required gate.
-PAIRS = {'plan_pair', 'exit_pair'}
-GROUPS = PAIRS | {'plans', 'drafts', 'plan_review', 'implement', 'finalize', 'authors', 'result_review'}
+GROUPS = {'plans', 'drafts', 'plan_review', 'implement', 'finalize', 'authors', 'result_review'}
 BRANCHES = {'debug': collaboration.DEBUG, 'audit': collaboration.AUDIT}
 COMPONENTS = {
     'input': ('common', input_check, input_check.definitions),

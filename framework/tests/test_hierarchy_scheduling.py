@@ -82,8 +82,8 @@ class Scheduling(unittest.TestCase):
         body = child[1]['loop']
         body.remove('mutants')
         body.remove('mutation')
-        body.remove({'parallel': 'plan_pair'})
-        body.remove({'parallel': 'exit_pair'})
+        body.remove('plan_pair')
+        body.remove('exit_pair')
         child[1]['loop'][0] = 'authors'
         parent = Workflow('hierarchical').sequence
         parent[1]['sequence'] = child

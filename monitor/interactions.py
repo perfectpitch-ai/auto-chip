@@ -118,7 +118,7 @@ def _feedback(read, sha):
 def _decision(entry, dual=False, paired=False):
     action = entry["action"]
     if entry.get("stage") in collab.REVIEW_GATES and action == "advance":
-        return "双方通过，进入构建" if entry["stage"] == "3.plan" else "双方通过，进入验收交付"
+        return "方案评审通过，进入构建" if entry["stage"] == "3.plan" else "出口校验通过，进入验收交付"
     if paired and entry.get("stage") == "3.5" and action == "advance":
         return "执行检查达标，进入出口一致性校验"
     if entry.get("stage") in collab.UNIT_STEPS and action == "advance":
@@ -179,7 +179,7 @@ def _handoffs(state, task, step):
     elif step == "3.mutation":
         labels = {"3.mutants": "变异方案已核对"}
     elif state.get("flow") in collab.FLOWS and step == "3.3":
-        labels = {"3.sync": "双方 Ready，工程已锁定", "3.plan": "方案评审双方通过"}
+        labels = {"3.sync": "双方 Ready，工程已锁定", "3.plan": "方案评审通过"}
     elif step in collab.REVIEW_SEATS:
         labels = {"3.sync": "双方 Ready，工程已锁定", "3.5": "执行检查达标"}
     elif state.get("flow") in collab.FLOWS and step in ("3.5.debug", "3.5.audit"):
@@ -253,8 +253,8 @@ class Interactions:
                 for peer in collab.AUTHORS:
                     materials.append(dict(source=peer, name="本轮留言与 Ready 状态", signal=True))
             elif key in collab.REVIEW_GATES:
-                expected = ["双方结论与全部问题", "通过或返修"]
-                for name in collab.REVIEWERS:
+                expected = ["评审结论与全部问题", "通过或返修"]
+                for name in collab.reviewers(state):
                     peer = key + "." + name
                     if state["tasks"].get(peer, {}).get("status") == "DONE":
                         materials.append(dict(source=peer, name=collab.REVIEW_STEPS[peer] + "报告", signal=True))
@@ -324,7 +324,7 @@ class Interactions:
                         kind = "feedback"
                         failed = next((r for r in reversed(collab.reviews(state)) if r["verdict"] == "FAIL"), None)
                         source = "3." + failed["stage"] if failed else "system"
-                        label = "双模型评审反馈"
+                        label = "评审反馈"
                         if failed:
                             label = f'{collab.REVIEW_GATES[source]} · 收到 {len(failed["issues"])} 项问题'
                             decision = next((d for d in reversed(state.get("decisions", []))

@@ -30,14 +30,12 @@ def doctor(block, flow=None):
     workflow_id=controller.selected_flow(flow, cfg)
     flow=profile(workflow_id, FRAMEWORK)
     program=controller._compile(workflow_id, cfg)
-    if program.paired_reviews and cfg['workflow'].get('max_parallel_agents', 1) < 2:
-        problems.append('双审要求 max_parallel_agents 至少为 2')
     try:
         agent_runner.check_review_models(cfg, flow, paired_reviews=program.paired_reviews)
     except HarnessError as exc:
         problems.append(str(exc))
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
-                                                           check_reviewers=flow=='classic' or program.paired_reviews)]
+                                                           check_reviewers=flow=='classic')]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
     options=cfg['project'].get('assurance',{})
     if options.get('isolation') or cfg['agents'].get('reviewer_models'):
@@ -100,7 +98,7 @@ def main(argv=None):
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
             command.add_argument('--upgrade-reviews-from', type=Path, metavar='OLD_FRAMEWORK',
-                                 help='仅在独立 collab 方案双审返修耗尽时，核对旧框架目录并以新评审程序继续。配合 --route replan-both')
+                                 help='仅在独立 collab 方案评审返修耗尽时，核对旧框架目录并以新评审程序继续。配合 --route replan-both')
             command.add_argument('--retry',action='store_true',help='创建新尝试；不使用同一个已结束外部作业')
             command.add_argument('--route',choices=['replan-design','replan-verification','replan-both','replan-interface','retest','repair-design','repair-verification'])
             command.add_argument('--issue',help='人工追加轮次所针对的问题 ID')

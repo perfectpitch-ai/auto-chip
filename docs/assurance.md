@@ -1,6 +1,6 @@
 # 严格验收与独立评估
 
-用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时 `--flow collab`、`--flow hierarchical`、`--flow dual` 均会被拒绝。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 与 Gemini 双审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
+用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时 `--flow collab`、`--flow hierarchical`、`--flow dual` 均会被拒绝。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 单席评审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
 
 ## 启用
 
@@ -146,7 +146,7 @@ python3 -B framework/benchmark.py --block blocks/run_a --block blocks/run_b --bl
 <a id="collab-scenarios"></a>
 ## 独立 collab 的验收场景和变异
 
-启用双审时，程序先核对文件及版本，`2.criteria` 独立检查条款语义。其 `input_review.sources` 必须逐项列出所有获准的原始文档与附图，`input_review.conclusion` 记录结论。需要修改原文时使用 `resume --accept-changes --resolution` 说明处理原因并重建基线。保留原意时用 `resume --retry --resolution` 说明定位依据，重新进行独立核查。未通过前作者不能启动。
+启用评审时，程序先核对文件及版本，`2.criteria` 独立检查条款语义。其 `input_review.sources` 必须逐项列出所有获准的原始文档与附图，`input_review.conclusion` 记录结论。需要修改原文时使用 `resume --accept-changes --resolution` 说明处理原因并重建基线。保留原意时用 `resume --retry --resolution` 说明定位依据，重新进行独立核查。未通过前作者不能启动。
 
 `2.criteria` 在作者开始前为每个必验条款至少定义一个场景。项目可以在 `config/workflow.yaml` 指定必须原样保留的场景。以下示例假定输入的第 12 行确实规定了这一行为。
 
@@ -161,6 +161,6 @@ required_scenarios:
 ```
 
 - 场景清单 `contracts/criteria.json` 随基线冻结。验证作者首次 Ready 时提交 `contracts/scenario-map.json`，一一绑定场景和检查、激励行与判定行。修复可更新源码行号，不能换掉检查。正常回归每份 `vcs/simulate.log` 在结束前按场景输出一次 `HARNESS_SCENARIO SC-901 CHK-001 1`。最后一项是真正执行比较的次数，必须为正。条款见证 `HARNESS_WITNESS` 仍按原配置执行。
-- 两席分别按 P0、P1、P2 分级。方案中绑定具体场景的 P1 实测疑点保存在 `feedback/probes.json`，返修时继续保留。冻结清单指定 1 到 5 项变异，另加每个实测疑点。独立角色在 `contracts/mutants.json` 只提交单行 RTL 受限表达式替换。调度器使用相同 TB 和首个通过的配置与种子。正常回归仍按全部组合核查场景。无回归矩阵时只绑定命令与种子，报告标记为 `command_seed_only`。
+- GPT 按 P0、P1、P2 分级。方案中绑定具体场景的 P1 实测疑点保存在 `feedback/probes.json`，返修时继续保留。冻结清单指定 1 到 5 项变异，另加每个实测疑点。独立角色在 `contracts/mutants.json` 只提交单行 RTL 受限表达式替换。调度器使用相同 TB 和首个通过的配置与种子。正常回归仍按全部组合核查场景。无回归矩阵时只绑定命令与种子，报告标记为 `command_seed_only`。
 - `evidence/scenarios.json` 记录逐项实测位置，`evidence/mutation.json` 记录各故障的证据和检出检查。只有有效比较失败计为 `KILLED`。全过表示该变异存活（`SURVIVED`），须加强验证或核查等价性。返修保留仍能应用的有效变异，重新执行正常回归和变异。编译错误（`INVALID`）允许重新出题一次，工具异常或证据不全（`ERROR`）暂停核对。失败批次保存在 `batches/`。
-- 当前变异执行需要内置 VCS 适配器。退出前须逐点独审和双席确认检出的确是目标故障。实测标记与有限数量的变异不能证明不存在其他漏测。阶段 4 重算冻结证据，报告中查 `assurance.scenarios_and_mutations`。
+- 当前变异执行需要内置 VCS 适配器。退出前须逐点独审并由 GPT 确认检出的确是目标故障。实测标记与有限数量的变异不能证明不存在其他漏测。阶段 4 重算冻结证据，报告中查 `assurance.scenarios_and_mutations`。

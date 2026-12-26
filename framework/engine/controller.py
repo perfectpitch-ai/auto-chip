@@ -23,7 +23,8 @@ from engine.nodes import verification, collaboration, hierarchical, paired
 from .state import RunState
 from .executor import Executor
 
-CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.yaml.example'}
+CLI_PROFILES = {'ppaibb-gpt': 'cli.ppaibb-gpt.yaml.example',
+                'ppaibb-gemini': 'cli.ppaibb-gemini.yaml.example'}
 
 
 def _initialize_cli(block, framework, profile):
@@ -103,7 +104,7 @@ class Controller(RunState, Executor):
         program = Workflow(workflow_id, config.get('sequence'), framework=self.framework, handoffs=config.get('handoffs'),
                            paired_reviews=not self.owner and config.get('paired_reviews', True))
         if config.get('required_scenarios') and not program.paired_reviews:
-            raise a.HarnessError('所选工作流不能关闭 required_scenarios 要求的独立双审')
+            raise a.HarnessError('所选工作流不能关闭 required_scenarios 要求的独立评审')
         return program
 
     @property
@@ -161,8 +162,6 @@ class Controller(RunState, Executor):
         flow = profile(workflow_id, self.framework)
         agent_runner.check_review_models(cfg, flow)
         self.program = self._compile(workflow_id, cfg)
-        if self.program.paired_reviews and cfg['workflow'].get('max_parallel_agents', 1) < 2:
-            raise a.HarnessError('双审要求 max_parallel_agents 至少为 2')
         if cfg['project']['framework_version'] != VERSION:
             raise a.HarnessError('Block 固定的框架版本不匹配')
         baseline = a.snapshot(self.block, cfg, flow=flow, workflow_id=workflow_id)

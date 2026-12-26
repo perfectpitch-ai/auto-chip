@@ -6,7 +6,7 @@ phases:
   设计与验证协作:
     - parallel: authors
     - sync
-    - parallel: plan_pair
+    - plan_pair
   工程验证:
     - eda
     - mutants
@@ -14,7 +14,7 @@ phases:
   最终验收与交付:
     - switch: {FAIL: debug, PASS: audit}
     - resolve
-    - parallel: exit_pair
+    - exit_pair
     - delivery
 
 repair_from: authors

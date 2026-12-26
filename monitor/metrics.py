@@ -326,7 +326,7 @@ class Metrics:
             if collaborative and "3.5.audit" in ids:
                 extra.append("auditor")
             if collab.paired(state):
-                extra.extend(collab.REVIEWERS)
+                extra.extend(collab.reviewers(state))
             if collab.assured(state):
                 extra.extend(("criteria", "mutants"))
             if flow == "hierarchical":

@@ -338,17 +338,37 @@ function createAuditView() {
 const pairNames = {gpt:'GPT',gemini:'Gemini'};
 const pairTitles = {plan:'方案评审',exit:'出口一致性校验'};
 
+// 以当前运行的任务决定席位，不按收到的报告数猜测，旧双席仍需收齐两份报告。
+function reviewSeats(view,stage) {
+  return Object.keys(pairNames).filter(k=>view.nodes.some(n=>n.id==='3.'+stage+'.'+k));
+}
+
+function reviewTitle(view) {
+  return reviewSeats(view,'plan').length===2 ? '双模型评审' : 'GPT 单席评审';
+}
+
+function reviewParents(view) {
+  const edges = {'3.3':['3.plan'], '4':['3.exit']};
+  for (const [stage,source] of [['plan','3.sync'],['exit','3.5']]) {
+    const key = '3.'+stage;
+    edges[key] = reviewSeats(view,stage).map(k=>key+'.'+k);
+    for (const seat of edges[key]) edges[seat] = [source];
+  }
+  return edges;
+}
+
 function currentReview(view,stage) {
   const node = id => view.nodes.find(n=>n.id==='3.'+stage+id);
   const verdict = node('')?.progress?.verdict;
   if (!verdict) return;
   return [...view.collab.reviews].reverse().find(r=>r.verdict===verdict && r.stage===stage && r.round===view.collab.round &&
-    Object.keys(pairNames).every(k=>r.reports[k]?.attempt===node('.'+k)?.attempt));
+    reviewSeats(view,stage).every(k=>r.reports[k]?.attempt===node('.'+k).attempt));
 }
 
 // 合成样例按实际轮次回放。方案未通过的那一轮不能显示已运行仿真。
 function pairedReplay(view) {
   const rounds = [{'1':'thinking'}], returns = [];
+  const review = stage=>Object.fromEntries(reviewSeats(view,stage).map(k=>['3.'+stage+'.'+k,'thinking']));
   if (view.collab.assurance) rounds.push({'2.criteria':'thinking'});
   const loops = view.loops.filter(loop=>loop.kind==='repair' && loop.closed);
   function repair() {
@@ -360,7 +380,7 @@ function pairedReplay(view) {
     const reports = view.collab.reviews.filter(r=>r.round===round);
     const plan = reports.find(r=>r.stage==='plan');
     if (!plan) continue;
-    rounds.push({'3.plan.gpt':'thinking','3.plan.gemini':'thinking'},{'3.plan':'deciding'});
+    rounds.push(review('plan'),{'3.plan':'deciding'});
     if (plan.verdict==='FAIL') { repair(); continue; }
     const audited = view.collab.audits.some(r=>r.round===round);
     rounds.push({'3.3':'checking'},{'3.4':'testing'});
@@ -373,7 +393,7 @@ function pairedReplay(view) {
     rounds.push({[audited ? '3.5.audit' : '3.5.debug']:'thinking'},{'3.5':'deciding'});
     const exit = reports.find(r=>r.stage==='exit');
     if (!exit) { repair(); continue; }
-    rounds.push({'3.exit.gpt':'thinking','3.exit.gemini':'thinking'},{'3.exit':'deciding'});
+    rounds.push(review('exit'),{'3.exit':'deciding'});
     if (exit.verdict==='FAIL') repair();
   }
   return {rounds,returns};
@@ -391,7 +411,8 @@ function pairCard(view,stage,record) {
   if (record?.issues.length) heading.append(el('span','',record.issues.length+' 条问题'));
   card.append(heading);
   const seats = el('div','pair-seats');
-  for (const [key,name] of Object.entries(pairNames)) {
+  for (const key of reviewSeats(view,stage)) {
+    const name = pairNames[key];
     const seat = node(gate+'.'+key);
     const report = record?.reports[key];
     const status = report?.verdict || seat.progress.verdict;
@@ -428,14 +449,18 @@ function showPairs(view,pane) {
   $('reviews-entry').hidden = !records || pane!=='all';
   panel.hidden = pane!=='reviews';
   if (!records) {
-    panel.textContent = '此运行没有双模型评审步骤。';
+    panel.textContent = '此运行没有方案评审和出口校验步骤。';
     return;
   }
+  const label = reviewTitle(view);
+  $('reviews-tab').textContent = $('reviews-entry').querySelector('strong').textContent = label;
+  panel.setAttribute('aria-label',label+'与反馈');
   $('reviews-now').textContent = Object.entries(pairTitles).map(([stage,title])=>
     title+' · '+view.nodes.find(n=>n.id==='3.'+stage).progress.summary).join('　');
   if (panel.hidden) return;
   const title = el('div','cs-head');
-  title.append(el('h2','','双模型评审'),el('span','','GPT 和 Gemini 分别核对，双方都通过才能继续。'));
+  title.append(el('h2','',label),el('span','',reviewSeats(view,'plan').length===2 ?
+    'GPT 和 Gemini 分别核对，双方都通过才能继续。' : '方案评审和出口一致性校验均由 GPT 独立完成。'));
   panel.replaceChildren(title);
   if (view.collab.assurance) {
     const results = el('article','cs-card');
