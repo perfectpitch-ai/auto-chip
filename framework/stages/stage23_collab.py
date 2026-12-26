@@ -45,7 +45,8 @@ behavior 和引用逐项核查本侧，补齐实现、方案、激励与有效�
 放弃本侧认领并保持本侧工程，discuss 继续讨论且必须 ready=false。未被任何人认领的问题会阻止
 整批复验。有必要时通过消息协商分工。首次无批次时 actions 为空。
 若有 /input/feedback/paired-review.json，逐项处理两席汇总的方案或出口缺口，核实原文后独立修正本侧，
-并在同步消息中说明每项处置和理由。不要把双审反馈编号填入 actions，它和调试批次分开。
+按 batches 的 issue_indexes（从零开始）统一修复同一根因，全工程搜索共用过程和相同调用模式，一并核对未点名的同类场景，
+保留已有检查，避免逐轮补同类遗漏。按 feedback/resolution.json 的人工意见复核，在同步消息中说明处置、影响范围与例外。不要把双审反馈编号填入 actions，它和调试批次分开。
 若旧调试批次和新方案双审反馈同时存在，actions 的 no_change 只针对此前调试问题。
 本侧另有明确指定本侧或双方的阻塞修复时，可为该修复改工程，必须在 message 写明双审的
 原始 requirement_id 或 scenario_id 及对应改动。不要为了改工程而认领无关问题。
@@ -214,6 +215,8 @@ def preflight(ctx, item):
         if ctx.state['tasks'][SYNC].get('frozen') != eda_runner.source_fingerprint(ctx.state):
             raise a.HarnessError('工程与双方 Ready 时版本不一致')
         _check_sources(ctx)
+        if item['id'] in paired.PAIRED_SEATS:
+            paired.review_delta.attach(ctx, item)
         if item['id'] == '3.3' and ctx.program.paired_reviews:
             paired.require_pass(ctx, ctx.state, 'plan')
         if item['id'] == AUDIT and ctx.program.paired_reviews:
@@ -476,6 +479,10 @@ def resume_route(ctx, route, resolution):
             raise a.HarnessError('请先完成输入检查')
         collab = ctx.state['collab']
         collab['discussions'] = 0
+        if wait.get('task_id') in paired.DECISIONS and collab.get('reviews'):
+            latest = collab['reviews'][-1]
+            if latest['verdict'] == 'FAIL' and wait['task_id'] == '3.' + latest['stage']:
+                paired.prepare_repair(ctx, latest)
         if not _batch(ctx.state):
             collab.pop('evidence', None)
             collab.pop('source_files', None)

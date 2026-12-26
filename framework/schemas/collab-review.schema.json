@@ -34,6 +34,8 @@
             "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"}
           },
           "suggested_side": {"enum": ["design", "verification", "both"]},
+          "mechanism_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"},
+          "change_reason": {"type": "string", "minLength": 1, "maxLength": 600},
           "problem": {"type": "string", "minLength": 1, "maxLength": 1200},
           "action": {"type": "string", "minLength": 1, "maxLength": 800},
           "evidence_refs": {

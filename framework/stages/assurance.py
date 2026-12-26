@@ -244,7 +244,17 @@ def current(ctx, state):
         return _read(ctx.block, state, name)
 
     criteria = bound(CRITERIA, '2.criteria')
-    collab_criteria.validate(ctx.block, state, state['tasks']['2.criteria'], criteria)
+    # An explicitly migrated review keeps the exact original criteria receipt.
+    # Validate it at its issuing epoch while using the current inputs and deps.
+    original = state
+    upgrade = state['collab'].get('review_upgrade')
+    if upgrade:
+        if (upgrade['criteria_sha'] != state['artifacts'][CRITERIA]['sha256']
+                or upgrade['to_framework'] != state['baseline']['framework_hash']
+                or upgrade['retained_epoch'] + 1 != state['epoch']):
+            raise a.HarnessError('评审升级后冻结场景或基线不一致')
+        original = dict(state, epoch=upgrade['retained_epoch'])
+    collab_criteria.validate(ctx.block, original, state['tasks']['2.criteria'], criteria)
     mapping = bound(MAPPING, '3.2')
     check_mapping(ctx.block, state, state['artifacts'])
     seen = collab_criteria.check_execution(ctx.block, state, criteria, mapping)

@@ -95,6 +95,8 @@ def main(argv=None):
             command.add_argument('--unit',help='hierarchical 恢复指定子模块，其余子线保留检查点')
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
+            command.add_argument('--upgrade-reviews-from', type=Path, metavar='OLD_FRAMEWORK',
+                                 help='仅在独立 collab 方案双审返修耗尽时，核对旧框架目录并以新评审程序继续。配合 --route replan-both')
             command.add_argument('--retry',action='store_true',help='创建新尝试；不使用同一个已结束外部作业')
             command.add_argument('--route',choices=['replan-design','replan-verification','replan-both','replan-interface','retest','repair-design','repair-verification'])
             command.add_argument('--issue',help='人工追加轮次所针对的问题 ID')
@@ -130,7 +132,7 @@ def main(argv=None):
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
                     result=scheduler.run(args.max_steps, until_stage=args.until_stage, flow=args.flow)
-                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,unit=args.unit)
+                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,unit=args.unit,upgrade_reviews_from=args.upgrade_reviews_from)
                 elif args.command=='archive':
                     if not scheduler.state:raise HarnessError('尚未启动')
                     result=clean(block,scheduler.state,args.apply)

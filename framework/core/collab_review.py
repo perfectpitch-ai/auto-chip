@@ -98,6 +98,8 @@ def validate(block, state, task, value):
     if set(coverage) != set(matrix) or any(
             sorted(coverage[key]) != sorted(row['checks']) for key, row in matrix.items()):
         raise a.HarnessError('评审须核对本轮验收矩阵全部条款与检查映射')
+    from . import review_delta
+    review_delta.validate_context(store, available, value, blocking)
     lines = _lines(store, available, value)
     refs = [lines[ref] for ref in value['evidence_refs']]
     paths = {path for path, _, _ in refs}

@@ -65,6 +65,53 @@ class CollabReviewTests(unittest.TestCase):
                 for failure in (True, False):
                     self.check(self.report(f'3.{phase}.{seat}', failure))
 
+    def collect(self, packet, report=None):
+        name = 'contracts/' + self.task['id'] + '.json'
+        self.task.update(role=self.task['id'] + '-e0-a2', outputs=[name])
+        self.state.update(run_id='run-review')
+        self.state['baseline'].update(configs=dict(project=dict(max_submission_bytes=102400)))
+        outbox = self.block/'outbox'
+        if report is not None:
+            a.write_json(outbox/name, report)
+        return a.collect(self.block, Path(__file__).resolve().parents[1], self.state, self.task, packet, outbox)
+
+    def test_receipt_binds_only_this_seat_and_replays_as_full_packet(self):
+        for phase in ('plan', 'exit'):
+            for seat in ('gpt', 'gemini'):
+                name = f'3.{phase}.{seat}'
+                report = self.report(name, failure=True)
+                receipt = dict(status='COMPLETE', notes='有阻塞项')
+                record = self.collect(receipt, report)
+                path = 'contracts/' + name + '.json'
+                packet = dict(receipt, task_id=name, role_id=name+'-e0-a2', attempt=2,
+                              basis_hash=report['basis_hash'], review=None,
+                              artifacts=[dict(name=path, path=path, kind='contract')])
+                self.assertEqual(record['packet'], packet)
+                self.assertEqual(self.collect(packet), record)
+                self.assertEqual(set(receipt), {'status', 'notes'})
+                for edit in [dict(task_id='3.2'), dict(role_id='wrong'), dict(attempt=1), dict(basis_hash='0'*64)]:
+                    with self.assertRaisesRegex(a.HarnessError, '身份或版本不匹配'):
+                        self.collect(dict(packet, **edit))
+
+    def test_receipt_rejects_partial_envelopes_and_stale_reports(self):
+        report = self.report()
+        receipt = dict(status='COMPLETE', notes='')
+        for response in [dict(status='COMPLETE'), dict(receipt, attempt=2), dict(receipt, status='PASS')]:
+            with self.assertRaises(a.HarnessError):
+                self.collect(response, report)
+        with self.assertRaisesRegex(a.HarnessError, '材料版本不匹配'):
+            self.collect(receipt, dict(report, basis_hash='0'*64))
+        self.task['id'] = '3.5.audit'
+        with self.assertRaisesRegex(a.HarnessError, '缺少字段'):
+            self.collect(receipt)
+
+    def test_receipt_preserves_blocked_status_without_claiming_a_report(self):
+        self.report()
+        record = self.collect(dict(status='BLOCKED', notes='SPEC 未定义'))
+        self.assertEqual(record['packet']['status'], 'BLOCKED')
+        self.assertEqual(record['packet']['notes'], 'SPEC 未定义')
+        self.assertEqual(record['artifacts'], {})
+
     def test_no_stale_or_incomplete_reports(self):
         report = self.report()
         for edit in (dict(task_id='3.plan.gemini'), dict(attempt=1), dict(basis_hash='0'*64),

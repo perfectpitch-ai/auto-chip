@@ -46,14 +46,17 @@ def _initialize_cli(block, framework, profile):
         stream.write(dumps(data))
 
 
+def framework_files(framework):
+    root = Path(framework)
+    return {str(p.relative_to(root)): a.digest(p.read_bytes())
+            for p in sorted(root.rglob('*')) if p.is_file()
+            and '__pycache__' not in p.parts and p.name not in ('file-manifest.json', 'base-launch.yaml', 'base-launch.json')
+            and p.relative_to(root).parts[0] != 'base'}
+
+
 def framework_hash(framework):
     """程序、角色、Schema 和模板均参与版本；缓存与产物不参与。"""
-    root = Path(framework)
-    return a.digest({str(p.relative_to(root)): a.digest(p.read_bytes())
-                     for p in sorted(root.rglob('*')) if p.is_file()
-                     and '__pycache__' not in p.parts and p.name not in ('file-manifest.json', 'base-launch.yaml', 'base-launch.json')
-                     and p.relative_to(root).parts[0] != 'base'
-                     })
+    return a.digest(framework_files(framework))
 
 
 class Controller:
@@ -561,11 +564,14 @@ class Controller:
         return self.summary()
 
     def resume(self, resolution=None, accept_changes=False, retry=False, route=None,
-               issue_id=None, extra_repairs=0, manual_feedback=None, unit=None):
+               issue_id=None, extra_repairs=0, manual_feedback=None, unit=None, *, upgrade_reviews_from=None):
         if not self.state:
             raise a.HarnessError('还没有运行状态')
         if self.state.get('unit_context') and not self.owner:
             raise a.HarnessError('请在父 Block 使用 resume --unit 指定子线')
+        if upgrade_reviews_from is not None and (unit or accept_changes or retry or extra_repairs
+                or issue_id or manual_feedback is not None or route != 'replan-both'):
+            raise a.HarnessError('评审升级仅与 --route replan-both 和 --resolution 配合使用')
         if unit:
             return hierarchical.resume_unit(self, unit, resolution, retry, route, issue_id, extra_repairs,
                                             accept_changes, manual_feedback)
@@ -598,7 +604,10 @@ class Controller:
             issue['total_limit'] = max(issue.get('total_limit', 3), issue['repairs']) + extra_repairs
             issue['stagnant_limit'] = max(issue.get('stagnant_limit', 2), issue['stagnant']) + extra_repairs
             issue['history'].append({'at': a.now(), 'human_extension': extra_repairs, 'reason': resolution})
-        if changed:
+        if upgrade_reviews_from is not None:
+            from .review_upgrade import resume
+            resume(self, upgrade_reviews_from, latest, resolution)
+        elif changed:
             if not accept_changes:
                 raise a.HarnessError('输入/配置/框架已变化，需要 --accept-changes')
             if any(not p['resolved'] and ('target' not in p or 'group' not in p)

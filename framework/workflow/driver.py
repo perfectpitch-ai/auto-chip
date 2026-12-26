@@ -253,6 +253,11 @@ class Runtime:
             yield baseline['scope_sha']
         for entry in state['artifacts'].values():
             yield entry['sha256']
+        data = state.get('collab') or {}
+        for entry in data.get('review_inputs', {}).values():
+            yield entry['sha256']
+        for snapshot in data.get('review_baselines', {}).values():
+            yield from snapshot['sources'].values()
         for task in state['tasks'].values():
             if (task.get('record') or {}).get('sha256'):
                 yield task['record']['sha256']

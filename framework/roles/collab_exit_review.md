@@ -17,9 +17,14 @@
 - P2 仅限 enhancement。现有证据已能区分规定行为，额外排列组合、等效覆盖、附加鲁棒性为建议，关联最相关场景，记录但不阻塞。不得因没有穷举所有交叉维度重复追加硬性要求。
 - 核对 evidence/scenarios.json、feedback/probes.json、contracts/mutants.json、evidence/mutation.json。从变异结果 evidence_refs 中查对应 vcs/simulate.log 的失败记录，原始失败日志与正常回归证据须区分。每个实测疑点必须有适用且真正破坏该行为的变异和实际失败的有效检查，关注无关错误先触发、计数未关联比较的情形。不得使用 empirical。存在 P0 或 P1 就 FAIL，无阻塞项才 PASS，允许保留 P2 建议。
 
+## 复审范围
+
+若有 feedback/review-context.json，先读 mode、changes 和本席历史。历史只作定位，引用须来自当前材料。同一失效机制统一填相同的短英文 mechanism_id，沿用本席既有编号。一次搜索所有同类路径和调用点，逐项列出全部受影响的场景。重开已关闭项、将 P2 升为阻塞项或改重等级，必须在 change_reason 写出新增证据、等效覆盖失效原因或可复核的新反例。避免重复同一条建议。
+出口始终对实际交付版本做全量独立核查。
+
 ## 交付一份 JSON
 
-只写 `/outbox/<任务的 outputs[0]>`，按 `/input/schemas/collab-review.schema.json` 生成。最终提交包 artifacts 仅列该文件，name 和 path 都用 outputs[0]，kind 为 contract，review 为 null。
+只写 `/outbox/<任务的 outputs[0]>`，按 `/input/schemas/collab-review.schema.json` 生成。最终响应仅写 {"status":"COMPLETE","notes":""}，阻塞时改用 BLOCKED 并写明理由。宿主生成外层提交包，报告自身仍须绑定下述版本字段。
 
 - task_id、attempt、basis_hash 从 `/input/task.json` 的 id、attempt、basis_hash 原样取值。summary 给出是否值得交付的理由，解释最关键的错误场景如何被实际判据发现或遗漏。全部发现写入 issues，无发现才填空数组。
 - coverage 是所有已核查条款及每个关联检查 ID 的映射，PASS 和 FAIL 均须完整。可在 /work 用 Python 批量整理索引、查阅行号，逐条核对后写入，无需逐项手抄或重写整份功能点报告。

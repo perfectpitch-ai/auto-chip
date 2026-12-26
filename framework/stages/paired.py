@@ -2,7 +2,7 @@
 import re
 
 from contracts import loads
-from core import artifacts as a, agent_runner, collab_review
+from core import artifacts as a, agent_runner, collab_review, review_delta
 from workflow.authorization import PAIRED_SEATS
 from . import ORIGINALS, task, assurance
 from .stage2_plan import DP, VP, ACC
@@ -106,6 +106,15 @@ def author_revision(block, state, side, message):
                for i in last['issues'])
 
 
+def prepare_repair(ctx, result):
+    review_delta.remember(ctx, result)
+    fields = ('reviewer', 'severity', 'category', 'scenario_id', 'requirement_id', 'check_ids',
+              'suggested_side', 'problem', 'action', 'mechanism_id', 'change_reason')
+    feedback = [{k: issue[k] for k in fields if k in issue} for issue in result['issues']]
+    ctx.artifact(FEEDBACK, a.canonical(dict(stage=result['stage'], round=result['round'], issues=feedback,
+                                            batches=review_delta.batches(result['issues']))))
+
+
 def resolve(ctx, item):
     from . import stage23_collab as collab
     from .stage3_verify import freeze_delivery
@@ -124,9 +133,8 @@ def resolve(ctx, item):
     ctx.artifact(REPORT, render(history))
     if result['verdict'] == 'FAIL':
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
-        fields = ('reviewer', 'severity', 'category', 'scenario_id', 'requirement_id', 'check_ids', 'suggested_side', 'problem', 'action')
-        feedback = [{k: issue[k] for k in fields} for issue in result['issues']]
-        ctx.artifact(FEEDBACK, a.canonical(dict(stage=phase, round=result['round'], issues=feedback)))
+        prepare_repair(ctx, result)
+        feedback = result['issues']
         reason = f"{label}未通过，合并 {len(feedback)} 条问题，双方修订后重新双审"
         failures = sum(r['stage'] == phase and r['verdict'] == 'FAIL' for r in history)
         limit = state['baseline']['configs']['workflow']['total_repair_limit']
@@ -137,6 +145,7 @@ def resolve(ctx, item):
                                        batch_id=archive.split('/')[-1]))
         collab._redispatch(ctx)
         return
+    review_delta.remember(ctx, result)
     if phase == 'plan':
         ctx.artifact(assurance.PROBES, a.canonical(assurance.probes(history)), item)
     if phase == 'plan' and FEEDBACK in state['artifacts']:

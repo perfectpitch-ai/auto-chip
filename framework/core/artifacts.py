@@ -448,6 +448,12 @@ def allowed_sources(state, task):
             raise HarnessError("缺少前置产物: " + key)
     from . import plan_history
     result.update(plan_history.sources(state, task))
+    from workflow.authorization import PAIRED_SEATS
+    if task['id'] in PAIRED_SEATS:
+        from .review_delta import CONTEXT
+        record = state.get('collab', {}).get('review_inputs', {}).get(task['id'])
+        if record and record['attempt'] == task['attempt']:
+            result[CONTEXT] = record['sha256']
     if state.get('flow') in ('collab', 'hierarchical') and task['id'] in ('3.1','3.2'):
         # 上轮执行证据已随旧工程失效。只把批次锁定的公开结果作为只读反馈交给双方。
         for name, sha in state['collab'].get('evidence', {}).items():
@@ -536,7 +542,7 @@ TB 用 $value$plusargs("HARNESS_MODE=%s", mode) 取模式。自检另读 HARNESS
 
 
 def submission_schema(framework, task):
-    """下发与收件共用同一合同。评审票只允许原有必填字段，或完整的逐项评审。"""
+    """归档提交的完整合同。评审票只允许原有必填字段，或完整的逐项评审。"""
     root = Path(framework) / "schemas"
     schema = read_json(root / "submission.schema.json")
     if task["kind"] == "review":
@@ -546,6 +552,33 @@ def submission_schema(framework, task):
         full = dict(review, required=list(fields))
         schema["properties"]["review"] = {"anyOf": [legacy, full]}
     return schema
+
+
+_RECEIPT_FIELDS = ('status', 'notes')
+
+
+def _agent_response_schema(framework, task):
+    """双审报告另有独立版本校验，模型的最终回复只需确认完成或阻塞。"""
+    from workflow.authorization import PAIRED_SEATS
+    schema = submission_schema(framework, task)
+    if task['id'] in PAIRED_SEATS:
+        schema['properties'] = {key: schema['properties'][key] for key in _RECEIPT_FIELDS}
+        schema['required'] = list(_RECEIPT_FIELDS)
+    return schema
+
+
+def _submission_packet(task, response):
+    """仅展开精确匹配的双审回执。旧包及混合格式按原样严格校验，绝不覆盖错误身份。"""
+    from workflow.authorization import PAIRED_SEATS
+    if (task['id'] not in PAIRED_SEATS or not isinstance(response, dict)
+            or response.keys() != set(_RECEIPT_FIELDS)):
+        return response
+    if len(task['outputs']) != 1:
+        raise HarnessError('双审席位须绑定唯一报告')
+    path = task['outputs'][0]
+    files = [dict(name=path, path=path, kind='contract')] if response['status'] == 'COMPLETE' else []
+    return dict(response, task_id=task['id'], role_id=task['role'], attempt=task['attempt'],
+                basis_hash=task['basis_hash'], artifacts=files, review=None)
 
 
 def prepare(block, framework, state, task):
@@ -623,7 +656,7 @@ def prepare(block, framework, state, task):
         template = Path(framework) / "templates" / Path(name).name
         if template.is_file():
             atomic_write(input_dir / "templates" / template.name, template.read_bytes())
-    write_json(input_dir / "schemas/submission.schema.json", submission_schema(framework, task))
+    write_json(input_dir / "schemas/submission.schema.json", _agent_response_schema(framework, task))
     schemas = ["acceptance", "observation", "task"]
     if state.get('flow') == 'hierarchical':
         if task['id'] == '2.split':
@@ -784,6 +817,7 @@ def check_contract(name, value, framework, block, state):
 
 
 def collect(block, framework, state, task, packet, outbox):
+    packet = _submission_packet(task, packet)
     validate(packet, submission_schema(framework, task))
     for key, expected in (("task_id", task["id"]), ("role_id", task["role"]), ("attempt", task["attempt"]), ("basis_hash", task["basis_hash"])):
         if packet[key] != expected:
