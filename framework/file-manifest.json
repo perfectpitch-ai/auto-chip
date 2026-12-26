@@ -641,8 +641,8 @@
     {
       "path": "stages/paired.py",
       "type": "script",
-      "sha256": "9d429a60d8386c209d83d3b2741f6e0b33b258d0c77902fe704a83863b6e8ee6",
-      "bytes": 7444
+      "sha256": "ffe7c9f7444a370f16274349a27eb26d178ead3252c01e0d6b52e5b8f0cb249c",
+      "bytes": 8141
     },
     {
       "path": "stages/plan_checks.py",
@@ -1025,8 +1025,8 @@
     {
       "path": "tests/test_paired_flow.py",
       "type": "test",
-      "sha256": "90d706fb8bdf2e397d0a479ce42a5e7931f213b9e1cfbce89f5b9295ecaa0913",
-      "bytes": 6850
+      "sha256": "5e6b2d23c9a2b481f748b59d3a0461fbfb09317ca58b1dbe1a37f94f3bb26ff3",
+      "bytes": 7249
     },
     {
       "path": "tests/test_parallel_agents.py",
@@ -1121,8 +1121,8 @@
     {
       "path": "workflow/controller.py",
       "type": "script",
-      "sha256": "01b71bc57b660c2057c9ae699300e7b104b4c96b956154b43af32c931c4b7f52",
-      "bytes": 39835
+      "sha256": "f3dde833b2effee6befb2816c5cd36e965956ef02644bf67e634acbf014c66b1",
+      "bytes": 39924
     },
     {
       "path": "workflow/driver.py",

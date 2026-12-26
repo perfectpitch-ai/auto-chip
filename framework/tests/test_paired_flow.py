@@ -108,6 +108,11 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(self.backend.regressions, 0)
         self.assertIsNone(self.s.state['approved_snapshot'])
         self.assertEqual(len(self.s.state['collab']['reviews']), 4)
+        summary = result['paired_reviews']
+        self.assertEqual(summary['rounds'][-1]['reviewers'], {'gpt': 'FAIL', 'gemini': 'PASS'})
+        self.assertEqual(summary['latest_issues'][0]['reviewer'], 'gpt')
+        self.assertIn('实际判定遗漏保持场景', Path(summary['report']).read_text())
+        self.assertEqual(len(a.read_json(self.s.run_dir/'interface/paired-reviews.json')), 4)
         with self.assertRaises(a.HarnessError):
             self.s.resume('强制仿真', route='retest')
         self.s.resume('修订后继续评审', route='replan-both')

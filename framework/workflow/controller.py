@@ -15,7 +15,7 @@ from .handoffs import HandoffError
 from core import VERSION, agent_runner, artifacts as a, collab_channel, plan_history, plan_recovery
 from .engine import Workflow, select_flow
 from .engine import FLOWS, DEFAULT_FLOW, definitions  # 保留原有 Python 调用入口
-from stages import stage2_plan, stage3_verify, stage23_collab, hierarchical
+from stages import stage2_plan, stage3_verify, stage23_collab, hierarchical, paired
 
 CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.yaml.example'}
 
@@ -686,6 +686,7 @@ class Controller:
                 result['flow'] = self.selected_flow()
             return result
         return {**({'hierarchy':hierarchical.summary(self.state)} if self.program.subflow else {}),
+                **(paired.summary(self) if self.program.paired_reviews else {}),
                 'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow, 'status':self.state['status'],
                 'tasks':{k:v['status'] for k,v in self.state['tasks'].items()}, 'wait':self.state['wait'],
                 'issues':self.state['issues'], 'counters':self.state['counters'],

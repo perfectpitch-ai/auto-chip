@@ -659,7 +659,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/mon
 | **完整冻结交付包与复现入口** | `blocks/dma_demo/delivery/<run_id>/` |
 | 方案、接口约定、执行与覆盖率、修复记录 | `blocks/dma_demo/runs/<run_id>/documents/` |
 | `collab` 独立审查 | `runs/<run_id>/interface/spec-audit.json` 保存本轮审查提交。通过后在 `runs/<run_id>/documents/独立功能点审查报告.md` 查看每轮结论与定位 |
-| `collab` 双审 | `runs/<run_id>/interface/` 下的 `3.plan.*.json` 和 `3.exit.*.json` 保存本轮报告。`batches/pair-*/result.json` 按次保留汇总，出口通过后 `documents/双审记录.md` 和 `interface/paired-reviews.json` 保存历次双审结果。交付时在 `Block验收报告.md` 的“必要检查与自检”中查看 `assurance.paired_reviews` |
+| `collab` 双审 | `runs/<run_id>/interface/` 下的 `3.plan.*.json` 和 `3.exit.*.json` 保存本轮报告。`batches/pair-*/result.json` 按次保留汇总，每次汇总时更新 `documents/双审记录.md` 和 `interface/paired-reviews.json`，含中途暂停的轮次。`status` 的 `paired_reviews.latest_issues` 单独列出最近一次双审意见，和原有 Debug 问题池分开。交付时在 `Block验收报告.md` 的“必要检查与自检”中查看 `assurance.paired_reviews` |
 | `collab` 协作记录 | 执行中可查看 `state/state.json` 的 `collab` 段。通过后在 `runs/<run_id>/documents/协作与根因分析报告.md` 查看异步消息与变更记录、共享白板、问题池、根因批次和最终复验结果 |
 | `dual` 和 `classic` 的对齐记录 | `blocks/dma_demo/runs/<run_id>/interface/` 下的 `alignment.json`。`classic` 另有 `plan-judge.json` 和 `plan-audit.json` |
 | 正式设计与验证工程代码 | `blocks/dma_demo/runs/<run_id>/engineering/` |

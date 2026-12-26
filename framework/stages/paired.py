@@ -6,6 +6,8 @@ from . import ORIGINALS, task
 from .stage2_plan import DP, VP, ACC
 
 FEEDBACK = 'feedback/paired-review.json'
+REPORT = 'docs/双审记录.md'
+HISTORY = 'contracts/paired-reviews.json'
 DECISIONS = {'3.plan', '3.exit'}
 FAMILIES = ('gpt', 'gemini')
 
@@ -93,6 +95,9 @@ def resolve(ctx, item):
     label = '方案评审' if phase == 'plan' else '出口一致性检查'
     archive = f"batches/pair-{phase}-a{item['attempt']}"
     ctx.artifact(archive + '/result.json', a.canonical(result))
+    # Keep the owner's report readable even when the repair limit stops the run.
+    ctx.artifact(HISTORY, a.canonical(history))
+    ctx.artifact(REPORT, render(history))
     if result['verdict'] == 'FAIL':
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
         fields = ('reviewer', 'requirement_id', 'check_ids', 'suggested_side', 'problem', 'action')
@@ -117,15 +122,27 @@ def resolve(ctx, item):
         require_pass(ctx, state, 'plan')
     ctx.decision_record(item, dict(action='advance', verdict='PASS', reason=label + '两席均通过'))
     if phase == 'exit':
-        ctx.artifact('contracts/paired-reviews.json', a.canonical(history), item)
-        ctx.artifact('docs/双审记录.md', render(history), item)
         freeze_delivery(ctx, item, submission_hash=a.digest(result))
     else:
         ctx.complete(item, a.digest(result))
 
 
+def summary(ctx):
+    """Keep review findings separate from the Debug and SPEC audit issue pool."""
+    history = ctx.state['collab'].get('reviews', [])
+    if not history:
+        return {}
+    return dict(paired_reviews={
+        'report': str(a.artifact_path(ctx.run_dir, REPORT)),
+        'rounds': [dict(stage=r['stage'], round=r['round'], verdict=r['verdict'],
+                        reviewers={key: v['verdict'] for key, v in r['reports'].items()},
+                        issue_count=len(r['issues'])) for r in history],
+        'latest_issues': history[-1]['issues'],
+    })
+
+
 def render(history):
-    lines = ['# 协作双审记录', '每轮两份独立报告均通过才可继续。原始报告见交付目录下的 interface/paired-reviews.json。']
+    lines = ['# 协作双审记录', '每轮两份独立报告均通过才可继续。原始报告见同一运行或交付目录下的 interface/paired-reviews.json。']
     for result in history:
         label = '方案评审' if result['stage'] == 'plan' else '出口一致性检查'
         lines.append(f"## 第 {result['round']} 轮 · {label} · {result['verdict']}")
