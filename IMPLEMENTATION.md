@@ -5,12 +5,12 @@
 | 入口 | 调用模块 | 负责的判断 |
 | --- | --- | --- |
 | `collab` 自主协作（默认） | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
-| [分层集成 `hierarchical`](docs/hierarchical.md) | `engine/nodes/hierarchical.py`、`capabilities/hierarchy_plan.py`、`capabilities/hierarchy_integration.py` | 子线调度、模块验收、顶层装配、黑盒场景追溯、批次回派和直修后重验 |
+| [分层集成 `hierarchical`](docs/hierarchical.md) | `engine/nodes/hierarchical.py`、`capabilities/verification/hierarchy_plan.py`、`capabilities/verification/hierarchy_integration.py` | 子线调度、模块验收、顶层装配、黑盒场景追溯、批次回派和直修后重验 |
 | `dual` 合并阶段 | `dual.py` | 复用两位作者、对齐任务、实现修复和 EDA 步骤，指定验证作者诊断 |
 | 阶段 1、方案提交、冻结重算 | `scope.py` | 输入摘要、条款适用性、门槛与组合 |
 | 角色派发与三组评审 | `agent_probe.py`、`agent_runner.py`、`model_proxy.py` | 隔离实测、路由与网关声明 |
 | 2.1 至 2.6 | `plan_history.py`、`plan_checks.py` | 增量底稿、分组累计差异、功能与接口对齐、评审范围和全量一致性 |
-| 2.4、2.5、3.5 | `review.py`、`issue_ballot.py` | 公共检查、专项、逐问题计票、定向复核 |
+| 2.4、2.5、3.5 | `capabilities/review/classic.py`、`issue_ballot.py` | 公共检查、专项、逐问题计票、定向复核 |
 | 3.3、3.4、3.5、4 | `quality.py`、`execution_matrix.py` | 端口和标记、配置与种子、执行证据、工具异常 |
 | `add-seeds`、3.4 | `seed_extension.py` | 确认旧证据可复用，追加作业并复核合并结果 |
 | 独立评估 | `benchmark.py` | 只读冻结工程，隔离运行对照组、变异或交叉组合 |
@@ -45,7 +45,7 @@
 
 ## 1. 运行流程与工程原理
 
-[三层架构与协议说明](framework/contracts/README.md)列出实际进程边界、9 个操作、快照恢复和后端切换规则。下文旧流程图侧重业务步骤。
+[三层架构与协议说明](framework/contracts/README.md)列出实际进程边界、9 个操作、快照恢复和后端切换规则。
 
 ### 1.1 角色与模块职责划分
 
@@ -54,39 +54,33 @@
 - **控制器（`controller.py`）**：全局状态的唯一写入者，负责锁管理、跨阶段调度、基线校验、检查点落盘与人工恢复。
 - **节点处理器（`engine/nodes/`）**：编排各自阶段内的具体步骤、条件分支与回环。
 - **执行器（`agent_runner.py` / `eda_runner.py`）**：各自内置容器隔离管理，负责拉起受限容器跑任务并收回结果与原始日志。
-- **评审计算器（`review.py`）**：纯规则计算模块，负责算分、计票、过滤受控反馈与统计同一问题的修复进展（不调用大模型）。
+- **评审计算器（`capabilities/review/classic.py`）**：纯规则计算模块，负责算分、计票、过滤受控反馈与统计同一问题的修复进展（不调用大模型）。
 - **产物与存储层（`artifacts.py`）**：负责内容寻址存储、白名单输入打包、提交校验、Schema 校验与文档渲染。
 
-**默认流程 `collab`** 让设计和验证作者分别对本侧方案与工程负责。作者可在任务执行时交换消息、更新白板和认领问题。双方同轮就绪后，调度器还要核对消息、白板和问题认领，通过后才执行工具。执行失败时由 Debug 查因。通过时由独立审查员复核 SPEC 与实现、检查和证据。两类问题通过同一个问题池按批修复。
+**默认流程 `collab`** 的四个业务阶段来自 [collab.yaml](framework/workflows/collab.yaml)。每个阶段保留内部任务编号，支持分步运行和检查点恢复。
 
 ```mermaid
 flowchart TD
-    I["1 输入检查"] --> D["3.1 设计方案与 RTL"]
-    I --> V["3.2 验证方案、验收矩阵与 TB"]
-    D <--> W["异步消息与共享白板"]
-    V <--> W
-    D --> S{"3.sync 共同就绪检查"}
-    V --> S
-    S -->|未读消息、待确认或未就绪| M["双方继续协作"]
-    M --> D
-    M --> V
-    S -->|双方就绪| B["3.3 构建、接口检查和自检"]
-    B -->|通过| T["3.4 仿真回归"]
-    B -->|失败| X["3.5.debug 只读分析根因"]
-    T -->|未过门槛| X
-    T -->|通过| G{"3.5 程序裁决"}
-    X --> G
-    G -->|需修复| P["Issue Pool 自主认领，整批提交"]
-    P --> M
-    G -->|通过| F["4 冻结交付"]
-    G -->|需人工处理| H["等待人工决定"]
-    S -->|未就绪次数达上限| H
+    I["需求与验收标准<br/>文件核验、语义检查和场景冻结"] --> A["设计与验证协作<br/>双作者并行、白板同步"]
+    A --> P{"方案双审均通过"}
+    P -->|是| B["工程验证<br/>构建、自检、回归、场景和变异实测"]
+    P -->|否| R["合并问题，确定返修范围"]
+    B -->|功能失败| X["日志定位或 Debug 归因"]
+    X --> R
+    B -->|通过| G{"最终验收与交付<br/>独立功能审查、问题核销、出口双审"}
+    G -->|有阻塞| R
+    G -->|全部通过| F["复核版本、冻结交付"]
+    R -->|责任明确| O["只派责任方，校验另一侧的原始提交"]
+    R -->|需协商| A
+    O -->|依赖、接口和白板未变| P
+    O -->|影响扩大| A
+    R -->|达到上限| H["暂停等待人工处理"]
 ```
 
 - `Controller.start` 按首次 `run --flow`、`workflow.flow`、默认值 `collab` 的顺序选择流程。要求三模型独立评审的 Block 只允许 `classic`。实际选择写入基线摘要和 `state.flow`，原始配置保留在 `baseline.configs`，`config.snapshot.json` 展示生效选择。没有 `flow` 的旧运行按 `classic` 恢复。
 - 两位作者各自读取获授权的 SPEC、约束、本侧材料和共享消息。双方可在一次调用中多次交流，最后提交本轮同步文件。详细字段与放行规则见[协作协议与执行条件](#collab-protocol)。
 - `3.sync` 汇总本轮两侧状态。若尚未共同就绪，双方下一轮可在 `feedback/thread.json` 读取本次基线内的协作消息。连续未就绪达到 `workflow.max_sync_rounds`（默认 6）时转人工。使用 `run --until-stage 2` 可在同步通过后、构建前返回。
-- 执行未过门槛时，`3.5.debug` 只读分析证据，提交 `contracts/debug-batch.json`。每个问题记录根因、检查点、引用证据和建议处理方。`3.5` 复算证据，将待修根因纳入问题池，双方都收到 `feedback/batch.json`。问题由作者自行认领，也可共同认领，按批次统一复验。
+- 执行未过门槛时，`3.5.debug` 只读分析证据，提交 `contracts/debug-batch.json`。每个问题记录根因、检查点、引用证据和建议处理方。`3.5` 复算证据，将待修根因纳入问题池，本轮参与返修的作者收到 `feedback/batch.json`。问题由作者自行认领，也可共同认领，按批次统一复验。
 
 **`dual` 流程** 保留阶段 2 的首版与对齐、阶段 3 的定稿与返修。
 
@@ -187,7 +181,7 @@ flowchart TD
   SDK --> Base[base]
 ```
 
-> 阶段 4 调用 `eda_runner.acceptance_gate` 只读核对证据，不会拉起 EDA 容器。两类执行器分别管理容器隔离。评审 Agent 由 `agent_runner.py` 运行，`review.py` 和 `issue_ballot.py` 负责计票、归因与反馈分发。
+> 阶段 4 调用 `eda_runner.acceptance_gate` 只读核对证据，不会拉起 EDA 容器。两类执行器分别管理容器隔离。评审 Agent 由 `agent_runner.py` 运行，`capabilities/review/classic.py` 和 `issue_ballot.py` 负责计票、归因与反馈分发。
 
 ### 2.2 从命令行到交付证据的主调用链
 
@@ -254,27 +248,36 @@ harness.py (main)
 | [engine/nodes/input_check.py](framework/engine/nodes/input_check.py) | `definitions`, `execute`, `on_error` | 编排 SPEC 与已启用可选文档检查，确保输入问题回补原文 |
 | [engine/nodes/collaboration.py](framework/engine/nodes/collaboration.py) | `author_tasks`, `gate_tasks`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
 | [tools/collab.py](framework/tools/collab.py) | 作者容器内的命令行工具 | 读取协作状态，提交消息、白板和认领操作 |
-| [capabilities/collab_channel.py](framework/capabilities/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
-| [capabilities/collab_workspace.py](framework/capabilities/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
-| [capabilities/collab_audit.py](framework/capabilities/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
-| [capabilities/collab_debug.py](framework/capabilities/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
+| [capabilities/agents/collab_channel.py](framework/capabilities/agents/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
+| [capabilities/agents/collab_workspace.py](framework/capabilities/agents/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
+| [capabilities/review/collab_audit.py](framework/capabilities/review/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
+| [capabilities/review/collab_debug.py](framework/capabilities/review/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
 | [engine/nodes/dual.py](framework/engine/nodes/dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
 | [engine/nodes/planning.py](framework/engine/nodes/planning.py) | `preflight`, `_alignment`, `_choose`, `finish_plan_review` | 双方交稿检查、对齐与分组返修、批准记录复用、实现前版本检查 |
 | [engine/nodes/plan_checks.py](framework/engine/nodes/plan_checks.py) | `alignment_issues`, `validate`, `feedback` | 校验独立判断、一致性检查与分侧反馈 |
-| [capabilities/plan_history.py](framework/capabilities/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
+| [capabilities/review/plan_history.py](framework/capabilities/review/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
 | [engine/plan_recovery.py](framework/engine/plan_recovery.py) | `collect_pending`, `attach_pending` | 人工指定方案返修时，按侧保留尚未关闭的问题编号、原始条款号、现象及可见位置。疑点仍须由独立评审逐项表决 |
 | [engine/nodes/verification.py](framework/engine/nodes/verification.py) | `execute`, `on_error`, `result_review`, `schedule_repair` | 编排实现与同侧修复、EDA 执行与异常交接、结果评审与修复计数 |
 | [engine/nodes/delivery.py](framework/engine/nodes/delivery.py) | `finish` | 核对冻结快照与当前视图一致性，生成报告与交付包并置 `COMPLETE` |
-| [capabilities/agent_auth.py](framework/capabilities/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
-| [capabilities/agent_runner.py](framework/capabilities/agent_runner.py) | `run`, `cli_command`, `execute_task`, `execute_parallel`, `execute` | CLI 选择、显式角色会话、并发执行、授权挂载、容器隔离与提交收集 |
-| [capabilities/eda_runner.py](framework/capabilities/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
+| [capabilities/agents/agent_auth.py](framework/capabilities/agents/agent_auth.py) | `validate_config`, `credential`, `base_url` | 在配置入库前校验认证字段，按需解析宿主机上的专用凭据，核对网关地址 |
+| [capabilities/agents/agent_runner.py](framework/capabilities/agents/agent_runner.py) | `run`, `cli_command`, `execute_task`, `execute_parallel`, `execute` | CLI 选择、显式角色会话、并发执行、授权挂载、容器隔离与提交收集 |
+| [capabilities/eda/eda_runner.py](framework/capabilities/eda/eda_runner.py) | `run`, `failure_result`, `acceptance_gate`, `execute` | 容器内拉起 EDA 工具、保留异常证据、执行独立验收硬门槛核对 |
 | [tools/tool_driver.py](framework/tools/tool_driver.py) | `main` | EDA 容器内唯一入口：安全 `argv` 调度适配器并落盘日志与规范结果 |
-| [capabilities/review.py](framework/capabilities/review.py) | `tally`, `locked_snapshot`, `dispatch_batches`, `evaluate_progress` | 核对锁票、按问题计票、按任务分发受控反馈、评估每个问题的修复进展 |
+| [capabilities/review/classic.py](framework/capabilities/review/classic.py) | `tally`, `locked_snapshot`, `dispatch_batches`, `evaluate_progress` | 核对锁票、按问题计票、按任务分发受控反馈、评估每个问题的修复进展 |
 | [capabilities/artifacts.py](framework/capabilities/artifacts.py) | `Store`, `prepare`, `collect`, `artifact_path`, `render` | 内容寻址存储、授权输入打包、路径与 Schema 校验、报告模板渲染 |
 
 ### 3.2 控制器与节点处理器的统一协议
 
-[内置编排](framework/workflows/README.md)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
+| 模块 | 作用 |
+|---|---|
+| [repair.py](framework/engine/nodes/repair.py) | 单侧返修前、同步时、交付时核对原始提交和文件版本。消息未读、白板未确认或接口变化时重开双方 |
+| [review_impact.py](framework/capabilities/review/review_impact.py) | 基于授权材料构造场景、检查器、实测日志和变异索引，限定局部变更可复核的范围 |
+| [review_delta.py](framework/capabilities/review/review_delta.py) | 绑定本席历史与工程版本，检查增量评审必须引用的原始证据 |
+| [assurance.py](framework/engine/nodes/assurance.py) | 复核冻结场景和变异证据。复用已验证的变异计划仍须在本轮实测所有变异 |
+| [review_upgrade.py](framework/maintenance/review_upgrade.py) | 仅处理兼容的历史评审停点。目录或合同变更后需重建基线，不能沿用旧审批 |
+
+
+[内置编排](framework/workflows/README.md)由 YAML 的 `phases` 与 `repair_from` 确定。旧项目中的 `sequence` 只能保留与发布流程一致的并发和子线偏好。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
 
 1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。分层流程的 `foreach` 必须在顶层循环之前完成。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
 2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，子流程返回实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。
@@ -295,7 +298,7 @@ harness.py (main)
 
 **消息传输**
 
-设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/capabilities/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/capabilities/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
+设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/capabilities/agents/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/capabilities/agents/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
 
 一位作者可以在同一次调用中多次查看、发言、等待和修改白板。若另一位作者已结束本次调用，仍可在下一次调用中接收更新。请求和回复依赖调度器轮询，不保证发送后对方已立刻读取。协作命令和操作示例见 [README](README.md#collab-commands)。
 
@@ -332,7 +335,7 @@ harness.py (main)
 
 | 检查项 | 进入构建的条件 | 未满足时 |
 | --- | --- | --- |
-| 本侧交付 | 双方在同一轮声明 Ready，交齐各自的方案和工程，验证侧另交验收矩阵 | 仅需讨论时可用 `ready: false` 只提交同步文件，下一轮继续 |
+| 本侧交付 | 双方的 Ready 凭据均有效，交齐各自的方案和工程，验证侧另交验收矩阵 | 仅需讨论时可用 `ready: false` 只提交同步文件，下一轮继续 |
 | 异步消息 | 每一侧均已读到对方最新消息 | 若对方有更新，双方继续同步，不能沿用过期的 Ready |
 | 共享白板 | 共同接口和行为约定的当前版本已获对方确认 | 必须重读并确认变更后的版本。新建条目以版本 `0` 为依据，修订时提供当前版本 |
 | 问题池 | 已逐项回应本批问题，每项均有作者认领并提交修复，双方均已结束讨论 | 还有未认领项或需要继续讨论时，整批暂缓复验 |
@@ -591,7 +594,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 1. `collab_debug.validate` 核对 [debug-batch.schema.json](framework/schemas/debug-batch.schema.json)、当前授权和实测失败。每项根因至少引用一份本轮执行证据。上游失败导致未执行的下游检查不算实测失败。工具或证据异常被标为 `infra_error` 时跳过调试，由程序对原工程自动补跑一次。再次异常则转人工。
 2. 同一根因可关联多项检查。无法确认的实测失败项暂缓处理，下一轮继续核对。`collab_debug.account` 根据验收矩阵恢复条款关联，按检查编号跟踪问题。更换建议处理方或重写根因不会重置同一检查的修复次数。
-3. 调度器把本批根因加入 Issue Pool。每项以 `issue_id` 供作者认领，`ledger_ids` 关联其覆盖的各个原始检查。Debug 给出的 `suggested_side` 只提供排查建议。初始认领人为空，双方都能独立认领或释放本侧认领。
+3. 调度器把本批根因加入 Issue Pool。每项以 `issue_id` 供作者认领，`ledger_ids` 关联其覆盖的各个原始检查。当整批问题一致指向一侧时优先调度该侧。建议归属不会替作者认领。初始认领人为空，双方都能独立认领或释放本侧认领。
 4. 作者对每项问题提交 [collab-sync.schema.json](framework/schemas/collab-sync.schema.json) 规定的动作和理由。`fix` 表示本侧认领并提交修复，可直接使用。`no_change` 代表本侧不认领，撤回本侧先前的临时认领。如果本侧全部选择 `no_change`，程序核对所交工程的文件清单及哈希是否与上次执行时一致。`discuss` 要求继续讨论，此时不能提交 Ready。
 5. `collab_workspace.synchronize` 在整批满足同步条件后才把问题标为待复验。每个原始检查按 `batch_id` 计一次修复。两侧共同认领同一项、重复同步或重读同一批次均不会重复计数。整批统一执行构建、自检和回归。执行通过后启动独立审查。
 
@@ -599,7 +602,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 1. 调度器根据本轮执行的硬门槛选择分支。实测失败交给 Debug，工具异常按原规则补跑。通过后才执行 [独立审查角色](framework/roles/collab_audit.md)。每次调用使用普通角色模型和独立的新会话，只读授权的原始输入、两份方案、验收矩阵、工程和执行证据。审查员没有作者协作通道，也不能修改工程。
 2. 审查员先从原文拆出可独立判定的行为，再逐点核对设计方案、RTL、验证测试点、TB 激励、Checker 和仿真证据。每个点给出判断、理由和材料位置。实现或证据缺失可以填空并判 FAIL，原文定位必填。若原文存在歧义或无法关联到验收范围，使用 `BLOCKED` 标明 SPEC 问题，转人工确认。
-3. [专用校验器](framework/capabilities/collab_audit.py) 核对 `contracts/spec-audit.json`。每个必验条款与检查的组合都要有功能点，每个引用都要指向本轮授权文件的非空行。VCS 的实测证据须来自关联的 `vcs/simulate.log`，并早于结束标记。若执行门槛记录了 `witnesses`，日志行必须与本条款、检查和计数的见证记录匹配。没有此类授权日志的后端可引用本轮 `evidence/regression.json`。机械检查能发现遗漏的映射、无效引用和矛盾结论。拆分是否穷尽所有行为、Checker 能否识别具体错误仍由审查员判断。
+3. [专用校验器](framework/capabilities/review/collab_audit.py) 核对 `contracts/spec-audit.json`。每个必验条款与检查的组合都要有功能点，每个引用都要指向本轮授权文件的非空行。VCS 的实测证据须来自关联的 `vcs/simulate.log`，并早于结束标记。若执行门槛记录了 `witnesses`，日志行必须与本条款、检查和计数的见证记录匹配。没有此类授权日志的后端可引用本轮 `evidence/regression.json`。机械检查能发现遗漏的映射、无效引用和矛盾结论。拆分是否穷尽所有行为、Checker 能否识别具体错误仍由审查员判断。
 4. 报告中的 FAIL 按条款和功能点编号建立独立问题，同轮合并成一个 `origin=audit` 批次。作者照常自行认领和修复，可同时更新本侧方案。修复后重新同步、构建、自检、回归。中途若仿真失败，先走 Debug，审查问题保持待复审。即使底层检查通过，也不能代替对应功能点的复审。
 5. 复审收到的 `feedback/audit-points.json` 仅保留旧点编号、所属条款、行为和关联检查。旧点不可删换，允许新增。逐项重新检查当前证据后才能关闭对应问题。程序在 3.5 复算硬门槛并校验提交、任务版本和输入摘要，仅在全部功能点通过且没有未决问题时冻结交付，生成《协作与根因分析报告》和《独立功能点审查报告》。阶段 4 对冻结的同一份审查记录再做一致性校验，缺失或失效时验收失败。
 
@@ -638,7 +641,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 - **反馈文件。** 单个问题仍使用原来的对象。多个问题共用一份文件，顶层 `recipient` 标明接收方，`issues` 数组中的每一项都按单问题格式独立过滤，保留各自的 `issue_id`。原始票和自由文本留在评审域。
 - **受控反馈**由 `review.sanitize` 校验原始条款编号、有限症状枚举、已约定事件及受限布尔或整数值。完整评分、自由文本、源码路径和推理留在评审域。
 - **RTL 违例**由 3.5 评审员在 `findings` 中定位到本轮设计源文件。例如，发现过程块没有名字时，评审员在 `check_ids` 中填 `RTL:LE-021`，`requirement_ids` 仍只引用实际相关的原始业务条款。派发设计修复时，`review.dispatch_batches` 从指向本轮设计侧 `.v` 或 `.sv` 文件的检查中提取规范准许的编号，逐项附上 `"rtl_rule_ids": ["LE-021"]`。纯建议条款、未知编号和其他检查名不会通过这个字段传递。人工反馈仍沿用原格式。
-- **问题身份**由 `issue_ballot.issue_key` 按评审点、条款、检查、配置、现象、观测值及位置生成。材料摘要另行锁定。只有部分检查或条款重叠的问题分别计票、建立关联。旧版 `review.identify_issue` 保留给人工账本使用。
+- **问题身份**由 `issue_ballot.issue_key` 按评审点、条款、检查、配置、现象、观测值及位置生成。材料摘要另行锁定。只有部分检查或条款重叠的问题分别计票、建立关联。
 - **修复计数与目标进展（`review.evaluate_progress`）**：
   - `agent_runner._reserve` 为整改任务预留一次调用额度时，批内每个问题的修复次数各加 1。即使阻塞或只完成部分修改，已派发的问题也计次。崩溃后接续同一次尝试不重复计数。
   - 进展判断**只盯住该问题本身的目标**，其他无关用例或覆盖率上涨不算进展；
@@ -653,7 +656,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 - **常态续跑**：`Controller.save` 原子保存状态，检查点只引用不可变对象哈希，`manifest.json` 记录当前有效产物。普通 `run` 从就绪任务接着跑；若发现已有外部容器作业记录，先按容器名查询结果，不盲目重开第二个容器。
 - **协作中断恢复。** `collab_channel.recover` 在同步前核对运行号、`epoch`、同步轮次、批次和检查点版本，收取已落盘的请求。协作记录损坏或与当前检查点冲突时停止恢复，避免把不同轮次的消息和认领混用。
 - **基线变更。** 接受输入、配置或框架变更后，`resume --accept-changes` 递增 `epoch`，从阶段 1 重新检查。旧会话和旧票不再复用。`collab` 重新建立消息、白板和问题池。原始输入、附图或批准范围变化时重建问题账本。其他配置或框架变化时，保留已计修复次数及前序功能点身份，旧审查结论不复用。历史检查点仍可追溯。`dual` 和 `classic` 保留账本。若仅原文变化，框架、配置、输入范围和输入集合均未变，`plan_history.rebase` 可保留本侧底稿，并按权限提供 `/input/diff/inputs.patch`。
-- **`collab` 恢复。** `replan-both` 让双方重开协商。`replan-design`、`replan-verification` 和 `replan-interface` 同样通知双方。已共同就绪的工程可用 `retest` 重新执行工具。协作流程不接受 `repair-design` 或 `repair-verification` 单侧指派。
+- **`collab` 恢复。** `replan-both` 让双方重开协商。`replan-interface` 重开双方，`replan-design` 和 `replan-verification` 优先复核未变一侧并只派另一侧。已共同就绪的工程可用 `retest` 重新执行工具。协作流程不接受 `repair-design` 或 `repair-verification` 单侧指派。
 - **SPEC 决策。** 若 `wait.category=spec`，修改原文后按基线变更处理。维持原要求时，带 `--resolution` 执行 `resume --route replan-both`，也可按具体问题选 `replan-design` 或 `replan-verification`。`wait.category=input` 必须修改原文。示例见 [README 第 5.4 节](README.md#54-典型恢复示例)。
 - **依赖失效。** `Controller.invalidate` 默认撤销受影响的任务及其下游，重建当前视图，保留 `history/objects/` 中的历史对象。阶段 2 允许通过 `local_only` 先重开本侧作者任务，保留另一组评审依据。两组裁决后统一重启对齐。人工指定某侧方案返修时清除该侧批准记录。
 - **崩溃安全与版本隔离**：

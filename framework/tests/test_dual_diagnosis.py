@@ -7,7 +7,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_issue_review as fixtures
-from capabilities import artifacts as a, issue_ballot, review
+from capabilities import artifacts as a
+from capabilities.review import issue_ballot, classic as review
 
 
 def record(verdict):

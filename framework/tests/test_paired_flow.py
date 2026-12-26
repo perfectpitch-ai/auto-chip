@@ -72,6 +72,10 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(result['acceptance']['acceptance_status'], 'PASS')
         self.assertEqual([r['stage'] for r in self.s.state['collab']['reviews']], ['plan','exit'])
         self.assertEqual(self.backend.regressions, 1)
+        self.assertNotIn('1', self.backend.agent_calls)
+        self.assertEqual(self.backend.agent_calls.count('2.criteria'), 1)
+        self.assertEqual([p['status'] for p in result['phases']], ['DONE'] * 4)
+        self.assertEqual([k for p in result['phases'] for k in p['tasks']], list(self.s.program.tasks))
 
     def test_merge_both_findings_and_single_exit_rejection(self):
         self.failing = {('3.plan.gpt',1), ('3.plan.gemini',1), ('3.exit.gemini',2)}
@@ -88,7 +92,10 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(a.read_json(delivery/'interface/paired-reviews.json'), history)
         self.assertIn('实际判定遗漏保持场景', (delivery/'documents/双审记录.md').read_text())
         self.assertFalse((delivery/paired.FEEDBACK).exists())
-        self.assertEqual(len(self.received), 4)
+        self.assertEqual([k for k, _ in self.received], ['3.2', '3.2'])
+        self.assertEqual(self.backend.agent_calls.count('3.1'), 1)
+        self.assertEqual(self.backend.agent_calls.count('3.2'), 3)
+        self.assertEqual([r['reuse']['origin'] for r in self.s.state['collab']['messages'][1:]], ['plan', 'exit'])
         for key, data in self.received:
             self.assertEqual(len(data['issues']), 2 if data['stage']=='plan' else 1)
             self.assertNotIn('evidence_refs', data['issues'][0])
@@ -136,11 +143,13 @@ class PairedFlow(unittest.TestCase):
 
     def test_do_not_charge_for_half_a_pair(self):
         cfg = self.block/'config/project.yaml'
-        a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=5))
+        a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=4))
         result = self.s.run(100)
         self.assertEqual(result['status'], 'NEEDS_HUMAN')
         self.assertIn('预算', result['wait']['reason'])
-        self.assertEqual(result['counters']['agent_calls'], 4)
+        self.assertEqual(result['counters']['agent_calls'], 3)
+        self.assertNotIn('3.plan.gpt', self.backend.agent_calls)
+        self.assertNotIn('3.plan.gemini', self.backend.agent_calls)
         self.assertEqual(self.backend.regressions, 0)
 
     def test_one_dispatch_step_still_starts_both(self):
@@ -256,13 +265,13 @@ class PairedFlow(unittest.TestCase):
 
         def revised(block, framework, state, task):
             packet, outbox = self.agent(block, framework, state, task)
-            if task['id'] == '3.2' and task['attempt'] >= 3:
+            if task['id'] == '3.2' and task['attempt'] >= 2:
                 sync = outbox/'contracts/verification-sync.json'
                 value = a.read_json(sync)
                 self.assertEqual([action['action'] for action in value['actions']], ['no_change'])
                 with (outbox/'engineering/verification/dut.sv').open('a') as tb:
                     tb.write('// extend verification after independent review\n')
-                if task['attempt'] == 4:
+                if task['attempt'] == 3:
                     value['message'] = '补齐 SC-001 保持检查，未改设计构建问题'
                     a.write_json(sync, value)
             return packet, outbox

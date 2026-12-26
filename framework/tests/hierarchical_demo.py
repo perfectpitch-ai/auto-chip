@@ -3,7 +3,9 @@ from pathlib import Path
 from threading import Lock
 
 from test_harness import SyntheticBackend, acceptance_spec
-from capabilities import artifacts as a, collab_audit, hierarchy_integration as integration, hierarchy_plan
+from capabilities import artifacts as a
+from capabilities.review import collab_audit
+from capabilities.verification import hierarchy_integration as integration, hierarchy_plan
 
 
 SPEC = 'SPEC-001 上升沿同步低有效复位，valid 和 ready 同时为高时 8 位计数加一并自然回卷，否则保持。mask_en 为高时输出为零，解除屏蔽后显示计数，屏蔽期间计数继续。\n'

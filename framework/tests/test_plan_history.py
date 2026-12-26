@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixture
-from capabilities import agent_runner, artifacts as a, plan_history as history
+from capabilities.agents import agent_runner
+from capabilities import artifacts as a
+from capabilities.review import plan_history as history
 from engine.controller import Controller, definitions
 from engine.authorization import check_workspace
 from engine.nodes.planning import DP, VP, ACC, OBS, REQ

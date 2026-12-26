@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
 from hierarchical_demo import DemoBackend, SPEC
-from capabilities import execution_matrix as matrix
+from capabilities.eda import execution_matrix as matrix
 from capabilities import artifacts as a
 from engine import driver
 from engine.controller import Controller, framework_hash

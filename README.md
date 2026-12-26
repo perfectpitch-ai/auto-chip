@@ -6,7 +6,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 ## 选择运行流程
 
-四种流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
+四种流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。[Block 设置](#workflow-config)负责选择流程、并发预算和补充交接约束。调整编排请编辑发布目录中对应的工作流或添加派生 YAML。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用四个已初始化的 Block 目录。
 
@@ -31,7 +31,7 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 | **`dual`** | 合并阶段 2 和 3。设计与验证各一个 Agent，分别制定方案、写首版 RTL 和 TB，双方自行对齐，再由原作者定稿 | 原验证 Agent 分析执行证据，调度器复核门槛。问题发回原设计或验证 Agent，修复后重新构建、自检和回归 |
 | **`classic`** | 方案和实现由不同 Agent 承担。保留独立判断、两组三席方案评审和全量一致性检查 | 三席独立结果评审，调度器按逐项表决和硬门槛决定修复、补证或交付 |
 
-四条流程共用阶段 1 输入检查、阶段 4 交付和验收硬门槛。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。分层流程的[操作说明和本地演示](docs/hierarchical.md)包含并发限制、两级审查和返修规则。
+四条流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。分层流程的[操作说明和本地演示](docs/hierarchical.md)包含并发限制、两级审查和返修规则。
 
 **独立运行的 `collab` 默认开启两次双审。** Fastone 上新建 Block 时用 [`init --flow collab --cli-profile ppaibb-gemini`](docs/reviewer-routing.md)，配置两种模型的凭据并通过隔离探针。要沿用单模型流程，在首次运行前将 [`config/workflow.yaml`](#workflow-config) 的 `paired_reviews` 改为 `false`。`hierarchical` 的子模块和顶层均沿用原独立审查流程。
 
@@ -97,18 +97,18 @@ python3 -B -m unittest discover -s framework/tests -v
 
 ### 1.1 流程与步骤编号速查
 
-**默认流程 `collab`** 将方案、实现和修复合并到两位作者的工作中。启用双审时，输入检查通过后先冻结必测场景，再进入 `3.1` 和 `3.2`。异步消息、共享白板和问题池均内置于此流程，沿用原来的 `run` 命令。
+**默认流程 `collab`** 将方案、实现和修复合并到两位作者的工作中。默认按需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段运行。命令 `status` 的 `phases` 按阶段返回进度，`tasks` 保留每个内部检查点。异步消息、共享白板和问题池均内置于此流程，沿用原来的 `run` 命令。
 
 | 步骤 | 谁做什么 | 下一步 |
 | --- | --- | --- |
-| `1` | 输入检查 Agent 核对 SPEC 和已启用的其他来源，固定基线 | 启用双审时进入 `2.criteria` |
-| `2.criteria` | 独立角色按批准条款冻结场景的激励、期望与原文行号，选出 1 到 5 个变异目标 | 验证作者收到清单，设计作者只读获准的原始材料和本侧工程 |
+| `1` | 程序验证已配置的原始文件、附图和批准范围，固定版本 | 双审模式进入 `2.criteria`。单模型模式仍由独立输入检查 Agent 完成语义检查 |
+| `2.criteria` | 独立角色核对输入语义，在 `criteria.json` 记录已审来源与结论，冻结场景并选出 1 到 5 个变异目标 | 验证作者收到清单，设计作者只读获准的原始材料和本侧工程 |
 | `3.1`、`3.2` | 设计作者编写详细方案和 RTL。验证作者编写验证方案、验收矩阵、TB、参考模型与检查器。各自可同步调整方案和工程 | 仅需交流时可以只发消息、标记未就绪。标记 Ready 时提交完整成果 |
-| `3.sync` | 调度器核对双方提交、消息已读位置、白板确认和本批问题认领情况 | 有未读的对方消息、未确认的新约定或未认领的问题时继续协作。各项满足且双方同轮 Ready 后进入 `3.plan` |
+| `3.sync` | 调度器核对双方提交、消息已读位置、白板确认和本批问题认领情况 | 有未读的对方消息、未确认的新约定或未认领的问题时继续协作。各项满足且两份 Ready 凭据均有效后进入 `3.plan` |
 | `3.plan.gpt`、`3.plan.gemini` → `3.plan` | GPT 和 Gemini 各自对照原文，核查两份方案、验收矩阵、RTL 和 TB，找出双方共同误解、漏实现或漏测的行为 | 调度器收齐两份报告。两席都通过才进入 `3.3` |
 | `3.3`、`3.4` | 构建、接口检查和自检通过后执行仿真回归 | 通过后按配置和种子逐项核对冻结场景。实测失败进入根因分析，工具或证据异常则先补跑 |
-| `3.mutants`、`3.mutation` | 独立角色提出单点 RTL 故障，调度器对每个故障在独立副本运行 VCS，保留原 TB | 全部检出才进入独立审查。漏检会退回修复，编译异常、超时和工具失败不算检出 |
-| `3.5.debug` | Debug Agent 只读分析失败根因，关联检查点和证据，建议优先排查方向 | 交由程序核对后纳入问题池，作者自行决定如何处理 |
+| `3.mutants`、`3.mutation` | 独立角色提出单点 RTL 故障。已有计划仍有效时复用出题结果，调度器对每个故障在独立副本运行 VCS，保留原 TB | 全部检出才进入独立审查。漏检会退回修复，编译异常、超时和工具失败不算检出 |
+| `3.5.debug` | 能唯一定位的 VCS 语法错误直接归因。其他功能失败由 Debug Agent 只读分析 | 交由程序核对后纳入问题池，作者自行决定如何处理 |
 | `3.5.audit` | 独立审查 Agent 按 SPEC 拆分功能点，逐点核对设计方案、RTL、验证测试点、TB 激励、Checker 和仿真证据 | 只读核验。发现缺口时整批进入问题池，下一次执行通过后重新审查全部功能点 |
 | `3.5` | 程序复算执行门槛、核验审查报告并更新问题池 | 池中每项至少一侧认领，整批修复后重新同步和复验。执行、审查均通过且无未决问题才进入 `3.exit` |
 | `3.exit.gpt`、`3.exit.gemini` → `3.exit` | 两席重新独立核对全部适用条款。对照实际实现、刺激、判据、仿真记录和独立审查报告，判断证据是否足以验收 | 两席都通过且方案双审仍有效才冻结交付版本 |
@@ -116,14 +116,16 @@ python3 -B -m unittest discover -s framework/tests -v
 
 **哪些问题会阻塞**　P0 表示明确的规格冲突或功能缺失。P1 表示缺少必要判据或无法执行。这些问题都必须修复。方案阶段，若已有激励与判据、只缺实测，P1 的 `empirical` 类可进入仿真，每个疑点都追加为必须检出的变异。出口不接受待实测项。P2 仅限已有等效覆盖的增强建议，完整保留，不计入阻塞。详见[验收场景和变异](docs/assurance.md#collab-scenarios)。
 
-**双审如何处理分歧**　两席在独立会话中评审同一版材料，互不查看对方结论，不打分、不投票。任一席报告 `FAIL`，调度器汇总两席的全部问题，保留来源、条款、检查点、建议处理方、问题和修复要求，通过 `feedback/paired-review.json` 发给两位作者。作者修订后重新同步，从方案双审开始复验。出口失败也要重新构建和回归。缺少有效报告或模型身份无法核实时不能放行。
+**双审如何处理分歧**　两席在独立会话中评审同一版材料，互不查看对方结论，不打分、不投票。任一席报告 `FAIL`，调度器汇总两席的全部问题，保留来源、条款、检查点、建议处理方、问题和修复要求，通过 `feedback/paired-review.json` 发给参与返修的作者。作者修订后重新同步，从方案双审开始复验。出口失败也要重新构建和回归。缺少有效报告或模型身份无法核实时不能放行。
+
+**返修如何省掉重复调用**　归属明确时只调度责任方，另一侧保留已核验的原始提交。接口变化、归属争议或单侧未收敛会重新召集双方。两席按授权证据索引定位原始材料。增量复核、计划复用和退回全审的条件见[协作评审说明](framework/workflows/README.md#协作评审怎样收敛)。
 
 **一次协作如何推进**
 
 1. 验证作者在写检查器时询问复位释放后的首拍采样时机。设计作者可以在同一次调用中读到问题并回复。若两边的调用时间没有重叠，另一位作者可在下一次调用中读取消息。
 2. 双方把需要共同遵守的时序约定写入白板。写入方更新条目后，对方须确认最新版本。旧版本的确认不能代替新确认。双方在 `3.sync` 通过后，验收矩阵保持不变。
 3. 若回归仍出现首拍错位，Debug 将根因及证据提交给调度器。问题进入 Issue Pool 后，设计作者可以认领 RTL 修复，验证作者可以说明检查器无需改动。若两侧都需要改动，也可共同认领同一项。
-4. 两位作者逐项提交处理决定和理由。只要有问题无人认领或仍待讨论，就继续协作。整批修复提交并共同 Ready 后统一复验。消息、白板更新和临时认领不扣修复次数，调试问题按原检查复验。
+4. 参与返修的作者逐项提交处理决定和理由。只要有问题无人认领或仍待讨论，就继续协作。整批修复提交并共同 Ready 后统一复验。消息、白板更新和临时认领不扣修复次数，调试问题按原检查复验。
 5. 即使仿真全过，审查员仍要从原文独立推导行为。例如 SPEC 要求无握手时计数保持，TB 却只在握手时比较。审查员会把漏检作为单独的功能点缺口反馈。修复后，即使同一检查再次通过，也要在复审中看到该点通过才能关单。
 
 `3.5.audit` 每次使用新的独立会话和普通角色的 `model`，只读本轮获授权的材料。框架校验条款与检查映射、引用和复审清单。原文的语义拆分和证据是否足以证明该行为仍需审查员判断。若原文歧义或必须修改验收范围，流程暂停等待人工决策。
@@ -177,7 +179,7 @@ python3 -B -m unittest discover -s framework/tests -v
 | **基线（baseline）** | 本轮运行锁定下来的“原始输入 + 配置文件 + 框架代码”快照。运行中途改动其中任何一项，都算基线变更。 |
 | **硬门槛** | 连评审多数票都不能绕过的死标准，包括：必要工具已执行、验证自检（含错误注入）命中、代码与功能覆盖率达标、无未解决失败项。 |
 | **问题池（Issue Pool）** | Debug 根因和独立审查发现的缺口经调度器核对后入池。任一侧或双方可认领，按原检查或功能点复验。 |
-| **共同 Ready** | `collab` 双方在同一轮提交就绪，`3.sync` 已核对消息、白板和本批问题。启用双审时须再通过方案评审才能构建。 |
+| **共同 Ready** | `collab` 双方就绪提交均有效，`3.sync` 已核对消息、白板和本批问题。启用双审时须再通过方案评审才能构建。 |
 | **有效多数**（`classic`） | 3 人独立评分，每维 0～2 分，总分 ≥ 5 且各维均非零才计票。自动归因要求同一问题至少两张有效票确认相同责任方。单人发现的具体疑点需要复核。 |
 | **受控反馈** | 按问题传回原始条款号、现象分类和约定的信号数值。RTL 实现问题可附有效的编码条款号。验证源码、参考模型和完整测试计划不得传给设计侧。 |
 
@@ -209,7 +211,7 @@ python3 -B -m unittest discover -s framework/tests -v
 cp -R /home/chip/Downloads/harness-project /home/chip/harness-project
 cd /home/chip/harness-project
 pwd
-ls framework/harness.py framework/config-templates
+ls framework/harness.py framework/config
 python3 --version
 python3 -m pip install -r framework/requirements.txt
 python3 framework/harness.py --version
@@ -220,7 +222,7 @@ python3 framework/harness.py --version
 - Python 版本 ≥ 3.9，宿主机已安装 PyYAML 6.x。升级旧版框架时也要执行上面的依赖安装命令。Agent 和 EDA 容器无需为此安装 PyYAML。
 - `harness.py --version` 输出 `0.3.0`。
 
-工程根目录由共享框架 `framework/` 和模块目录 `blocks/` 同级组成。以后新建多个 Block 时，都共用同一份 `framework/`；配置某个模块时，只改该模块自己的 `blocks/<模块名>/config/`，不要改共享模板 `framework/config-templates/`。
+工程根目录由共享框架 `framework/` 和模块目录 `blocks/` 同级组成。以后新建多个 Block 时，都共用同一份 `framework/`；配置某个模块时，只改该模块自己的 `blocks/<模块名>/config/`，不要改共享模板 `framework/config/`。
 
 ### 2.2 第 2 步：用 `init` 初始化模块目录
 
@@ -291,7 +293,7 @@ python3 -B - <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, 'framework')
-from core.artifacts import read_config, write_config
+from capabilities.artifacts import read_config, write_config
 path = Path('blocks/dma_demo/config/project.yaml')
 data = read_config(path)
 data['inputs']['design_constraints'] = 'inputs/设计约束.md'
@@ -390,11 +392,11 @@ api_key: "YOUR_API_KEY"
 dir=blocks/dma_demo/config
 if [ ! -e "$dir/cli.yaml" ] && [ ! -L "$dir/cli.yaml" ] &&
    [ ! -e "$dir/cli.json" ] && [ ! -L "$dir/cli.json" ]; then
-    install -m 600 framework/config-templates/cli.yaml.example "$dir/cli.yaml"
+    install -m 600 framework/config/cli.yaml.example "$dir/cli.yaml"
 fi
 ```
 
-**凭据保护。** `cli.yaml` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config-templates/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
+**凭据保护。** `cli.yaml` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
 
 **优先级。** 填好的 `cli.yaml` 指定网关、凭据来源和模型。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
 
@@ -424,7 +426,7 @@ import os
 import sys
 from pathlib import Path
 sys.path.insert(0, 'framework')
-from core.artifacts import read_config, write_config
+from capabilities.artifacts import read_config, write_config
 
 config = Path('blocks/dma_demo/config')
 def update(name, edit):
@@ -715,8 +717,8 @@ root = Path.cwd()
 framework = root / 'framework'
 sys.path.insert(0, str(framework))
 sys.path.insert(0, str(framework / 'tests'))
-from core.controller import Controller
-from core.artifacts import read_config, write_config, lock
+from engine.controller import Controller
+from capabilities.artifacts import read_config, write_config, lock
 from test_harness import SyntheticBackend
 from collab_demo import DemoBackend
 
@@ -850,7 +852,7 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 
 ### 4.1 填写前必读的 4 条规则
 
-1. **配置集中在 `blocks/<模块名>/config/`**。`init` 从 [配置模板](framework/config-templates/) 生成私有 `cli.yaml` 和 5 份部署配置。严格条款验收另需人工确认 [scope.yaml](docs/assurance.md)。
+1. **配置集中在 `blocks/<模块名>/config/`**。`init` 从 [配置模板](framework/config/) 生成私有 `cli.yaml` 和 5 份部署配置。严格条款验收另需人工确认 [scope.yaml](docs/assurance.md)。
 2. **用 YAML 编写配置**。支持缩进、列表和注释。注意给数字形式的字符串加引号，例如 `cpus: "2"`。旧文件中的 JSON 写法可直接沿用。旧版 `cli.json` 和 `scope.json` 也可继续使用，同名的 `.yaml` 与 `.json` 只能保留一份。任务交接数据、运行状态、配置快照和 Base 通信协议继续使用 JSON。
 3. **`null` 的两种含义**：在 `project.yaml` 的 `inputs` 里，`null` 表示“明确不提供这份可选文档”；在其他资源/预算字段里，`null` 表示“还没填”或“当前版本不支持”，**不是无限额度**。框架不会替你猜测模型名、镜像、许可证或预算。
 4. **优先使用仓库外的个人密钥文件**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
@@ -937,37 +939,30 @@ tools:
 | `paired_reviews` | `true` | 仅独立 `collab` 生效。设为 `false` 时，`3.sync` 通过后直接进入 `3.3`，`3.5` 通过后直接冻结，原 `3.5.audit` 保留，冻结场景和变异同时关闭 |
 | `required_scenarios` | `[]` | 双审模式下随基线冻结的项目必测项。结构见 [criteria.schema.json](framework/schemas/criteria.schema.json) 的 scenarios |
 | `max_sync_rounds` | `6` | `collab` 连续未通过 `3.sync` 达到此次数时转人工。一次调用内收发多条消息仍属同一轮 |
-| `sequence` | 可省略 | 本 Block 的完整编排。省略时使用所选流程的内置定义 |
+| `sequence` | 旧项目可读 | 仅保留符合所选流程的并发和子线偏好。新项目直接选择 YAML 工作流 |
 | `handoffs` | `[]` | [追加阶段之间必须交接的文件与格式](#workflow-handoffs)，与内置要求一起生效 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
 | `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `6`。双审要求至少为 `2`。关闭双审后，设为 `1` 或缺少该字段时串行执行 |
 
 可按需调整 `max_sync_rounds`、`max_auto_steps` 和 `max_parallel_agents`。`hierarchical` 全部子线共享并发额度及父级调用预算。`collab` 和 `dual` 最多并发两位作者。`classic` 设为 `1` 时仍须串行收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
 
-**按组件调整并发。** 以下是完整的 `config/workflow.yaml` 示例。两份方案和两侧实现允许并行，两组方案评审共用 2 个并发位，结果评审逐席执行。三个评审组都必须收齐各自的三席意见。
+**调整编排与并发**　每条流程的操作和阶段顺序由 `framework/workflows/*.yaml` 的 `phases` 定义，`repair_from` 标明返修入口。下面的 `framework/workflows/classic-small.yaml` 示例限制方案评审并发为 2，结果评审逐席执行。Block 的 `config/workflow.yaml` 只需选择 `flow: classic-small`，全局并发上限仍然生效。
 
 ```yaml
-flow: classic
-max_auto_steps: 100
-max_parallel_agents: 4
-sequence:
-  - input
-  - parallel: plans
-  - align
-  - parallel: plan_review
-    limit: 2  # 两组方案评审共用两个并发位
-  - loop:
-      - parallel: implement
-      - eda
-      - result_review
-  - delivery
+profile: classic
+phases:
+  需求检查: [input]
+  方案制定与评审:
+    - parallel: plans
+    - align
+    - {parallel: plan_review, limit: 2}
+  工程实现与验证:
+    - parallel: implement
+    - eda
+  结果评审与交付: [result_review, delivery]
 ```
 
-- 列表按依赖顺序编排。直接写组件名时按单任务调度，`parallel` 允许同组的独立任务并发。组内 `limit` 取 1 至 6，受全局并发和剩余步骤限制。控制器处理裁决和汇合。
-- `loop` 从两侧实现开始。发生问题时按归因重开相关任务，补证和工具异常按既有条件处理。只在通过验收后进入交付。
-- 独立 `collab` 开启双审时，`criteria` 紧跟 `input`，`mutants` 和 `mutation` 依次紧跟 `eda`。`parallel: plan_pair` 必须紧跟 `sync`，`parallel: exit_pair` 必须紧跟 `resolve`。旧版 Block 只有在整条新增验收链均缺失时才做兼容转换。派生的协作流程必须保留双审。
-- 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `foreach: collab` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
-- 从 [workflows/](framework/workflows/) 中对应的 YAML 复制步骤列表，粘贴到 `sequence:` 下即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
+继承的权限、必经评审和交接规则不可删除。只改返修策略时无需复制步骤，参见[派生工作流示例](framework/workflows/README.md)。生效配置写入运行快照。旧版 `sequence` 由同一份编排导出供监控和恢复使用。运行期间更改流程或框架需重新固定基线。
 
 <a id="workflow-handoffs"></a>
 #### 4.6.1 定义阶段之间必须交接的文件
@@ -1181,7 +1176,7 @@ import shutil
 import sys
 from pathlib import Path
 sys.path.insert(0, 'framework')
-from core.artifacts import read_config, write_config
+from capabilities.artifacts import read_config, write_config
 
 old = Path('blocks/dma_demo')
 new = Path('blocks/dma_demo_r2')
@@ -1229,18 +1224,18 @@ harness-project/
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
 │   ├── workflows/                    # L3 每条流程的 YAML 与公共交接规则
-│   ├── engine/                       # L3 调度、执行、状态、授权、返修与节点实现
-│   ├── capabilities/                 # L2 作业计划、证据报告、协作和工具矩阵
+│   ├── engine/                       # L2 调度、执行、状态、授权和节点实现
+│   ├── capabilities/                 # L2 agents、eda、review、verification 公共能力
 │   ├── base/                         # L1 Python Base 服务和持久化
 │   ├── contracts/、sdk/              # v1 接口、报文样例与宿主客户端
 │   ├── base-launch.yaml              # 受信的后端构建清单
-│   ├── core/                         # 旧工具的兼容导入入口
+│   ├── maintenance/                  # 停点迁移工具
 │   ├── tools/collab.py               # collab 作者容器内的消息、白板和问题认领命令
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
 │   ├── plugins/                      # 宿主专用执行插件，不挂入 EDA 容器或回放包
 │   ├── adapters/                     # 内置 VCS/URG 适配器和工程格式说明
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
-│   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
+│   ├── config/                       # 5 份部署模板和 CLI 配置示例
 │   ├── roles/                        # Agent 任务说明
 │   ├── schemas/                      # JSON Schema 校验合同
 │   ├── templates/                    # 22 份过程文档模板与 sections.json

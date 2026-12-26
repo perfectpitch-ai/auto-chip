@@ -2,9 +2,10 @@
 import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
-from capabilities import agent_runner, artifacts as a, hierarchy_plan, hierarchy_integration as integration
+from capabilities.agents import agent_runner
+from capabilities import artifacts as a
+from capabilities.verification import hierarchy_plan, hierarchy_integration as integration
 from . import ORIGINALS, task, collaboration as collab
 
 SPLIT = '2.split'

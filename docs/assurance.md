@@ -146,7 +146,9 @@ python3 -B framework/benchmark.py --block blocks/run_a --block blocks/run_b --bl
 <a id="collab-scenarios"></a>
 ## 独立 collab 的验收场景和变异
 
-启用双审时，`2.criteria` 在作者开始前为每个必验条款至少定义一个场景。项目可以在 `config/workflow.yaml` 指定必须原样保留的场景。以下示例假定输入的第 12 行确实规定了这一行为。
+启用双审时，程序先核对文件及版本，`2.criteria` 独立检查条款语义。其 `input_review.sources` 必须逐项列出所有获准的原始文档与附图，`input_review.conclusion` 记录结论。需要修改原文时使用 `resume --accept-changes --resolution` 说明处理原因并重建基线。保留原意时用 `resume --retry --resolution` 说明定位依据，重新进行独立核查。未通过前作者不能启动。
+
+`2.criteria` 在作者开始前为每个必验条款至少定义一个场景。项目可以在 `config/workflow.yaml` 指定必须原样保留的场景。以下示例假定输入的第 12 行确实规定了这一行为。
 
 ```yaml
 required_scenarios:

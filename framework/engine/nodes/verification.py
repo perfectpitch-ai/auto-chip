@@ -5,8 +5,11 @@
 """
 import json
 import capabilities
-from capabilities import artifacts as a, agent_runner, eda_runner, review
-from . import ORIGINALS, task, review_group
+from capabilities import artifacts as a
+from capabilities.agents import agent_runner
+from capabilities.eda import eda_runner
+from capabilities.review import classic as review
+from . import ORIGINALS, task, review_group, record_inputs
 from .planning import DP, VP, OBS, ACC, revise, preflight
 
 DESIGN_ISSUES = 'docs/设计实现问题清单.md'
@@ -248,11 +251,7 @@ def execute(ctx, item, remaining=1):
         record=agent_runner.execute_task(ctx,item)
         finish_agent(ctx,item,record)
     else:
-        contract={k:item[k] for k in ('id','role','kind','attempt','outputs')}
-        contract.update(basis_hash=item['basis_hash'],purpose=item['purpose'],
-                        input_files=a.allowed_sources(ctx.state,item),review_options=[],submission_correction=None)
-        a.validate(contract,a.read_json(ctx.framework/'schemas/task.schema.json'))
-        a.write_json(a.task_directory(ctx.block,ctx.state,item)/'task.json',contract)
+        record_inputs(ctx, item)
         if item.get('resource_blocker'):
             raise a.HarnessError(item['resource_blocker'])
         result,entries=(ctx.eda_backend or eda_runner.run)(ctx.block,ctx.framework,ctx.state,item)
@@ -262,7 +261,7 @@ def execute(ctx, item, remaining=1):
 
 
 def finish_eda(ctx, item, result, entries, error=None):
-    # Preserve the existing checkpoint vocabulary. L3 owns the branch, and
+    # Preserve the existing checkpoint vocabulary. YAML defines the branch, and
     # only a completed integration with a positive verdict unlocks regression.
     reader = capabilities.Reader(a.Store(ctx.block).get)
     report = capabilities.eda_report(ctx.state, item, result, entries, reader)

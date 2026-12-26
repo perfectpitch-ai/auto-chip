@@ -1,7 +1,9 @@
 """独立 collab 的冻结场景、实测见证和隔离 RTL 变异。"""
-from capabilities import artifacts as a, collab_criteria, eda_runner, mutant_plan, mutation_runner
-from capabilities.scenario_mapping import CRITERIA, MAPPING, check_mapping, instructions, read_report as _read
-from . import ORIGINALS, task
+from capabilities import artifacts as a
+from capabilities.verification import collab_criteria, mutant_plan
+from capabilities.eda import eda_runner, mutation_runner
+from capabilities.verification.scenario_mapping import CRITERIA, MAPPING, check_mapping, read_report as _read
+from . import ORIGINALS, task, record_inputs
 from .planning import ACC
 
 SCENARIOS = 'evidence/scenarios.json'
@@ -9,6 +11,7 @@ MUTANTS = mutant_plan.PLAN
 MUTATION = 'evidence/mutation.json'
 PROBES = 'feedback/probes.json'
 LOCKED = mutant_plan.LOCKED
+REUSE = 'evidence/mutant-plan-reuse.json'
 REPAIR = 'feedback/verification-gap.json'
 RAW = 'mutation-evidence:*'
 PROOFS = [CRITERIA, MAPPING, SCENARIOS, PROBES, MUTANTS, MUTATION]
@@ -16,8 +19,8 @@ TASKS = {'2.criteria', '3.mutants', '3.mutation'}
 
 
 def criteria_tasks():
-    return [task('2.criteria', 'agent', 'criteria', 'collab_criteria', ['1'], ORIGINALS, [CRITERIA],
-                 '独立按批准范围提取必须触发并判定的场景，在双方开始前冻结。')]
+    return [task('2.criteria', 'agent', 'criteria', 'collab_criteria', ['1'], ORIGINALS + ['?feedback/input-clarification.json'], [CRITERIA],
+                 '检查原文语义并按批准范围冻结必测场景。若有 input-clarification.json，仅用于定位原文，不能代替 SPEC。')]
 
 
 def plan_tasks():
@@ -65,8 +68,8 @@ def _repair(ctx, item, stage, feedback):
     if target == 'pause':
         ctx.wait(item, reason + '，达到返修上限，核查后用 --route replan-both 继续。')
     else:
-        ctx.decision_record(item, dict(action='repair', verdict='FAIL', reason=reason + '，返回双方复核'))
-        redispatch(ctx, target)
+        ctx.decision_record(item, dict(action='repair', verdict='FAIL', reason=reason + '，优先返回验证侧复核'))
+        redispatch(ctx, target, side='verification', origin=stage)
 
 
 def after_regression(ctx, item):
@@ -114,16 +117,102 @@ def _check_results(state, item, plan, report):
                     raise a.HarnessError('变异证据未绑定本轮 ' + ref)
 
 
+def _plan_key(block, state):
+    """Keep full RTL, compiled-source lists, criteria, mappings, probes and checkers.
+
+    Only mapped stimulus lines and standalone TB comments can vary. In a file
+    shared with a checker, every other line (including helpers) stays bound.
+    A shared stimulus/checker line is always retained.
+    """
+    sources = a.allowed_sources(state, state['tasks']['3.mutants'])
+    sources.pop(LOCKED, None)  # Recheck the exact current lock in _rebind.
+    sources.pop(SCENARIOS)  # The current gate rechecks all new witnesses.
+    mapping = _read(block, state, MAPPING)['scenarios']
+    stimuli = {r['stimulus_ref'] for r in mapping} - {r['checker_ref'] for r in mapping}
+    store = a.Store(block)
+    for path in {ref.rsplit('#L', 1)[0] for ref in stimuli}:
+        lines = store.get(sources[path]).decode().splitlines(keepends=True)
+        for n, line in enumerate(lines, 1):
+            if f'{path}#L{n}' in stimuli or line.lstrip().startswith('//'):
+                lines[n-1] = None
+        sources[path] = a.digest(lines)
+    return a.digest(dict(run=state['run_id'], baseline=state['baseline']['hash'], epoch=state['epoch'],
+                         seeds=state.get('additional_seeds', {}), sources=sources))
+
+
+def _rebind(block, state, item, source):
+    """Carry only independently planned edits that actually compiled in this run."""
+    if source['key'] != _plan_key(block, state):
+        return None
+    name = source['archive'] + 'plan.json'
+    report = _read(block, state, source['archive'] + 'result.json')
+    if (a.require_artifact(state, name)['sha256'] != source['sha256']
+            or report['mutants_sha256'] != source['sha256']
+            or any(r['status'] not in ('KILLED', 'SURVIVED') for r in report['results'])):
+        raise a.HarnessError('归档变异计划与复用记录不一致')
+    old = _read(block, state, name)
+    if (old['attempt'] >= item['attempt']
+            or sorted(r['id'] for r in report['results']) != sorted(m['id'] for m in old['mutants'])):
+        raise a.HarnessError('只能复用之前轮次已完整实测的变异计划')
+    if LOCKED in state['artifacts']:
+        locked = _read(block, state, LOCKED)
+        if locked['invalid'] or locked['mutants'] != old['mutants']:
+            return None
+    plan = dict(old, attempt=item['attempt'], basis_hash=item['basis_hash'])
+    mutant_plan.validate(block, state, item, plan)
+    return plan
+
+
+def reuse_plan(ctx, item):
+    """Called after preflight and handoff checks, before reserving an agent call."""
+    state = ctx.state
+    if item.get('resource_blocker') or item.get('charged_attempt') == item['attempt']:
+        return False
+    prior = next((r for r in reversed(state['collab'].get('assurance', [])) if r['stage'] == 'mutation'), None)
+    if not prior or not prior.get('plan'):
+        return False
+    source = dict(prior['plan'], archive=prior['archive'])
+    plan = _rebind(ctx.block, state, item, source)
+    if plan is None:
+        return False
+    raw = a.canonical(plan).encode()
+    if len(raw) > state['baseline']['configs']['project']['max_submission_bytes']:
+        return False
+    record_inputs(ctx, item)
+    ctx.artifact(MUTANTS, raw, item)
+    ctx.artifact(REUSE, a.canonical(source), item)
+    item['outcome'] = 'REUSED'
+    ctx.complete(item)
+    ctx.decision_record(item, dict(action='reuse', verdict=None, snapshot=source['sha256'],
+                                    reason='变异目标与检查锚点未变，复用已编译的变异计划，逐项重新执行实测'))
+    return True
+
+
+def _validate_plan(block, state, plan):
+    item = state['tasks']['3.mutants']
+    if item.get('outcome') == 'REUSED' or REUSE in state['artifacts']:
+        entry = a.require_artifact(state, REUSE)
+        source = _read(block, state, REUSE)
+        if (item.get('outcome') != 'REUSED' or item.get('record') or item.get('model_audit')
+                or entry['task_id'] != item['id'] or entry['attempt'] != item['attempt']
+                or entry != item['output_map'].get(REUSE)
+                or item['output_map'].get(MUTANTS) != state['artifacts'][MUTANTS]
+                or item['submission_hash'] != a.digest(item['output_map'])
+                or not any(r['stage'] == 'mutation' and r.get('plan')
+                           and dict(r['plan'], archive=r['archive']) == source for r in state['collab']['assurance'])
+                or _rebind(block, state, item, source) != plan):
+            raise a.HarnessError('复用变异计划与归档来源或当前版本不匹配')
+    else:
+        mutant_plan.validate(block, state, item, plan)
+
+
 def execute(ctx, item):
     state = ctx.state
     if item.get('resource_blocker'):
         raise a.HarnessError(item['resource_blocker'])
-    contract = {k: item[k] for k in ('id', 'role', 'kind', 'attempt', 'outputs', 'basis_hash', 'purpose')}
-    contract.update(input_files=a.allowed_sources(state, item), review_options=[], submission_correction=None)
-    a.validate(contract, a.read_json(ctx.framework/'schemas/task.schema.json'))
-    a.write_json(a.task_directory(ctx.block, state, item)/'task.json', contract)
+    record_inputs(ctx, item)
     plan = _read(ctx.block, state, MUTANTS)
-    mutant_plan.validate(ctx.block, state, state['tasks']['3.mutants'], plan)
+    _validate_plan(ctx.block, state, plan)
     report, entries = (ctx.eda_backend or mutation_runner.run)(ctx.block, ctx.framework, state, item)
     ctx.publish(item, entries)
     _check_results(state, item, plan, report)
@@ -131,9 +220,12 @@ def execute(ctx, item):
     item.update(result=report, outcome='FAIL' if failures else 'PASS')
     ctx.artifact(MUTATION, a.canonical(report), item)
     archive = _record(ctx, item, 'mutation', report, [k + ':' + r['status'] for k, r in failures.items()])
-    ctx.artifact(archive + 'plan.json', a.canonical(plan))
+    sha = state['artifacts'][MUTANTS]['sha256']
+    ctx.artifact(archive + 'plan.json', a.Store(ctx.block).get(sha))
     if ctx.eda_backend is None and any(r['status'] == 'KILLED' for r in report['results']):
         mutation_runner.verify_kills(ctx.block, state, item, report)
+    if all(r['status'] == 'SURVIVED' for r in failures.values()):
+        state['collab']['assurance'][-1]['plan'] = dict(key=_plan_key(ctx.block, state), sha256=sha)
     if not failures:
         if state['artifacts'].pop(REPAIR, None):
             a.artifact_path(ctx.run_dir, REPAIR).unlink(missing_ok=True)
@@ -194,7 +286,7 @@ def current(ctx, state):
     if pending != bound(PROBES, '3.plan'):
         raise a.HarnessError('方案实测疑点未全部保留')
     plan = bound(MUTANTS, '3.mutants')
-    mutant_plan.validate(ctx.block, state, state['tasks']['3.mutants'], plan)
+    _validate_plan(ctx.block, state, plan)
     report = bound(MUTATION, '3.mutation')
     item = state['tasks']['3.mutation']
     _check_results(state, item, plan, report)

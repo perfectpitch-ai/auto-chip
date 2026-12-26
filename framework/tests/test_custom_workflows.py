@@ -30,9 +30,9 @@ class CustomWorkflow(unittest.TestCase):
         self.recipes = self.framework/'workflows'
         self.extra = {'from': '3.1', 'to': '3.3',
                       'files': {'engineering/design/dut.sv': {'format': 'text'}}}
-        steps = a.read_config(self.recipes/'collab.yaml')['sequence']
-        steps[-2]['loop'][0]['limit'] = 1
-        self.custom = dict(profile='collab', sequence=steps, handoffs=[self.extra])
+        phases = a.read_config(self.recipes/'collab.yaml')['phases']
+        phases['设计与验证协作'][0]['limit'] = 1
+        self.custom = dict(profile='collab', phases=phases, handoffs=[self.extra])
         a.write_config(self.recipes/'small-ip.yaml', self.custom)
 
     def agent(self, block, framework, state, task):
@@ -80,7 +80,8 @@ class CustomWorkflow(unittest.TestCase):
         self.assertEqual(completed['run_id'], started['run_id'])
         self.assertEqual(completed['status'], 'COMPLETE')
         self.assertEqual(completed['acceptance']['acceptance_status'], 'PASS')
-        for key in ('1', '2.criteria', '3.plan.gpt', '3.plan.gemini', '3.5.audit', '3.exit.gpt', '3.exit.gemini'):
+        self.assertNotIn('1', self.backend.agent_calls)
+        for key in ('2.criteria', '3.plan.gpt', '3.plan.gemini', '3.5.audit', '3.exit.gpt', '3.exit.gemini'):
             self.assertEqual(self.backend.agent_calls.count(key), 1)
         self.assertEqual(completed['tasks']['3.mutation'], 'DONE')
         ctl = self.controller()

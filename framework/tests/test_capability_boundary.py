@@ -32,11 +32,9 @@ class CapabilityTests(unittest.TestCase):
         facts = dict(jobs=list(jobs), events=list(events))
         return cap.advance(self.task, facts, self.reader, cap.Pack(self.put))
 
-    def test_legacy_import_and_patch_share_the_matrix_implementation(self):
-        from capabilities import execution_matrix
-        from capabilities import execution_matrix as legacy
-        self.assertIs(execution_matrix, legacy)
-        with patch('capabilities.execution_matrix.validate_matrix') as check:
+    def test_execution_matrix_validates_before_expansion(self):
+        from capabilities.eda import execution_matrix
+        with patch('capabilities.eda.execution_matrix.validate_matrix') as check:
             self.assertEqual(execution_matrix.combinations({}, {}), [])
             check.assert_called_once_with({})
 

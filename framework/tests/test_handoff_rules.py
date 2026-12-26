@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.recipes import sequences
 from capabilities import artifacts as a
 from engine.scheduler import FLOWS, RECIPES, Workflow
 from engine.handoffs import HandoffError, Handoffs
@@ -32,9 +31,8 @@ class HandoffRules(unittest.TestCase):
                 Workflow('classic', handoffs=[bad])
 
     def test_default_contracts_survive_custom_sequence_and_extra_checks(self):
-        recipes = sequences()
         for flow in FLOWS:
-            program = Workflow(flow, recipes[flow], handoffs=[rule()])
+            program = Workflow(flow, Workflow(flow).sequence, handoffs=[rule()])
             default = Workflow(flow)
             self.assertEqual(program.handoffs.rules[:-1], default.handoffs.rules)
             self.assertIn('3.3', program.handoffs.incoming)
@@ -44,7 +42,7 @@ class HandoffRules(unittest.TestCase):
             self.assertNotIn(rule(), default.handoffs.rules)
 
     def test_child_rules_are_scoped_and_checked_during_parent_compilation(self):
-        steps = sequences()['hierarchical']
+        steps = Workflow('hierarchical').sequence
         steps[1]['handoffs'] = [rule()]
         program = Workflow('hierarchical', steps)
         self.assertEqual(program.child_handoffs, [rule()])

@@ -12,7 +12,9 @@ import uuid
 
 from . import driver
 from .authorization import check_workspace
-from capabilities import VERSION, agent_runner, artifacts as a, plan_history
+from capabilities import VERSION, artifacts as a
+from capabilities.agents import agent_runner
+from capabilities.review import plan_history
 from . import plan_recovery
 from .recipes import profile, select_flow
 from .scheduler import Workflow
@@ -30,7 +32,7 @@ def _initialize_cli(block, framework, profile):
         raise a.HarnessError('未知的 CLI 配置模板')
     template = CLI_PROFILES.get(profile, 'cli.yaml.example')
     from capabilities.config_yaml import config_path, dumps
-    data = a.read_config(framework / 'config-templates' / template)
+    data = a.read_config(framework / 'config' / template)
     try:
         path = config_path(block / 'config', 'cli')
     except ValueError as exc:
@@ -120,7 +122,7 @@ class Controller(RunState, Executor):
         a.identifier(block_id)
         workflow_id = select_flow(flow, assured=assured, framework=self.framework)
         # 先检查模板和 YAML 依赖，避免缺包时留下无法再次初始化的半个 Block。
-        templates = {p.name: a.read_config(p) for p in (self.framework/'config-templates').glob('*.yaml')}
+        templates = {p.name: a.read_config(p) for p in (self.framework/'config').glob('*.yaml')}
         self._compile(workflow_id, {'workflow': templates['workflow.yaml']})
         self.block.mkdir(parents=True, exist_ok=True)
         self.block.chmod(0o700)
@@ -213,11 +215,14 @@ class Controller(RunState, Executor):
             raise a.HarnessError('运行中不可修改 workflow.flow，请恢复原配置或使用新的 Block 目录')
         latest = a.snapshot(self.block, cfg, flow=self.flow, workflow_id=self.workflow_id)
         changed = latest['hash'] != self.state['baseline']['hash'] or framework_hash(self.framework) != self.state['baseline']['framework_hash']
-        spec_wait = (self.state.get('wait') or {}).get('category')=='spec'
-        if spec_wait:
-            if changed and latest['inputs']==self.state['baseline']['inputs']:
+        wait = self.state.get('wait') or {}
+        retry_criteria = wait.get('task_id') == '2.criteria' and retry and not route
+        if wait.get('category') == 'spec':
+            if changed and all(latest.get(k) == self.state['baseline'].get(k) for k in ('inputs','input_images')):
                 raise a.HarnessError('仅更改配置不能替代对 SPEC 问题的决策')
-            if not changed and route not in ('replan-design','replan-verification','replan-both'):
+            if not changed and wait.get('task_id') == '2.criteria' and not retry_criteria:
+                raise a.HarnessError('场景定义被原文问题阻塞，请修改输入并 --accept-changes，或明确保留原要求并 --retry')
+            if not changed and not retry_criteria and route not in ('replan-design','replan-verification','replan-both'):
                 raise a.HarnessError('需更新原始输入并 --accept-changes，或明确维持原要求并用 --route replan-design、replan-verification 或 replan-both 返修')
         if changed or retry or route:
             verification.require_quiet(self)
@@ -231,7 +236,7 @@ class Controller(RunState, Executor):
             issue['stagnant_limit'] = max(issue.get('stagnant_limit', 2), issue['stagnant']) + extra_repairs
             issue['history'].append({'at': a.now(), 'human_extension': extra_repairs, 'reason': resolution})
         if upgrade_reviews_from is not None:
-            from .review_upgrade import resume
+            from maintenance.review_upgrade import resume
             resume(self, upgrade_reviews_from, latest, resolution)
         elif changed:
             if not accept_changes:
@@ -277,6 +282,9 @@ class Controller(RunState, Executor):
                 self.invalidate([hold['producer']], retry=True)
             else:
                 self.state['tasks'][hold['task_id']]['status'] = hold['previous_status']
+        elif retry_criteria and wait['category'] == 'spec':
+            self.invalidate(['2.criteria'], retry=True)
+            self.artifact('feedback/input-clarification.json', a.canonical(dict(resolution=resolution)))
         elif route and self.program.collaborative:
             collaboration.resume_route(self,route,resolution)
         elif (self.program.collaborative and retry and self.state.get('wait')
@@ -325,6 +333,7 @@ class Controller(RunState, Executor):
                 **(paired.summary(self) if self.program.paired_reviews else {}),
                 'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow,
                 'workflow_id':self.workflow_id, 'status':self.state['status'],
+                'phases': self.phase_status(),
                 'tasks':{k:v['status'] for k,v in self.state['tasks'].items()}, 'wait':self.state['wait'],
                 'issues':self.state['issues'], 'counters':self.state['counters'],
                 'acceptance':self.state.get('acceptance'), 'reports':str(self.run_dir/'documents')}

@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixtures
-from capabilities import artifacts as a, plan_history
+from capabilities import artifacts as a
+from capabilities.review import plan_history
 from engine.nodes import plan_checks as checks, planning as plan
 
 

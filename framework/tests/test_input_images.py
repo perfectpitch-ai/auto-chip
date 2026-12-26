@@ -51,7 +51,7 @@ class InputImageTests(unittest.TestCase):
     def test_duplicate_declaration_fails_doctor_and_snapshot(self):
         with self.assertRaises(a.HarnessError):
             self.capture({"spec": ["spec-01.png", "spec-01.png"]})
-        with patch("capabilities.agent_runner.preflight", return_value=[]), patch("capabilities.eda_runner.preflight", return_value=[]):
+        with patch("capabilities.agents.agent_runner.preflight", return_value=[]), patch("capabilities.eda.eda_runner.preflight", return_value=[]):
             result = doctor(self.block)
         self.assertFalse(result["ready"])
         self.assertTrue(any("spec-01.png" in text for text in result["problems"]))

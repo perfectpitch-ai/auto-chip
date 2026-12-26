@@ -11,7 +11,8 @@ HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parents[1] / "framework"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(FRAMEWORK))
-from core import artifacts as a, eda_runner
+from capabilities import artifacts as a
+from capabilities.eda import eda_runner
 
 
 def acceptance():

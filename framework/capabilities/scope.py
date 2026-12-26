@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from . import artifacts as a
+from capabilities import artifacts as a
 
 IDENT = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Za-z0-9]*(?:-[A-Z0-9]+)+(?![A-Za-z0-9_-])")
 DECLARED = re.compile(r"^(?:[-*]\s+)?(?:\*\*|\x60)?((?:[A-Za-z0-9]+-)*SPEC-(?:REQ-)?\d+)(?:\*\*|\x60)?(?=\s|[：:])")
@@ -109,7 +109,7 @@ def _validate(data, raw, images):
 def pin(block, cfg, raw, images, store):
     if not cfg['project'].get('assurance',{}).get('requirements'):
         return {}
-    from .config_yaml import config_path
+    from capabilities.config_yaml import config_path
     try:
         path = config_path(Path(block) / 'config', 'scope')
     except ValueError as exc:

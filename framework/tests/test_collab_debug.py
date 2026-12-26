@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capabilities import agent_runner, artifacts as a, collab_debug as debug
+from capabilities.agents import agent_runner
+from capabilities import artifacts as a
+from capabilities.review import collab_debug as debug
 
 
 REPORT = 'evidence/regression.json'

@@ -13,8 +13,8 @@ import server
 
 FRAMEWORK = Path(__file__).resolve().parents[1] / 'framework'
 sys.path[:0] = [str(FRAMEWORK), str(FRAMEWORK / 'tests')]
-from core.artifacts import Store, read_config, read_json, write_config, write_json
-from core.controller import Controller
+from capabilities.artifacts import Store, read_config, read_json, write_config, write_json
+from engine.controller import Controller
 from test_harness import SyntheticBackend
 import test_plan_checks
 

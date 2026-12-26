@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capabilities import reviewer_chat as bridge
+from capabilities.agents import reviewer_chat as bridge
 
 MODEL = "gemini-4-neon"
 

@@ -1,5 +1,7 @@
 """阶段共用的任务合同和独立评审组件。"""
 
+from capabilities import artifacts as a
+
 ORIGINALS = ['?input:requirements', 'input:spec', '?input:design_constraints', '?input:verification_constraints']
 
 
@@ -17,3 +19,27 @@ def review_group(group, role_prefix, role_type, deps, sources, options, purpose,
              for i in range(1, 4)]
     return seats + [task(group, 'decision', 'scheduler', '', [t['id'] for t in seats],
                          [], [], decision, review_group=group)]
+
+
+def record_inputs(ctx, item):
+    """Snapshot actual inputs for EDA, deterministic diagnosis and reused plans."""
+    contract = {k: item[k] for k in ('id', 'role', 'kind', 'attempt', 'outputs', 'basis_hash', 'purpose')}
+    contract.update(input_files=a.allowed_sources(ctx.state, item), review_options=[], submission_correction=None)
+    if item.get('handoffs'):
+        contract['handoffs'] = item['handoffs']
+    a.validate(contract, a.read_json(ctx.framework/'schemas/task.schema.json'))
+    a.write_json(a.task_directory(ctx.block, ctx.state, item)/'task.json', contract)
+
+
+def verify_files(ctx, names):
+    """Shared handoff guard for plan approval, author reuse and review."""
+    for name in names:
+        expected = a.require_artifact(ctx.state, name)['sha256']
+        path = a.artifact_path(ctx.run_dir, name)
+        if path.is_symlink() or not path.is_file() or a.digest(path.read_bytes()) != expected:
+            raise a.HarnessError('已提交材料被修改或丢失 ' + name)
+
+
+def read_artifact(ctx, name):
+    from contracts import loads
+    return loads(a.Store(ctx.block).get(a.require_artifact(ctx.state, name)['sha256']))

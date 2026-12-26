@@ -16,10 +16,11 @@ sys.path.insert(0,str(F))
 from capabilities.artifacts import INPUTS, Store, clean
 from capabilities.artifacts import prepare, allowed_sources
 from capabilities.artifacts import HarnessError, configs, read_config, read_json, safe_file, write_config, write_json
-from capabilities.review import tally, identify_issue, evaluate_progress, stop_reason
-from capabilities.eda_runner import acceptance_gate, source_fingerprint, collect_tool
-from capabilities.review import sanitize
-from capabilities.agent_runner import container_args
+from capabilities.review.classic import tally
+from capabilities.review import evaluate_progress, stop_reason, issue_ballot
+from capabilities.eda.eda_runner import acceptance_gate, source_fingerprint, collect_tool
+from capabilities.review.classic import sanitize
+from capabilities.agents.agent_runner import container_args
 from engine.controller import Controller
 from capabilities.scope import IDENT
 from capabilities.artifacts import collect
@@ -134,6 +135,9 @@ class SyntheticBackend:
                     item['source_ref'] = source+'#L'+str(next(i for i,line in enumerate(lines,1)
                                                               if item['requirement_id'] in IDENT.findall(line)))
                 content=json.dumps(dict(task_id=task['id'],attempt=task['attempt'],basis_hash=task['basis_hash'],
+                                        input_review=dict(sources=[n for n in allowed_sources(state,task)
+                                                                   if n.startswith('sources/')],
+                                                          conclusion='合成规格引用一致，判定依据明确'),
                                         scenarios=scenarios))
             elif name=='contracts/scenario-map.json':
                 scenarios = read_json(base/'input/contracts/criteria.json')['scenarios']
@@ -388,9 +392,13 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(len(decision['invalid_votes']),1)
 
     def test_issue_transfer_and_renaming_do_not_reset_counter(self):
-        issues={};one=identify_issue(issues,['CHK-001'],['REQ-001']);one['repairs']=2
-        two=identify_issue(issues,['RENAMED-CHECK'],['REQ-001'])
-        self.assertEqual(one['id'],two['id']);self.assertEqual(two['repairs'],2)
+        finding = dict(config='default', location=None, check_ids=['CHK-001'],
+                       feedback=feedback('REQ-001'), attribution='design', rationale='first')
+        key = lambda f: issue_ballot.issue_key('3.5', issue_ballot.target_for(f))
+        issues = {key(finding): dict(repairs=2)}
+        transferred = dict(finding, attribution='verification', rationale='reworded')
+        self.assertEqual(issues[key(transferred)]['repairs'], 2)
+        self.assertTrue(stop_reason(dict(issues[key(transferred)], stagnant=2)))
 
     def test_other_coverage_increase_not_progress(self):
         issue={'check_ids':['A'],'last_measures':{'A':10,'B':10},'awaiting_evaluation':True,'stagnant':0,'repairs':1,'history':[]}
@@ -419,7 +427,7 @@ class HarnessTests(unittest.TestCase):
 
     def test_container_flags_enforce_mount_and_privilege_boundaries(self):
         cfg={'runtime':'docker','image':'example@sha256:'+'a'*64,'network':'none','memory':'1g','cpus':'1','pids_limit':32}
-        with patch('capabilities.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agent_runner.os.getuid',return_value=1000):
+        with patch('capabilities.agents.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agents.agent_runner.os.getuid',return_value=1000):
             args=container_args(cfg,'test',[(self.block/'inputs','/input',True)],['python3','-V'])
         self.assertIn('--read-only',args);self.assertIn('ALL',args)
         self.assertTrue(any('dst=/input,readonly' in arg for arg in args))
@@ -478,9 +486,9 @@ class HarnessTests(unittest.TestCase):
 
     def test_retry_refuses_live_external_job(self):
         self.s.run(1)
-        from capabilities.agent_runner import require_quiet_jobs
+        from capabilities.agents.agent_runner import require_quiet_jobs
         write_json(self.block/'state/jobs/agent'/(self.s.state['run_id']+'-live.json'),{'name':'old-job','runtime':'docker','state':'CREATING'})
-        with patch('capabilities.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agent_runner.inspect',return_value={'State':{'Status':'running'}}):
+        with patch('capabilities.agents.agent_runner.shutil.which',return_value='/usr/bin/docker'),patch('capabilities.agents.agent_runner.inspect',return_value={'State':{'Status':'running'}}):
             with self.assertRaises(HarnessError):require_quiet_jobs(self.block,self.s.state['run_id'])
 
     def test_harness_lock_rejects_second_writer(self):
@@ -521,7 +529,7 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue({'1','2.1','2.2','3.1','3.2','3.3','3.4','3.5','4'}.issubset(stages))
 
     def test_codex_disables_external_tools_and_explicit_resume(self):
-        from capabilities.agent_runner import codex_command
+        from capabilities.agents.agent_runner import codex_command
         args=codex_command({'model':'configured-model'},'role-specific-session')
         self.assertIn('web_search="disabled"',args)
         self.assertIn('mcp_servers={}',args)
@@ -675,7 +683,7 @@ class HarnessTests(unittest.TestCase):
 
 
     def test_eda_runner_keeps_successful_tool_evidence_before_later_failure(self):
-        from capabilities import eda_runner
+        from capabilities.eda import eda_runner
         while self.s.state is None or self.s.state['tasks']['3.2']['status']!='DONE':self.s.run(1)
         task=self.s.state['tasks']['3.3'];self.s.begin(task)
         cfg=self.s.state['baseline']['configs']['tools']

@@ -11,7 +11,8 @@ from unittest.mock import patch
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from adapters import vcs_adapter as vcs
-from capabilities import artifacts as a, eda_runner as runner, execution_matrix as matrix
+from capabilities import artifacts as a
+from capabilities.eda import eda_runner as runner, execution_matrix as matrix
 from tools.tool_driver import normalize
 
 
@@ -266,6 +267,25 @@ class ExecutionMatrixTests(unittest.TestCase):
         self.assertFalse(gate["passed"])
         self.assertFalse(gate["infra_error"], gate)
         self.assertEqual(gate["measures"]["default-code"], 84)
+
+    def test_local_syntax_error_routes_to_source_owner_only_with_bound_evidence(self):
+        from capabilities.review import collab_debug
+        self.case = 'compile'
+        build = self.stage('3.3')
+        self.state['tasks'] = {'3.3': dict(attempt=1, result=build), '3.4': dict(status='SKIPPED')}
+        gate = self.gate()
+        batch = collab_debug.syntax_batch(self.root, self.state, gate)
+        self.assertIsNotNone(batch, gate)
+        self.assertEqual(batch['issues'][0]['suggested_side'], 'design')
+        log = batch['issues'][0]['evidence_refs'][0]
+        collab_debug.validate(self.state, dict(id='3.5.debug',gate=gate), batch, {log})
+        self.assertIsNone(collab_debug.syntax_batch(self.root, self.state, dict(gate, infra_error=True)))
+        self.put(log, 'Error-[SE] Syntax error in src_0000.sv and src_0001.sv')
+        self.assertIsNone(collab_debug.syntax_batch(self.root, self.state, gate))
+        self.put(log, 'Error-[SE] Syntax error in src_0001.sv')
+        self.assertEqual(collab_debug.syntax_batch(self.root, self.state, gate)['issues'][0]['suggested_side'], 'verification')
+        self.state['tasks']['3.3']['attempt'] = 2
+        self.assertIsNone(collab_debug.syntax_batch(self.root, self.state, gate))
 
     def test_nonzero_ambiguous_exit_license_timeout_and_compile_are_distinct(self):
         for attempt, (case, kind) in enumerate([("license", "LICENSE_ERROR"), ("compile", "COMPILE_ERROR"),

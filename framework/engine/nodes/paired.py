@@ -1,8 +1,10 @@
 """Independent reviews of a Ready revision and its final acceptance evidence."""
-from capabilities import artifacts as a, agent_runner, review_delta
-from capabilities.collab_submission import PAIRED_FEEDBACK as FEEDBACK, author_revision, read_report
+from capabilities import artifacts as a
+from capabilities.agents import agent_runner
+from capabilities.review import review_delta
+from capabilities.agents.collab_submission import PAIRED_FEEDBACK as FEEDBACK, read_report
 from engine.authorization import PAIRED_SEATS
-from . import ORIGINALS, task, assurance
+from . import ORIGINALS, task, assurance, repair
 from .planning import DP, VP, ACC
 
 REPORT = 'docs/双审记录.md'
@@ -102,7 +104,7 @@ def resolve(ctx, item):
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
         prepare_repair(ctx, result)
         feedback = result['issues']
-        reason = f"{label}未通过，合并 {len(feedback)} 条问题，双方修订后重新双审"
+        reason = f"{label}未通过，合并 {len(feedback)} 条问题，修订后重新双审"
         failures = sum(r['stage'] == phase and r['verdict'] == 'FAIL' for r in history)
         limit = state['baseline']['configs']['workflow']['total_repair_limit']
         target = ctx.program.routes.target(ctx.program.groups[item['id']], failures, limit)
@@ -111,7 +113,7 @@ def resolve(ctx, item):
             return
         ctx.decision_record(item, dict(action='repair', verdict='FAIL', reason=reason,
                                        batch_id=archive.split('/')[-1]))
-        collab.redispatch(ctx, target)
+        collab.redispatch(ctx, target, side=repair.review_owner(result), origin=phase)
         return
     review_delta.remember(ctx, result)
     if phase == 'plan':

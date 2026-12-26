@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from capabilities import agent_auth, agent_runner as runner, artifacts as a, reviewer_chat
+from capabilities.agents import agent_auth, agent_runner as runner, reviewer_chat
+from capabilities import artifacts as a
 from harness import doctor
 from plugins import bundle, runtime_worker
 from engine.nodes import paired, collaboration
@@ -22,7 +23,7 @@ class PairedModels(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.block = Path(tmp.name).resolve()
-        profile = a.read_config(F / 'config-templates/cli.ppaibb-gemini.yaml.example')
+        profile = a.read_config(F / 'config/cli.ppaibb-gemini.yaml.example')
         self.gpt, self.spare, self.gemini = profile['reviewer_models']
         profile.pop('api_key_source')
         profile['api_key'] = 'offline-gpt-secret'
@@ -48,7 +49,7 @@ class PairedModels(unittest.TestCase):
             for model, secret in ((self.gpt, 'offline-gpt-secret'), (self.gemini, 'offline-gemini-secret')):
                 self.assertEqual(agent_auth.credential(config, block=self.block, reviewer_model=model), secret)
         with patch.object(runner, 'preflight', return_value=[]), patch.object(runner, 'require_probe'), \
-                patch('capabilities.eda_runner.preflight', return_value=[]):
+                patch('capabilities.eda.eda_runner.preflight', return_value=[]):
             self.assertFalse(any('reviewer_models' in s for s in doctor(self.block)['problems']))
             self.assertTrue(any('reviewer_models' in s for s in doctor(self.block, 'classic')['problems']))
         with self.assertRaisesRegex(a.NeedsHuman, 'reviewer_models'):

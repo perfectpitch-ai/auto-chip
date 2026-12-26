@@ -1,14 +1,19 @@
 profile: classic
-sequence:
-  - input
-  - parallel: plans
-  - align
-  - parallel: plan_review
-  - loop:
-      - parallel: implement
-      - eda
-      - parallel: result_review
-  - delivery
+phases:
+  需求检查:
+    - input
+  方案制定与评审:
+    - parallel: plans
+    - align
+    - parallel: plan_review
+  工程实现与验证:
+    - parallel: implement
+    - eda
+  结果评审与交付:
+    - parallel: result_review
+    - delivery
+
+repair_from: implement
 checkpoints:
   "1": input
   "2": plan_review

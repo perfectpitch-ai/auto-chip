@@ -94,7 +94,7 @@ def _bind(src, dst, ro):
 
 
 def _agent_command(cfg, command, socket_dir, key, stack, timeout, *, audit=None):
-    from capabilities import model_proxy
+    from capabilities.agents import model_proxy
     if not key or not cfg.get("model"):
         raise NeedsHuman("Fastone 需要已配置的模型网关")
     args = list(command)
@@ -195,7 +195,7 @@ def _worker(path):
     write_json(path, record)
     key = None
     if request["kind"] == "agent" and not request["probe"]:
-        from capabilities import agent_auth, model_proxy
+        from capabilities.agents import agent_auth, model_proxy
         key = sys.stdin.buffer.readline(8194).strip().decode("ascii")
         cfg = request["config"]
         record["model_audit"] = model_proxy.new_audit(

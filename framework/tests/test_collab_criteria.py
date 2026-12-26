@@ -5,7 +5,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capabilities import artifacts as a, collab_criteria as criteria, scope
+from capabilities import artifacts as a, scope
+from capabilities.verification import collab_criteria as criteria
 
 
 SPEC = 'sources/BlockSPEC.md'
@@ -33,10 +34,21 @@ class CriteriaTests(unittest.TestCase):
     def report(self, *rows):
         self.task['basis_hash'] = a.task_basis(self.state, self.task)
         return dict(task_id=criteria.TASK, attempt=1, basis_hash=self.task['basis_hash'],
+                    input_review=dict(conclusion='明确', sources=[n for n in a.allowed_sources(self.state, self.task)
+                                                              if n.startswith('sources/')]),
                     scenarios=list(rows or [self.first, self.second]))
 
     def validate(self, value):
         criteria.validate(self.block, self.state, self.task, value)
+
+    def test_input_review_needs_all_sources_and_attachments(self):
+        self.baseline['input_images'] = {'spec': {'spec-01.png': self.store.put(b'png')}}
+        report = self.report()
+        self.validate(report)
+        for sources in ([SPEC], [SPEC, SPEC], [SPEC, 'private/image.png']):
+            report['input_review']['sources'] = sources
+            with self.assertRaisesRegex(a.HarnessError, '输入核对'):
+                self.validate(report)
 
     def test_task_and_snapshot_binding(self):
         report = self.report()

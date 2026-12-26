@@ -9,9 +9,22 @@
 | [dual.yaml](dual.yaml) | 两位作者连续承担初稿和定稿 | 对齐、EDA、验证作者归因 |
 | [hierarchical.yaml](hierarchical.yaml) | 子模块和集成分开验收 | 子线汇合后才做顶层验证 |
 
+## 读懂流程
+
+每个文件用 `phases` 依次列出业务阶段和内部操作。查看 `status` 时，阶段下的任务编号可直接用于核对原始记录。以 [collab.yaml](collab.yaml) 为例，四个阶段共享同一份运行状态。
+
+| 阶段 | 内部操作 | 放行依据 |
+|---|---|---|
+| 需求与验收标准 | `input`、`criteria` | 程序检查输入文件，场景编制 Agent 核查语义并冻结验收标准 |
+| 设计与验证协作 | `authors`、`sync`、`plan_pair` | 两侧工程与方案同步完成，GPT 和 Gemini 分别通过 |
+| 工程验证 | `eda`、`mutants`、`mutation` | 记录构建、回归、场景与变异结果，失败时按对应策略处理 |
+| 最终验收与交付 | `switch`、`resolve`、`exit_pair`、`delivery` | 失败交 Debug 归因，成功交独立审查。完成证据复核并取得双审通过后冻结交付 |
+
+`repair_from` 指定工程返修入口。`checkpoints` 将 `--until-stage 1` 和 `--until-stage 2` 指向具体操作。双审协作中，前者停在输入文件检查完成后，后者停在双方就绪后。两者都是可恢复的中间停点。
+
 ## 增加一条流程
 
-例如在本目录增加 `small-ip.yaml`，沿用协作流程的步骤，方案或出口评审失败时直接暂停，变异存活最多自动修复一次。可以只写以下内容。
+在本目录新增 `small-ip.yaml` 即可继承协作流程，并把方案和出口评审失败设为暂停，把变异存活的自动返修限制为一次。
 
 ```yaml
 profile: collab
@@ -21,12 +34,12 @@ on_failure:
   exit_pair: {return_to: pause}
 ```
 
-在工程根目录用 `python3 framework/harness.py init --block blocks/demo --name demo --flow small-ip` 选择。首次运行会固定工作流 ID、执行策略与框架摘要。对已启动的 Block，新增或修改发布文件会触发版本检查。需要保留旧运行时，使用原发布目录。
+在仓库根目录执行 `python3 framework/harness.py init --block blocks/demo --name demo --flow small-ip`。首次运行固定工作流 ID、执行策略和框架摘要。新增或修改发布文件会触发运行版本检查，继续旧运行时请使用原发布目录。
 
-- **调整编排**时，从同一策略的文件复制完整 `sequence`。节点按声明展开，`parallel` 可用 `limit` 限制并发，`loop` 标记返修范围，`switch` 按执行结果选择 Debug 或独立审查，`foreach` 运行子模块。检查点 `"1"` 和 `"2"` 指向节点，供 `--until-stage` 使用。新增 YAML 不能指定 Python 路径、命令或挂载。
-- **调整失败处理**时，`plan_pair`、`scenarios`、`mutation`、`exit_pair` 可回到 `authors` 或选择 `pause`。`invalid_mutant` 可回到 `mutants` 重新出题一次或暂停。使用 `max_repairs` 只能收紧既有上限。任何失败都不能直达交付。
-- **增加交接要求**时，在单个流程或 Block 的 `handoffs` 中写 `from`、`to` 和 `files`。任务 ID 用引号标作字符串。文件可校验格式、JSON Schema、必填键、Markdown 章节等。公共要求由 [_handoffs.yaml](_handoffs.yaml) 管理。新增规则不得扩大材料授权或删除原要求。
-- **兼容旧项目**时，原有 `config/workflow.yaml` 的 `sequence` 仍可覆盖发布模板。仅对完整旧版协作编排补齐新验收链。新流程文件缺失必经节点、交换成功与失败出口、伪造评审并发或旁路交付都会被拒绝。派生的协作流程必须启用双审。
+- **编排**可继承同一策略的全部阶段，也可复制完整的 `phases` 调整分组和并发。用 `parallel` 的 `limit` 限制并发，用 `foreach` 运行子模块。引擎会核对组件权限、上下游依赖和必需的证据。删除检查、颠倒审查分支或指定 Python 路径、命令与挂载会被拒绝。
+- **失败处理**可选 `pause` 或安全返修入口。方案双审、场景、变异存活与出口双审失败可回到 `authors`。`invalid_mutant` 可回到 `mutants` 重新出题一次。流程的 `max_repairs` 和工程上限取较小者。
+- **交接**在流程或 Block 的 `handoffs` 中增加 `from`、`to` 和 `files`。任务编号须加引号。可要求 JSON Schema、必填键或 Markdown 章节。[公共交接规则](_handoffs.yaml) 始终保留，附加规则不能扩大角色权限。
+- **迁移旧配置**时，在 Block 的 `config/workflow.yaml` 用 `flow` 选择文件。旧 `sequence` 仅在操作次序、返修入口和授权一致时保留兼容的并发或子线偏好。早于双审的完整旧版 Block 启用双审时自动采用完整验收链。部分删除检查会被拒绝。新文件请直接使用 `phases`，不要同时写 `sequence`。
 
 ## 协作评审怎样收敛
 
@@ -34,6 +47,18 @@ on_failure:
 
 每席只能收到自己过往的发现摘要。跟踪依据包括条款、场景、失效机制和工程位置。重新打开已关闭问题或提高等级，需要说明新证据或反例。历史原文归档，最新状态和等级变化写入双审记录。
 
-首次评审、上次失败、功能或依赖变化时全审。上次两席均通过，材料完全相同，或只改变可识别的 `$display` 时间参数精度及配套时间说明，才进入增量方案评审。两席仍需独立提交当前版本的完整映射，逐行引用改动。出口始终全审。增量规则不会跳过仿真、变异或独立功能审查。
+每个评审席收到自己的 `feedback/review-context.json`。索引按场景关联原文、激励、判据，出口还指向当前回归日志、功能审查与变异。它只用于定位。报告必须引用获准的原文、工程和本轮证据，不能引用索引代替。
+
+| 变化 | 调度行为 |
+|---|---|
+| 阻塞项归属明确 | 优先只唤起责任方，另一侧保留原始提交、尝试号和 Ready 凭据。重新校验依赖、全量文件、白板及收件记录 |
+| 归属不明、双方有分歧、接口或编译文件清单变化 | 双方重新同步。单侧修复后同一关卡再次要求同一侧返修时也升级为双方处理 |
+| 方案已通过，输入完全相同或只改可识别的日志时间精度 | 两席按变动范围复审 |
+| 上次方案失败，未关闭项均为验证侧 P1 漏检查 | 仅当改动可证明为已映射位置附近的局部新增常量比较且场景映射可追踪时增量复审。两席必须引用新增行及受影响的原文、激励和判据 |
+| 变异目标和判定逻辑不变，只改映射的激励行或注释 | 核对已实测的变异计划和当前版本，复用时写入 `evidence/mutant-plan-reuse.json`，重新跑回归与每个变异 |
+| 日志能唯一定位 VCS 语法错误文件 | 程序按本轮命令、源码清单和日志生成修复批次，其余功能失败交独立 Debug 归因 |
+| 无法证明变更范围 | 全量复审。缺少有效版本凭据或发现文件被篡改时暂停 |
+
+增量方案仍须由 GPT 和 Gemini 各自提交完整条款映射。工程修改后保留全量回归、变异、独立功能审查和出口全审。可用 `status` 查看阶段，在交付的协作报告里核对每轮沿用的作者提交和版本。
 
 新增流程示例的自动测试见 [test_custom_workflows.py](../tests/test_custom_workflows.py) 和 [test_recipe_routes.py](../tests/test_recipe_routes.py)。开发新的执行能力时，先实现 L2 合同和测试，再在 [registry.py](../engine/registry.py) 注册授权节点。

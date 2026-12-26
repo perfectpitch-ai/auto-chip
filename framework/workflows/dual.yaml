@@ -1,13 +1,18 @@
 profile: dual
-sequence:
-  - input
-  - parallel: drafts
-  - align
-  - loop:
-      - parallel: finalize
-      - eda
-      - diagnosis
-  - delivery
+phases:
+  需求检查:
+    - input
+  初稿与对齐:
+    - parallel: drafts
+    - align
+  定稿与工程验证:
+    - parallel: finalize
+    - eda
+  结果诊断与交付:
+    - diagnosis
+    - delivery
+
+repair_from: finalize
 checkpoints:
   "1": input
   "2": align

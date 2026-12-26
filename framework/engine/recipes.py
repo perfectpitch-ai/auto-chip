@@ -15,9 +15,10 @@ def select_flow(requested=None, *, assured=False, framework=ROOT):
 
 def recipe(name, framework=ROOT):
     doc = _read(name, framework)
-    if name == doc['profile']:
+    base = doc if name == doc['profile'] else _read(doc['profile'], framework)
+    require('phases' in base and 'repair_from' in base, '内置工作流缺少 phases 或 repair_from')
+    if base is doc:
         return doc
-    base = _read(doc['profile'], framework)
     # A derived workflow may specialize routing or add checks, never erase
     # inherited contracts. The compiler independently checks the task graph.
     return {
@@ -25,10 +26,6 @@ def recipe(name, framework=ROOT):
         'handoffs': base.get('handoffs', []) + doc.get('handoffs', []),
         'on_failure': {**base.get('on_failure', {}), **doc.get('on_failure', {})},
     }
-
-
-def sequences(framework=ROOT):
-    return {name: recipe(name, framework)['sequence'] for name in FLOWS}
 
 
 def contracts(framework, kind):
@@ -44,16 +41,6 @@ def contracts(framework, kind):
             yield {k: v for k, v in rule.items() if k != 'flows'}
 
 
-def layout(sequence):
-    """A loop represents a repairable region, not an unconditional back edge."""
-    require(isinstance(sequence, list) and len(sequence) >= 3 and sequence[0] == 'input'
-            and sequence[-1] == 'delivery', '必须从 input 开始并由 delivery 结束')
-    loop = sequence[-2]
-    require(isinstance(loop, dict) and set(loop) == {'loop'} and isinstance(loop['loop'], list)
-            and loop['loop'], '交付前需要一个非空的 loop')
-    return sequence[:-2], loop['loop']
-
-
 def component(step):
     if isinstance(step, str):
         return step
@@ -67,24 +54,57 @@ def component(step):
     raise a.HarnessError('无效的工作流节点 ' + str(step))
 
 
-def legacy_sequence(sequence, template, paired, optional):
-    """Translate old Block overrides only. New workflow files must be complete.
 
-    Old overrides could predate the entire assurance chain. Project the original
-    serial/parallel choices onto today's release template without inferring or
-    repairing a partly deleted chain.
-    """
-    def adapt(steps, defaults):
-        if not paired:
-            return [step for step in steps if component(step) not in optional]
-        if any(component(step) in optional for step in steps):
-            return steps
-        old = [component(step) for step in defaults if component(step) not in optional]
-        require([component(step) for step in steps] == old, '旧版节点与内置流程不兼容')
-        iterator = iter(steps)
-        return [step if component(step) in optional else next(iterator) for step in defaults]
-    prefix, body = layout(sequence)
-    if paired and any(component(s) in optional for s in prefix + body):
-        return sequence
-    default_prefix, default_body = layout(template)
-    return [*adapt(prefix, default_prefix), {'loop': adapt(body, default_body)}, 'delivery']
+def project(steps, repair_from):
+    """Expose the legacy checkpoint shape from the actual YAML operations."""
+    names = list(map(component, steps))
+    require(names and names[0] == 'input' and names[-1] == 'delivery',
+            '必须从 input 开始并由 delivery 结束')
+    require(repair_from in names and repair_from in ('implement', 'finalize', 'authors'),
+            'repair_from 必须指向两侧工程作者')
+    start = names.index(repair_from)
+    return [*steps[:start], {'loop': steps[start:-1]}, steps[-1]]
+
+
+def legacy_options(sequence, doc, optional=()):
+    """Read old scheduling preferences without accepting a second task graph."""
+    require(isinstance(sequence, list) and len(sequence) >= 3 and sequence[0] == 'input'
+            and sequence[-1] == 'delivery', '旧 sequence 缺少输入或交付')
+    loop = sequence[-2]
+    require(isinstance(loop, dict) and set(loop) == {'loop'} and isinstance(loop['loop'], list)
+            and loop['loop'], '旧 sequence 缺少返修范围')
+    steps = [*sequence[:-2], *loop['loop'], sequence[-1]]
+    names = list(map(component, steps))
+    # Only complete historical Blocks from before double review can omit all
+    # five assurance operations. A partially removed gate is never backfilled.
+    expected = [component(step) for phase in doc['phases'].values() for step in phase]
+    if optional and not optional.intersection(names):
+        expected = [name for name in expected if name not in optional]
+    require(names == expected and component(loop['loop'][0]) == doc['repair_from'],
+            '旧 sequence 与工作流拓扑不一致，请移除 sequence 并改用 workflows/*.yaml 的 phases')
+    return dict(zip(names, steps))
+
+
+def operations(doc, sequence, optional, paired):
+    """Yield each business phase once. The release defines the graph and repair entry."""
+    options = legacy_options(doc['sequence'], doc) if 'sequence' in doc else {}
+    if sequence is not None:
+        options.update(legacy_options(sequence, doc, optional))
+    for title, phase in doc['phases'].items():
+        for step in phase:
+            name = component(step)
+            if doc['profile'] == 'collab' and name in optional and not paired:
+                continue
+            if name in options and options[name] != step:
+                option = options[name]
+                if name == 'modules' and isinstance(option, dict):
+                    require('handoffs' not in step or option.get('handoffs') == step['handoffs'],
+                            '旧 sequence 不得移除子线交接要求')
+                else:
+                    require(isinstance(step, dict) and 'parallel' in step,
+                            '旧 sequence 只允许调整并发或子线设置')
+                    if isinstance(option, dict) and 'limit' in step:
+                        require(type(option.get('limit')) is int and option['limit'] <= step['limit'],
+                                '旧 sequence 不得放宽发布配置的并发上限')
+                step = option
+            yield title, step

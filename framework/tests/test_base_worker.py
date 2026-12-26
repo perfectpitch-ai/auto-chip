@@ -13,7 +13,9 @@ import yaml
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from plugins import runtime_worker as worker, bundle
-from capabilities import agent_auth, agent_runner, artifacts as a, eda_runner
+from capabilities.agents import agent_auth, agent_runner
+from capabilities import artifacts as a
+from capabilities.eda import eda_runner
 from engine.scheduler import Workflow
 from engine.authorization import check_workspace
 
@@ -85,7 +87,7 @@ class WorkerTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.owner = Path(temp.name).resolve()
         self.block = self.owner/"unit"
-        self.agents = a.read_config(FRAMEWORK/"config-templates/agents.yaml")
+        self.agents = a.read_config(FRAMEWORK/"config/agents.yaml")
         self.agents.update(auth_mode="api_key", api_key_env="HARNESS_TEST_API_KEY",
                            model="fixture", allow_secret_mount=True, timeout_seconds=30)
         configs = dict(agents=self.agents, project=dict(max_submission_bytes=1000, max_evidence_bytes=10000))
@@ -209,7 +211,7 @@ class WorkerTest(unittest.TestCase):
             credential.assert_not_called()
 
     def test_worker_uses_parent_credentials_for_selected_reviewer(self):
-        a.write_config(self.owner/"config/cli.yaml", a.read_config(FRAMEWORK/"config-templates/cli.ppaibb-gemini.yaml.example"))
+        a.write_config(self.owner/"config/cli.yaml", a.read_config(FRAMEWORK/"config/cli.ppaibb-gemini.yaml.example"))
         self.agents.update(runtime="singularity")
         agent_auth.apply_cli_config(self.owner, self.agents)
         task = self.begin("2.4.r3")

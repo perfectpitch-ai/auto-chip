@@ -51,7 +51,7 @@ class RecipeRoutes(unittest.TestCase):
             with self.subTest(override=override), self.assertRaises(a.HarnessError):
                 self.configure(on_failure={'plan_pair':override})
         for node in ('exit_pair', 'plan_pair', 'mutation', 'criteria'):
-            steps = a.read_config(self.release/'workflows/collab.yaml')['sequence']
+            steps = Workflow('collab', framework=self.release).sequence
             if node == 'criteria':
                 steps.remove(node)
             else:

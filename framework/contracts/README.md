@@ -1,20 +1,20 @@
 # Harness 三层架构和 base/v1
 
-用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../workflows/README.md)保留原有配置、任务编号、交付清单与验收规则。Block 人工配置和内置流程使用 YAML，兼容旧版 JSON 内容。任务交接、运行快照和 Base 通信继续使用 JSON。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
+用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../workflows/README.md)沿用原任务编号、交付检查和模型通过条件，默认协作流程在场景清单中增加输入核对记录。Block 人工配置和内置流程使用 YAML，兼容旧版 JSON 内容。任务交接、运行快照和 Base 通信继续使用 JSON。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
 
 | 层次 | 代码入口 | 负责的决定 |
 |---|---|---|
-| L3 工作流 | [控制器](../engine/controller.py)、[流程编排](../engine/scheduler.py)、[执行器](../engine/executor.py)、[状态管理](../engine/state.py)、[节点](../engine/nodes/)、[运行驱动](../engine/driver.py) | 定义下一步、角色权限、计费和重试，判断证据是否仍有效，冻结交付 |
-| L2 能力 | [能力接口](../capabilities/__init__.py)、[执行矩阵](../capabilities/execution_matrix.py)、[协作规则](../capabilities/collab_workspace.py) | 按授权文件生成作业计划，校验产物并返回执行情况、证据和业务结论 |
+| L3 工作流 | [工作流 YAML](../workflows/)、[角色指令](../roles/)、[交接规则](../workflows/_handoffs.yaml) | 声明阶段、并行、交接、回退和检查点 |
+| L2 引擎与能力 | [调度](../engine/scheduler.py)、[执行与恢复](../engine/)、[公共能力](../capabilities/) | 编译依赖，检查授权、版本和证据，安排 Agent 与工具作业，冻结交付 |
 | L1 Base | [服务进程](../base/server.py)、[存储实现](../base/store.py) | 按发布清单启动受信插件，以任务键去重，保存不可变字节、作业事实、快照和协作回执 |
 
-上层通过 [BaseClient](../sdk/client.py) 调用 Base。[JSON Schema](contract.schema.json) 与[字段校验](./__init__.py)独立于 Base。旧的 `core.controller`、`core.workflow`、`core.execution_matrix`、`core.collab_workspace` 导入继续生效。Agent、EDA、隔离探针、证据收件与校验已归入 `capabilities/`。工作区授权由引擎显式注入，执行插件启动前再次核对。生产 CLI 的 `run`、`resume` 和 `add-seeds` 在 Block 锁内打开运行作用域。只读命令、部署探针和不启用作用域的内部测试入口保留原调用方式。
+上层通过 [BaseClient](../sdk/client.py) 调用 Base。[JSON Schema](contract.schema.json) 与[字段校验](./__init__.py)独立于 Base。旧的 `core/` 兼容入口已删除。脚本迁移时使用 `engine.controller`、`engine.scheduler`、`capabilities.artifacts`、`capabilities.eda.execution_matrix` 和 `capabilities.agents.collab_workspace`。配置模板在 `framework/config/`。部署前请从新的发布目录运行，避免旧文件参与框架摘要。工作区授权由引擎显式注入，执行插件启动前再次核对。生产 CLI 的 `run`、`resume` 和 `add-seeds` 在 Block 锁内打开运行作用域。只读命令、部署探针和不启用作用域的内部测试入口保留原调用方式。
 
 ## 从任务到结论
 
-1. L3 用 `run_id / epoch / task_id / attempt` 指定任务，另传 `basis_hash` 绑定输入版本。每个实际作业再加一个 `slot`。Agent 使用 `agent`，EDA 使用工具、配置和种子的原有组合名。
+1. 引擎用 `run_id / epoch / task_id / attempt` 指定任务，另传 `basis_hash` 绑定输入版本。每个实际作业再加一个 `slot`。Agent 使用 `agent`，EDA 使用工具、配置和种子的原有组合名。
 2. L2 的 `advance(task, facts, reader, pack)` 首次返回 `PLAN`。只读材料按逻辑名和 SHA-256 登记，Agent 使用 `input`，EDA 使用 `source` 与 `job`。动态 `live.json` 单独走协作通道。指令、角色文件、模板、Skill、任务单和工具输入在插件启动前再次校验。
-3. L3 先把计划写入 `state.commit.active`，再按键查询作业。只在已登记且尚未提交时调用 `job.submit`。并行角色可以并行执行，快照和事件游标由同一运行驱动串行提交。
+3. 引擎先把计划写入 `state.commit.active`，再按键查询作业。只在已登记且尚未提交时调用 `job.submit`。并行角色可以并行执行，快照和事件游标由同一运行驱动串行提交。
 4. Base 只执行宿主发布的 `agent@1` 和 `eda@1` 模板。受信 [worker](../plugins/runtime_worker.py) 从已准备的工作区和原始受信配置复核任务、挂载与凭据。worker 通过 stdin 接收 `spec / bundle / payload`，stdout 返回 JSON 收据。容器不获得 Base 控制通道。
 5. 进程正常退出只能产生候选结果。L2 校验 Agent 提交、EDA 聚合、任务版本和证据。工作流按原有流程裁决并复算交付门槛。用户核对验收时仍以 `acceptance_status` 为准。
 
@@ -32,7 +32,7 @@
 
 `HARNESS_BASE_HOME` 指定本次运行的目录。宿主在启动前提供 `release.json`，包含运行身份、发布摘要和 profile。执行插件需继承 `HARNESS_BASE_BLOCK`、`HARNESS_BASE_OWNER`、`HARNESS_BASE_CWD` 及受信部署环境。Base 内部存储格式由后端自定，宿主只使用发布文件与约定的交换区。
 
-协作插件保留容器侧 `/work`、`/input/live.json` 的原协议。宿主根据实际任务确定通道身份，将请求写入 `in/req-<key_sha256>-<n>`，其中键按 [dumps](./__init__.py) 规范编码。Base 仅接收已授权活动作业的下一条请求。L3 将协作日志、回复引用和消费位置一起提交。Base 落盘后写入 `out/reply-<key_sha256>-<n>`，重开运行时补送，宿主核对后再发布给双方。
+协作插件保留容器侧 `/work`、`/input/live.json` 的原协议。宿主根据实际任务确定通道身份，将请求写入 `in/req-<key_sha256>-<n>`，其中键按 [dumps](./__init__.py) 规范编码。Base 仅接收已授权活动作业的下一条请求。引擎将协作日志、回复引用和消费位置一起提交。Base 落盘后写入 `out/reply-<key_sha256>-<n>`，重开运行时补送，宿主核对后再发布给双方。
 
 ## 恢复与切换后端
 

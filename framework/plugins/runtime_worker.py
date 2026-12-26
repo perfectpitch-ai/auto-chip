@@ -6,7 +6,9 @@ import sys
 
 from plugins import bundle
 from engine.authorization import check_workspace
-from capabilities import agent_auth, agent_runner, artifacts as a, eda_runner, execution_matrix as matrix
+from capabilities.agents import agent_auth, agent_runner
+from capabilities import artifacts as a
+from capabilities.eda import eda_runner, execution_matrix as matrix
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
@@ -53,7 +55,7 @@ def _agent(block, owner, state, task, payload, manifest):
 
 def _eda(block, state, task, slot, payload, manifest):
     if task["id"] == "3.mutation":
-        from capabilities import mutation_runner
+        from capabilities.eda import mutation_runner
         root = eda_runner.workspace(block, state, task) / a.identifier(slot)
         job = _input(block, root / "job/job.json", payload)
         bundle.verify(block, {"source": root / "source", "job": root / "job"}, manifest)

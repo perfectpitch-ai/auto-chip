@@ -2,7 +2,9 @@
 from copy import deepcopy
 import uuid
 from . import driver
-from capabilities import agent_runner, artifacts as a, plan_history
+from capabilities.agents import agent_runner
+from capabilities import artifacts as a
+from capabilities.review import plan_history
 from engine.nodes import planning, collaboration, hierarchical
 
 
@@ -11,10 +13,25 @@ class RunState:
     def run_dir(self):
         return self.block/'runs'/self.state['run_id']
 
+    def phase_status(self):
+        """A stable business view over fine-grained restart checkpoints."""
+        tasks = self.state['tasks']
+        phases = []
+        for name, ids in self.program.phases.items():
+            pending = [key for key in ids if tasks.get(key, {}).get('status') not in ('DONE', 'SKIPPED')]
+            status = 'DONE'
+            if pending:
+                status = ('WAITING' if any(tasks.get(key, {}).get('status') == 'WAITING' for key in pending)
+                          else 'RUNNING' if len(pending) < len(ids) or any(
+                              tasks.get(key, {}).get('status') == 'RUNNING' for key in pending)
+                          else 'PENDING')
+            phases.append(dict(name=name, status=status, tasks=ids))
+        return phases
+
     def save_config(self):
         cfg = self.state['baseline']['configs']
         workflow = dict(cfg['workflow'], flow=self.workflow_id, sequence=self.program.sequence,
-                        handoffs=self.program.handoffs.rules, checkpoints=self.program.checkpoints,
+                        phases=self.program.phases, handoffs=self.program.handoffs.rules, checkpoints=self.program.checkpoints,
                         on_failure=self.program.on_failure if self.program.paired_reviews else {})
         a.write_json(self.run_dir/'config.snapshot.json', dict(cfg, workflow=workflow))
 
@@ -123,7 +140,7 @@ class RunState:
         if agent_runner.independent(task):
             task['role'] += '-a'+str(task['attempt'])
         if task['kind'] == 'review':
-            from capabilities.review import assignment
+            from capabilities.review.classic import assignment
             task['assignment_snapshot']=assignment(self.state,task)
         task['basis_hash'] = a.task_basis(self.state, task)
         task['status'] = 'RUNNING'

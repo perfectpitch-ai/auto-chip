@@ -5,8 +5,9 @@
 """
 import copy
 import json
-from pathlib import Path
-from capabilities import VERSION, artifacts as a, collab_audit, eda_runner
+from capabilities import VERSION, artifacts as a
+from capabilities.review import collab_audit
+from capabilities.eda import eda_runner
 from . import task
 
 
@@ -36,7 +37,12 @@ def finish(ctx,item,extra=None):
         gate={'passed':False,'failures':[str(exc)],'measures':{}}
     if ctx.program.collaborative:
         if ctx.program.paired_reviews:
-            from . import paired, assurance
+            from . import paired, assurance, repair
+            try:
+                for author in repair.AUTHORS:
+                    repair.verify(ctx, expected, author)
+            except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
+                problems.append('invalid_author_revision:' + str(exc))
             try:
                 gate.setdefault('assurance', {})['paired_reviews'] = {
                     phase: paired.require_pass(ctx, expected, phase) for phase in ('plan', 'exit')}
@@ -49,7 +55,7 @@ def finish(ctx,item,extra=None):
         try:
             audit = collab_audit.current(ctx.block, expected)
             if ctx.program.subflow:
-                from capabilities import hierarchy_integration as integration
+                from capabilities.verification import hierarchy_integration as integration
                 integration.verify(ctx.block, expected)
                 gate.setdefault('assurance', {})['hierarchy'] = integration.read(ctx.block, expected['artifacts'], integration.PROOFS)
             if audit['verdict'] != 'PASS':

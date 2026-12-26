@@ -1,5 +1,6 @@
 """人工指定返修时，保留本侧仍未结案的定位和条款。不给作者原票或自由文本。"""
-from capabilities import artifacts as a, review
+from capabilities import artifacts as a
+from capabilities.review import classic as review
 from engine.nodes import planning as plan, verification as verify
 
 

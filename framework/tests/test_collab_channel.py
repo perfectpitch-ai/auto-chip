@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from capabilities import artifacts as a, collab_channel as channel, collab_workspace as ws
+from capabilities import artifacts as a
+from capabilities.agents import collab_channel as channel, collab_workspace as ws
 from tools import collab as client
 
 

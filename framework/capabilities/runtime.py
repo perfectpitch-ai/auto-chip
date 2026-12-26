@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import threading
 
-from . import artifacts as a
+from capabilities import artifacts as a
 
 
 class Interrupted(RuntimeError):

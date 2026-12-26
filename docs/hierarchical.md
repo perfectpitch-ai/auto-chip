@@ -106,8 +106,8 @@ from pathlib import Path
 root=Path.cwd()
 framework=root/'framework'
 sys.path[:0]=[str(framework), str(framework/'tests')]
-from core.controller import Controller
-from core import artifacts as a
+from engine.controller import Controller
+from capabilities import artifacts as a
 from hierarchical_demo import DemoBackend, SPEC
 block=Path(os.environ.get('HARNESS_DEMO_BLOCK','blocks/demo_hierarchical')).resolve()
 if block.exists():

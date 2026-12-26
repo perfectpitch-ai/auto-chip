@@ -1,4 +1,4 @@
-"""L2 只生成作业计划和报告。调度、发布、重试与最终验收由工作流负责。"""
+"""公共能力生成作业计划和报告。调度、发布、重试与最终验收由引擎执行。"""
 import hashlib
 import io
 from pathlib import Path

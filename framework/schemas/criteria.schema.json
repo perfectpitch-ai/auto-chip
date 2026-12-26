@@ -6,6 +6,15 @@
     "task_id": {"type": "string", "const": "2.criteria"},
     "attempt": {"type": "integer", "minimum": 1},
     "basis_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "input_review": {
+      "type": "object",
+      "properties": {
+        "sources": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "conclusion": {"type": "string", "minLength": 1, "maxLength": 1200}
+      },
+      "required": ["sources", "conclusion"],
+      "additionalProperties": false
+    },
     "scenarios": {
       "type": "array",
       "minItems": 1,
@@ -24,6 +33,6 @@
       }
     }
   },
-  "required": ["task_id", "attempt", "basis_hash", "scenarios"],
+  "required": ["task_id", "attempt", "basis_hash", "input_review", "scenarios"],
   "additionalProperties": false
 }

@@ -10,7 +10,7 @@ import unittest
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from adapters import vcs_adapter
-from capabilities.eda_runner import collect_tool
+from capabilities.eda.eda_runner import collect_tool
 
 ADAPTER = FRAMEWORK / "adapters/vcs_adapter.py"
 SUMMARY = """Total Coverage Summary

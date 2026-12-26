@@ -8,8 +8,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hierarchical_demo import DemoBackend, SPEC, rtl
 from test_harness import F
-from engine.recipes import sequences
-from capabilities import artifacts as a, hierarchy_integration as integration
+from engine.scheduler import Workflow
+from capabilities import artifacts as a
+from capabilities.verification import hierarchy_integration as integration
 from engine.controller import Controller
 from engine.nodes.hierarchical import unit_path
 
@@ -76,8 +77,7 @@ class Scheduling(unittest.TestCase):
                 Controller(child,F).run(1)
 
     def test_child_uses_its_own_sequence(self):
-        recipes = sequences()
-        child = recipes['collab']
+        child = Workflow('collab').sequence
         child.remove('criteria')
         body = child[1]['loop']
         body.remove('mutants')
@@ -85,7 +85,7 @@ class Scheduling(unittest.TestCase):
         body.remove({'parallel': 'plan_pair'})
         body.remove({'parallel': 'exit_pair'})
         child[1]['loop'][0] = 'authors'
-        parent = recipes['hierarchical']
+        parent = Workflow('hierarchical').sequence
         parent[1]['sequence'] = child
         self.configure('workflow', sequence=parent)
         self.ctx.run(4)

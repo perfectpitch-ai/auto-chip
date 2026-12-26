@@ -13,7 +13,9 @@ import sys
 from capabilities import VERSION
 from capabilities.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from capabilities.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
-from capabilities import agent_runner, eda_runner, scope
+from capabilities.agents import agent_runner
+from capabilities.eda import eda_runner
+from capabilities import scope
 from engine import driver
 from engine.controller import CLI_PROFILES, Controller
 from engine.recipes import ids, profile
@@ -129,7 +131,7 @@ def main(argv=None):
                 scheduler=Controller(block,FRAMEWORK)
                 if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile,flow=args.flow)
                 elif args.command=='add-seeds':
-                    from capabilities.seed_extension import schedule
+                    from capabilities.eda.seed_extension import schedule
                     result=schedule(scheduler,args.config,args.seed)
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')

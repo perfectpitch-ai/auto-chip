@@ -2,7 +2,7 @@
 import re
 
 from capabilities.artifacts import NeedsHuman, safe_file, task_workspace
-from capabilities.identity import PAIRED_SEATS, independent
+from capabilities.agents.identity import PAIRED_SEATS, independent
 
 
 def check_workspace(block, state, task, *, framework=None):

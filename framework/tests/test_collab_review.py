@@ -5,7 +5,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capabilities import artifacts as a, collab_review as review
+from capabilities import artifacts as a
+from capabilities.review import collab_review as review
 
 
 RTL = 'engineering/design/unit.sv'

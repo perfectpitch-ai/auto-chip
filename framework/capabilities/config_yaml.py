@@ -6,7 +6,7 @@ from pathlib import Path
 try:
     import yaml
 except ModuleNotFoundError as exc:
-    from .artifacts import HarnessError
+    from capabilities.artifacts import HarnessError
     raise HarnessError("配置文件需要 PyYAML，请执行 python3 -m pip install -r framework/requirements.txt") from exc
 
 

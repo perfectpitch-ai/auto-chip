@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from . import agent_auth
+from capabilities.agents import agent_auth
 
 
 class HarnessError(Exception):
@@ -50,7 +50,7 @@ def read_config(path):
     path = Path(path)
     if not path.name.endswith((".yaml", ".yaml.example")):
         return read_json(path)
-    from . import config_yaml
+    from capabilities import config_yaml
     try:
         return config_yaml.loads(path.read_text(encoding="utf-8-sig"),
                                  workflow=path.parent.name == "workflows" or path.name in ("flows.yaml", "workflow.yaml"))
@@ -63,7 +63,7 @@ def read_config(path):
 def write_config(path, value):
     if not Path(path).name.endswith((".yaml", ".yaml.example")):
         return write_json(path, value)
-    from . import config_yaml
+    from capabilities import config_yaml
     atomic_write(path, config_yaml.dumps(value))
 
 
@@ -151,7 +151,7 @@ def configs(block, *, owner=None, framework=None):
     validate(values, schema)
     fixed = values['workflow'].get('required_scenarios', [])
     if fixed:
-        from .workflow_config import profile, ROOT
+        from capabilities.workflow_config import profile, ROOT
         schema_path = Path(__file__).resolve().parents[1]/'schemas/criteria.schema.json'
         validate(fixed, read_json(schema_path)['properties']['scenarios'])
         if (len({s['id'] for s in fixed}) != len(fixed) or sum(s['mutation'] for s in fixed) > 5
@@ -380,14 +380,14 @@ def snapshot(block, cfg, *, flow=None, workflow_id=None):
     images = read_input_images(block, cfg, store)
     if images:
         basis['input_images'] = images
-    from . import scope as frozen_scope
+    from capabilities import scope as frozen_scope
     basis.update(frozen_scope.pin(block, cfg, raw, images, store))
     return {**basis, 'config_hash': digest(cfg), 'hash': digest(basis)}
 
 
 def task_basis(state, task):
     """绑定当前输入版本、任务版本和精确依赖提交，防止接收过期产物。"""
-    from .review import assignment
+    from capabilities.review.classic import assignment
     return digest({"baseline": state["baseline"]["hash"], "epoch": state["epoch"],
                    "review_assignment": assignment(state,task) if task.get("kind")=="review" else None,
                    "additional_seeds": state.get("additional_seeds",{}) if task["id"]=="3.4" else {},
@@ -414,7 +414,7 @@ def _diagnostic_evidence(name):
 
 def allowed_sources(state, task):
     """只展开任务白名单；? 前缀表示材料可能缺失，供阻塞/补证评审使用。"""
-    from .scope import view
+    from capabilities.scope import view
     result = view(state['baseline'], task)
     for original in task.get("sources", []):
         optional = original.startswith("?")
@@ -449,11 +449,11 @@ def allowed_sources(state, task):
             result[key] = state["artifacts"][key]["sha256"]
         elif not optional:
             raise HarnessError("缺少前置产物: " + key)
-    from . import plan_history
+    from capabilities.review import plan_history
     result.update(plan_history.sources(state, task))
-    from .identity import PAIRED_SEATS
+    from capabilities.agents.identity import PAIRED_SEATS
     if task.get('id') in PAIRED_SEATS:
-        from .review_delta import CONTEXT
+        from capabilities.review.review_delta import CONTEXT
         record = state.get('collab', {}).get('review_inputs', {}).get(task['id'])
         if record and record['attempt'] == task['attempt']:
             result[CONTEXT] = record['sha256']
@@ -562,7 +562,7 @@ _RECEIPT_FIELDS = ('status', 'notes')
 
 def _agent_response_schema(framework, task):
     """双审报告另有独立版本校验，模型的最终回复只需确认完成或阻塞。"""
-    from .identity import PAIRED_SEATS
+    from capabilities.agents.identity import PAIRED_SEATS
     schema = submission_schema(framework, task)
     if task['id'] in PAIRED_SEATS:
         schema['properties'] = {key: schema['properties'][key] for key in _RECEIPT_FIELDS}
@@ -572,7 +572,7 @@ def _agent_response_schema(framework, task):
 
 def _submission_packet(task, response):
     """仅展开精确匹配的双审回执。旧包及混合格式按原样严格校验，绝不覆盖错误身份。"""
-    from .identity import PAIRED_SEATS
+    from capabilities.agents.identity import PAIRED_SEATS
     if (task['id'] not in PAIRED_SEATS or not isinstance(response, dict)
             or response.keys() != set(_RECEIPT_FIELDS)):
         return response
@@ -603,8 +603,8 @@ def prepare(block, framework, state, task):
     outbox.mkdir(exist_ok=True)
     store = Store(block)
     sources = allowed_sources(state, task)
-    from . import plan_history
-    from .identity import PAIRED_SEATS
+    from capabilities.review import plan_history
+    from capabilities.agents.identity import PAIRED_SEATS
     for name, sha in sources.items():
         target = safe_file(input_dir, name, must_exist=False)
         store.materialize(sha, target)
@@ -624,7 +624,7 @@ def prepare(block, framework, state, task):
                  else state["baseline"]["configs"]["agents"]["role_files"][role])
     instructions = (Path(framework) / "AGENTS.md").read_text()
     if state.get("flow") in ("collab", "hierarchical") and task["id"] in ("3.1","3.2"):
-        from .collab_submission import AUTHOR_RULES
+        from capabilities.agents.collab_submission import AUTHOR_RULES
         instructions += AUTHOR_RULES
     if state.get("flow") == "dual":
         instructions += (
@@ -636,13 +636,13 @@ def prepare(block, framework, state, task):
     instructions += _rtl_instructions(framework, task)
     instructions += _vcs_instructions(state, task)
     if '2.criteria' in state.get('tasks', {}):
-        from .scenario_mapping import instructions as assurance_instructions
+        from capabilities.verification.scenario_mapping import instructions as assurance_instructions
         instructions += assurance_instructions(state, task)
-    from .scope import instructions as scope_instructions
+    from capabilities.scope import instructions as scope_instructions
     instructions += scope_instructions(state, task)
     instructions += plan_history.instructions(task, sources)
     if state.get('flow') == 'hierarchical' or state.get('unit_context'):
-        from .hierarchy_integration import instructions as integration_instructions
+        from capabilities.verification.hierarchy_integration import instructions as integration_instructions
         instructions += integration_instructions(state, task)
     if any(name.startswith("sources/assets/") for name in sources):
         instructions += ("\n正文引用的本地附图位于 /input/sources/assets/，仅按需查看。"
@@ -710,7 +710,7 @@ def prepare(block, framework, state, task):
     write_json(input_dir / "task.json", contract)
     write_json(task_directory(block, state, task)/"task.json", contract)
     if role in ('collab_design', 'collab_verification'):
-        from . import collab_channel
+        from capabilities.agents import collab_channel
         collab_channel.setup(base, framework, state, task)
     return base, outbox
 
@@ -718,7 +718,7 @@ def prepare(block, framework, state, task):
 def original_requirement_ids_by_source(block, state):
     """编号按实际来源定位，禁止把其他文档中的编号伪标为 SPEC 的条款。"""
     store = Store(block)
-    from .scope import IDENT, approved
+    from capabilities.scope import IDENT, approved
     value = approved(block,state)
     if value:
         return {key: {r['id'] for r in value['requirements'] if r['source']==key and r['kind']=='required'}
@@ -739,7 +739,7 @@ def original_requirement_ids(block, state):
 
 
 def check_contract(name, value, framework, block, state):
-    from . import plan_checks
+    from capabilities.review import plan_checks
     if name in plan_checks.OUTPUTS.values():
         return plan_checks.validate(name, value, block, state)
     if name == 'contracts/confirmation.json':
@@ -761,10 +761,10 @@ def check_contract(name, value, framework, block, state):
     ids = original_requirement_ids(block, state)
     if schema_name == "acceptance":
         if state.get('flow') in ('collab', 'hierarchical'):
-            from .collab_submission import protect_matrix
+            from capabilities.agents.collab_submission import protect_matrix
             protect_matrix(block, state, value)
-        from .scope import check_matrix
-        from .execution_matrix import validate_matrix
+        from capabilities.scope import check_matrix
+        from capabilities.eda.execution_matrix import validate_matrix
         validate_matrix(value)
         check_matrix(block,state,value)
         refs = {x["id"] for x in value["requirements"]} | {x["requirement_id"] for x in value["coverage_targets"]}
@@ -832,7 +832,7 @@ def collect(block, framework, state, task, packet, outbox):
         if review["verdict"] not in task["review_options"]:
             raise HarnessError("该阶段不接受此结论")
         available = allowed_sources(state, task)
-        from .review import validate_submission
+        from capabilities.review.classic import validate_submission
         validate_submission(block, state, task, packet, available)
         if packet["status"] != "COMPLETE":
             raise HarnessError("评审未完成：评审执行失败，不自动重试")
@@ -858,7 +858,7 @@ def collect(block, framework, state, task, packet, outbox):
         if name.startswith("docs/"):
             text = raw.decode("utf-8")
             if packet["status"] == "COMPLETE":
-                from .scope import check_plan
+                from capabilities.scope import check_plan
                 check_plan(block,state,name,text)
             if "<!--" in text or re.search(r"\bTODO\b|待补充|待填写", text):
                 raise HarnessError("文档仍包含未填写模版: " + name)
@@ -873,10 +873,10 @@ def collect(block, framework, state, task, packet, outbox):
     if packet["status"] == "COMPLETE":
         patterns = task["outputs"]
         if state.get('flow') in ('collab', 'hierarchical') and task['kind']=='agent':
-            from .collab_submission import validate_submission
+            from capabilities.agents.collab_submission import validate_submission
             patterns = validate_submission(block, framework, state, task, entries)
             if state.get('flow') == 'hierarchical' or state.get('unit_context'):
-                from .hierarchy_integration import validate_submission as check_hierarchy
+                from capabilities.verification.hierarchy_integration import validate_submission as check_hierarchy
                 check_hierarchy(block, state, task, entries)
         for pattern in patterns:
             if not any(fnmatch.fnmatchcase(name, pattern) for name in entries):

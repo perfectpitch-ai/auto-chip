@@ -67,10 +67,12 @@ class ReviewUpgrade(unittest.TestCase):
             self.assertEqual(result['status'], 'COMPLETE', result['wait'])
             self.assertEqual(result['acceptance']['acceptance_status'], 'PASS')
             self.assertEqual(self.backend.agent_calls.count('2.criteria'), 1)
-            self.assertEqual(self.backend.agent_calls.count('1'), 1)
+            self.assertNotIn('1', self.backend.agent_calls)
             self.assertEqual(self.backend.agent_calls.count('3.plan.gemini'), 5)
             self.assertEqual(self.backend.regressions, 1)
-            self.assertEqual(len(self.received), 8)
+            # A second failure escalates to both. The manual upgrade also reopens both.
+            self.assertEqual(len(self.received), 6)
+            self.assertCountEqual([k for k, _ in self.received[-2:]], ['3.1', '3.2'])
 
     def test_reject_unsafe_migrations(self):
         state = self.stop()

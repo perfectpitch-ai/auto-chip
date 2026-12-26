@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
-from engine.recipes import sequences
+from engine.scheduler import Workflow
 from capabilities import artifacts as a
 from engine.controller import Controller, definitions
 from engine.nodes.collaboration import AUTHORS, SYNC, DEBUG, AUDIT, AUDIT_REPORT, BATCH, ACC, DP, VP
@@ -46,7 +46,7 @@ class CollabFlow(unittest.TestCase):
     def test_custom_sequence_is_checked_pinned_and_resumable(self):
         workflow = self.block/'config/workflow.yaml'
         config = a.read_config(workflow)
-        steps = sequences()['collab']
+        steps = Workflow('collab').sequence
         steps.remove('criteria')
         body = steps[1]['loop']
         body.remove('mutants')

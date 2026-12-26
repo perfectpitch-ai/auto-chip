@@ -6,11 +6,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_harness as fixtures
-from capabilities import artifacts as a, review
+from capabilities import artifacts as a
+from capabilities.review import classic as review
 from engine.controller import Controller
 
 F = fixtures.F
-POLICY = a.read_config(F/'config-templates/workflow.yaml')
+POLICY = a.read_config(F/'config/workflow.yaml')
 
 
 def legacy(votes):

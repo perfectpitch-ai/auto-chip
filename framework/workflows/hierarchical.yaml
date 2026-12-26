@@ -1,16 +1,19 @@
 profile: hierarchical
-sequence:
-  - input
-  - foreach: collab
-  - loop:
-      - parallel: authors
-      - sync
-      - eda
-      - switch:
-          FAIL: debug
-          PASS: audit
-      - resolve
-  - delivery
+phases:
+  需求检查:
+    - input
+  子模块开发与验收:
+    - foreach: collab
+  顶层集成与验证:
+    - parallel: authors
+    - sync
+    - eda
+  最终验收与交付:
+    - switch: {FAIL: debug, PASS: audit}
+    - resolve
+    - delivery
+
+repair_from: authors
 checkpoints:
   "1": input
   "2": modules

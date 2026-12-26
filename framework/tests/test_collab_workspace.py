@@ -9,7 +9,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_collab_flow as fixture
-from capabilities import artifacts as a, collab_workspace as space
+from capabilities import artifacts as a
+from capabilities.agents import collab_workspace as space
 from engine.nodes.collaboration import AUTHORS, SYNC
 
 

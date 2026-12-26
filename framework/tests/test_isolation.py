@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 F=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(F))
-from capabilities import agent_runner, eda_runner
+from capabilities.agents import agent_runner
+from capabilities.eda import eda_runner
 from capabilities.artifacts import HarnessError, NeedsHuman, read_json, write_json
 
 
@@ -45,8 +46,8 @@ class IsolationTests(unittest.TestCase):
 
     def test_runners_have_separate_isolation_implementations(self):
         self.assertIsNot(agent_runner.execute,eda_runner.execute)
-        self.assertEqual(agent_runner.execute.__module__,'capabilities.agent_runner')
-        self.assertEqual(eda_runner.execute.__module__,'capabilities.eda_runner')
+        self.assertEqual(agent_runner.execute.__module__,'capabilities.agents.agent_runner')
+        self.assertEqual(eda_runner.execute.__module__,'capabilities.eda.eda_runner')
 
     def test_forbidden_networks_and_unpinned_images_are_rejected(self):
         for module in (agent_runner,eda_runner):

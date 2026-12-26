@@ -104,7 +104,7 @@ class OptionalInputTests(unittest.TestCase):
 
     def test_doctor_reports_scope_and_ignores_unconfigured_file_with_notice(self):
         (self.block/'inputs/验证约束.md').write_text('此文件未启用，不得读取')
-        with patch('capabilities.agent_runner.preflight',return_value=[]), patch('capabilities.eda_runner.preflight',return_value=[]):
+        with patch('capabilities.agents.agent_runner.preflight',return_value=[]), patch('capabilities.eda.eda_runner.preflight',return_value=[]):
             # Tool setup is independent of input scope; fill only enough to isolate the input check.
             cfg=read_config(self.block/'config/tools.yaml')
             for entry in cfg['tools'].values():

@@ -1,9 +1,10 @@
 """每轮两侧交稿后对齐，独立分派评审，核对输入全文后冻结。"""
-import json
 
-from capabilities import artifacts as a, agent_runner, review
-from capabilities.plan_checks import DP, VP, OBS, REQ, ACC, DI, VI, II, ACK
-from . import ORIGINALS, task, review_group
+from capabilities import artifacts as a
+from capabilities.agents import agent_runner
+from capabilities.review import classic as review
+from capabilities.review.plan_checks import DP, VP, OBS, REQ, ACC, DI, VI, II, ACK
+from . import ORIGINALS, task, review_group, read_artifact, verify_files
 from . import plan_checks as checks
 
 GROUPS = {'2.4': 'design', '2.5': 'verification'}
@@ -53,17 +54,6 @@ def _hashes(state, names):
     return {n:a.require_artifact(state,n)['sha256'] for n in names}
 
 
-def _read(ctx, name):
-    return json.loads(a.Store(ctx.block).get(a.require_artifact(ctx.state,name)['sha256']))
-
-
-def _check_files(ctx, names):
-    for name, sha in _hashes(ctx.state, names).items():
-        path = a.artifact_path(ctx.run_dir, name)
-        if not path.is_file() or path.is_symlink() or a.digest(path.read_bytes()) != sha:
-            raise a.HarnessError('方案材料被修改或丢失: '+name)
-
-
 def carry_plans(state, affected):
     """撤销对齐任务前保留未改侧的最终全文。原始提交和提交摘要始终只读。"""
     tasks = state['tasks']
@@ -87,7 +77,7 @@ def _check_pair(ctx):
             entry=a.require_artifact(state,name)
             if entry != item['output_map'].get(name):
                 raise a.HarnessError('本轮方案版本不一致: '+name)
-    _check_files(ctx,(DP,VP,ACC,DI,VI))
+    verify_files(ctx,(DP,VP,ACC,DI,VI))
 
 
 def _binding(state,group):
@@ -111,7 +101,7 @@ def _verify_approvals(ctx):
 
 def _alignment(ctx,item):
     state=ctx.state
-    request,offer,ack=(_read(ctx,n) for n in (REQ,OBS,ACK))
+    request,offer,ack=(read_artifact(ctx,n) for n in (REQ,OBS,ACK))
     action=ack['action']
     issues=list(ack['issues'])
     if (action=='accept') != (not issues):
@@ -239,11 +229,11 @@ def preflight(ctx, item):
             frozen = confirmation.get('frozen')
             if not frozen or confirmation['status']!='DONE' or frozen!=_hashes(ctx.state,frozen):
                 raise a.HarnessError('双侧对齐版本已失效，请重新对齐')
-            _check_files(ctx,frozen)
+            verify_files(ctx,frozen)
             checks.check_alignment(ctx.block,ctx.state)
         return
     if key in (checks.JUDGE,checks.AUDIT):
-        _check_files(ctx,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
+        verify_files(ctx,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
     if key in (checks.AUDIT,'3.1','3.2'):
         _verify_approvals(ctx)
     if key in ('3.1','3.2'):
@@ -251,7 +241,7 @@ def preflight(ctx, item):
         frozen=audit.get('frozen')
         if not frozen or audit['status']!='DONE' or frozen!=_hashes(ctx.state,frozen):
             raise a.HarnessError('终检批准版本已失效，需要重新评审')
-        _check_files(ctx,frozen)
+        verify_files(ctx,frozen)
 
 
 def plan_gate(ctx,group):
@@ -339,7 +329,7 @@ def finish_agent(ctx,item,record):
     item.pop('issue_id',None)
     item.pop('issue_ids',None)
     if key=='2.3.offer':
-        ctx.artifact('docs/验证观测接口约定.md',a.observation_report(_read(ctx,OBS)),item)
+        ctx.artifact('docs/验证观测接口约定.md',a.observation_report(read_artifact(ctx,OBS)),item)
     if key=='2.3.confirm':
         _alignment(ctx,item)
         if item['status']!='DONE':

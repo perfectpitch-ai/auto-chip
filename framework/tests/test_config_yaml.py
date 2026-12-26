@@ -8,7 +8,8 @@ import unittest
 
 F = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(F))
-from capabilities import agent_auth, artifacts as a, config_yaml, scope
+from capabilities.agents import agent_auth
+from capabilities import artifacts as a, config_yaml, scope
 from engine import driver
 from engine.controller import Controller
 from test_harness import acceptance_spec

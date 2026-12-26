@@ -8,7 +8,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hierarchical_demo import DemoBackend, SPEC
 from test_harness import F
-from capabilities import artifacts as a, collab_audit, hierarchy_integration as integration, hierarchy_plan
+from capabilities import artifacts as a
+from capabilities.review import collab_audit
+from capabilities.verification import hierarchy_integration as integration, hierarchy_plan
 from engine.controller import Controller
 from engine.nodes import hierarchical
 

@@ -15,7 +15,9 @@ import unittest
 from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capabilities import agent_runner, eda_runner, fastone, fastone_bridge as bridge, model_proxy
+from capabilities.agents import agent_runner, model_proxy
+from capabilities.eda import eda_runner
+from capabilities import fastone, fastone_bridge as bridge
 from capabilities.artifacts import NeedsHuman, digest, read_json, write_json
 
 MARKER = "offline-stdin-marker"

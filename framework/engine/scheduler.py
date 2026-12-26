@@ -3,10 +3,10 @@ from collections import Counter
 from pathlib import Path
 
 from .handoffs import Handoffs
-from .recipes import (ROOT, RECIPES, FLOWS, DEFAULT_FLOW, component, contracts, layout,
-                      legacy_sequence, recipe, require, select_flow)
-from .registry import (ASSURED, BRANCHES, COMPONENTS, GROUPS, PAIRS, REQUIRED, build,
-                       enabled, required)
+from .recipes import (ROOT, RECIPES, FLOWS, DEFAULT_FLOW, component, contracts, operations,
+                      project, recipe, require, select_flow)
+from .registry import (ASSURED, BRANCHES, COMPONENTS, GROUPS, PAIRS, build,
+                       enabled, validate_contracts)
 from .routing import Routes
 
 
@@ -17,42 +17,28 @@ class Workflow:
         doc = recipe(flow, self.framework)
         self.profile = kind = doc['profile']
         self.paired_reviews = kind == 'collab' and paired_reviews
-        self.collaborative = 'authors' in REQUIRED[kind]
-        self.allow_units = 'modules' in REQUIRED[kind]
+        self.allow_units = kind == 'hierarchical'
+        self.collaborative = kind == 'collab' or self.allow_units
+        if kind == 'collab' and flow != kind:
+            require(self.paired_reviews, '派生协作流程必须保留双审')
         self.on_failure = doc.get('on_failure', {})
         require(not self.on_failure or kind == 'collab', '该流程不支持双审失败策略')
-        self.routes = Routes(self.on_failure, paired=self.paired_reviews)
         self.branches, self.subflow, self.child_sequence = {}, None, None
         self.child_handoffs = None
         self.tasks, self.handlers, self.groups, self.limits, self.nodes = {}, {}, {}, {}, {}
         self._outputs = []
-        self.sequence = doc.get('sequence') if sequence is None else sequence
-        if kind == 'collab':
-            if flow != kind:
-                require(self.paired_reviews, '派生协作流程必须保留双审')
-            if sequence is not None or not self.paired_reviews:
-                self.sequence = legacy_sequence(self.sequence, doc['sequence'], self.paired_reviews, ASSURED)
-        prefix, body = layout(self.sequence)
-        expected = required(kind, self.paired_reviews)
-        ordered = list(map(component, [*prefix, *body, 'delivery']))
-        require(len(set(ordered)) == len(ordered) and set(ordered) == expected,
-                '流程缺少必要节点、节点重复或越过授权范围')
-        require(component(body[0]) in {'authors', 'implement', 'finalize'}, 'loop 必须从两侧实现开始')
-        for step in prefix:
-            self._add(step)
-        require(bool(self.subflow) == self.allow_units, '子模块必须在顶层实现前全部汇合')
-        for step in body:
-            self._add(step)
-        self._add('delivery')
-        self.loop_heads = self.nodes[component(body[0])]
-        if self.paired_reviews:
-            # Fail before dispatch if any required verdict would become a sibling
-            # rather than an ancestor of the operation it authorizes.
-            for gate, consumer in (('criteria', 'authors'), ('plan_pair', 'eda'),
-                                   ('mutation', 'gate'), ('exit_pair', 'delivery')):
-                guard = self.nodes[gate][-1]
-                require(any(guard in self.tasks[key]['deps'] for key in self.nodes[consumer]),
-                        gate + ' 未绑定 ' + consumer)
+        self.phases, self.phase_of = {}, {}
+        self.repair_from = doc['repair_from']
+        steps = []
+        for title, step in operations(doc, sequence, ASSURED, self.paired_reviews):
+            steps.append(step)
+            keys = self._add(step)
+            self.phases.setdefault(title, []).extend(keys)
+            self.phase_of.update(dict.fromkeys(keys, title))
+        validate_contracts(self)
+        self.sequence = project(steps, self.repair_from)
+        self.loop_heads = self.nodes[self.repair_from]
+        self.routes = Routes(self.on_failure, paired=self.paired_reviews, repair_from=self.repair_from)
 
         # Every task must be an ancestor of delivery. This catches reordered
         # declarations that would leave a required review outside the chain.
@@ -114,6 +100,7 @@ class Workflow:
         self.nodes[name] = ids
         internal = {dep for t in items for dep in t['deps']}
         self._outputs = [key for key in ids if key not in internal]
+        return ids
 
     def batch(self, ready, budget, active=()):
         """只将同组获准的并发任务一起派发。严格方案复审可在另一侧返工时继续。"""

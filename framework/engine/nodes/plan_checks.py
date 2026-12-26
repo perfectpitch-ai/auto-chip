@@ -1,8 +1,9 @@
 """方案评审的跨侧只读角色。结论绑定本轮材料，作者只接收分侧白名单定位。"""
 import json
 
-from capabilities import artifacts as a, plan_checks as plan, review
-from capabilities.plan_checks import (JUDGE, AUDIT, OUTPUTS, ALIGNMENT, APPROVALS, alignment_issues,
+from capabilities import artifacts as a
+from capabilities.review import plan_checks as plan, classic as review
+from capabilities.review.plan_checks import (JUDGE, AUDIT, OUTPUTS, ALIGNMENT, APPROVALS, alignment_issues,
                                       check_alignment, check_alignment_feedback, validate)
 from . import ORIGINALS, task
 

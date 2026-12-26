@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_issue_review as issues
 from test_harness import F, SyntheticBackend
 import harness
-from capabilities import agent_runner, artifacts as a
+from capabilities.agents import agent_runner
+from capabilities import artifacts as a
 from engine.controller import Controller, definitions
 from engine.authorization import check_workspace
 from engine.nodes import planning as plan

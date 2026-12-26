@@ -23,8 +23,8 @@ class WorkflowYaml(unittest.TestCase):
 
     def test_template_and_init_use_yaml_for_every_flow(self):
         self.assertEqual(RECIPES.name, 'workflows')
-        self.assertIn('sequence:\n  - input', (RECIPES/'classic.yaml').read_text())
-        template = F / 'config-templates/workflow.yaml'
+        self.assertIn('phases', a.read_config(RECIPES/'classic.yaml'))
+        template = F / 'config/workflow.yaml'
         self.assertIn('flow: collab', template.read_text())
         for flow in FLOWS:
             with self.subTest(flow=flow):

@@ -17,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from capabilities import agent_auth, agent_probe, agent_runner, model_proxy
+from capabilities.agents import agent_auth, agent_probe, agent_runner, model_proxy
 from capabilities.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_config, read_json, task_key, write_config, write_json
 from engine.controller import Controller, definitions
 from engine.authorization import check_workspace
@@ -111,7 +111,7 @@ class RoutingTests(unittest.TestCase):
         return home
 
     def inline_ppaibb_profile(self):
-        profile = read_config(ROOT / "config-templates/cli.ppaibb-gemini.yaml.example")
+        profile = read_config(ROOT / "config/cli.ppaibb-gemini.yaml.example")
         profile.pop("api_key_source")
         return dict(profile, api_key=KEY)
 
@@ -169,7 +169,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_personal_ppaibb_key_is_lazy_scoped_and_rotatable(self):
         home = self.personal_home()
-        profile = read_config(ROOT / "config-templates/cli.ppaibb-gemini.yaml.example")
+        profile = read_config(ROOT / "config/cli.ppaibb-gemini.yaml.example")
         write_config(self.cli, profile)
         with patch.object(agent_auth, "_personal_key", side_effect=AssertionError("配置读取不应加载密钥")):
             cfg = configs(self.block)["agents"]
@@ -211,7 +211,7 @@ class RoutingTests(unittest.TestCase):
     def test_personal_ppaibb_source_rejects_other_destinations_and_unbound_models(self):
         home = self.personal_home()
         atomic_write(home / "ppaibb-api-key", KEY)
-        profile = read_config(ROOT / "config-templates/cli.ppaibb-gemini.yaml.example")
+        profile = read_config(ROOT / "config/cli.ppaibb-gemini.yaml.example")
         # 去掉 Gemini 绑定和模型前缀，单独验证主凭据的网关与模型限制。
         ordinary = dict(profile, reviewer_models=["openai.a", "openai.b", "openai.c"])
         del ordinary["reviewer_api_key_env"], ordinary["response_model_prefixes"]
@@ -291,7 +291,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_personal_keys_reject_unsafe_files_and_redact_errors(self):
         home = self.personal_home()
-        write_config(self.cli, read_config(ROOT / "config-templates/cli.ppaibb-gemini.yaml.example"))
+        write_config(self.cli, read_config(ROOT / "config/cli.ppaibb-gemini.yaml.example"))
         cfg = configs(self.block)["agents"]
 
         def rejected():

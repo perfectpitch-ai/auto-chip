@@ -4,7 +4,6 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.recipes import sequences
 from capabilities import artifacts as a
 from engine.controller import definitions
 from engine.scheduler import Workflow, RECIPES
@@ -64,8 +63,7 @@ class FlowCompatibility(unittest.TestCase):
 
 class WorkflowConfig(unittest.TestCase):
     def test_invalid_recipes_fail_closed(self):
-        recipes = sequences()
-        classic, collab = recipes['classic'], recipes['collab']
+        classic, collab = Workflow('classic').sequence, Workflow('collab').sequence
         body = collab[-2]['loop']
         for flow, steps in [
             ('classic', collab),
@@ -80,7 +78,7 @@ class WorkflowConfig(unittest.TestCase):
             ('collab', ['input', {'loop': [*body[:3], {'switch': {'PASS': 'debug', 'FAIL': 'audit'}},
                                          'resolve']}, 'delivery']),
             ('hierarchical', ['input', {'loop': ['authors', {'foreach': 'collab'}, *body[1:]]}, 'delivery']),
-            ('hierarchical', ['input', {'foreach': 'collab', 'sequence': recipes['hierarchical']}, *collab[1:]]),
+            ('hierarchical', ['input', {'foreach': 'collab', 'sequence': Workflow('hierarchical').sequence}, *collab[1:]]),
         ]:
             with self.subTest(flow=flow, steps=steps), self.assertRaises(a.HarnessError):
                 Workflow(flow, steps)
@@ -89,13 +87,13 @@ class WorkflowConfig(unittest.TestCase):
         for invalid in ['os.system', {'command': 'echo'}, {'parallel': 'input'},
                         {'parallel': 'authors', 'role': 'auditor'},
                         *[{'parallel': 'authors', 'limit': v} for v in (0, 7, True, None, '3')]]:
-            steps = sequences()['collab']
+            steps = Workflow('collab').sequence
             steps[-2]['loop'][0] = invalid
             with self.subTest(invalid=invalid), self.assertRaises(a.HarnessError):
                 Workflow('collab', steps)
 
     def test_separate_limits_also_apply_to_rolling_refills(self):
-        steps = sequences()['classic']
+        steps = Workflow('classic').sequence
         steps[1] = 'plans'
         steps[3]['limit'] = 2
         program = Workflow('classic', steps)

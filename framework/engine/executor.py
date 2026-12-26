@@ -1,6 +1,7 @@
 """按依赖和预算调度任务，在收件或阻塞边界保存状态。"""
 from .handoffs import HandoffError
-from capabilities import agent_runner, artifacts as a, collab_channel
+from capabilities.agents import agent_runner, collab_channel
+from capabilities import artifacts as a
 from engine.nodes import planning, collaboration
 
 

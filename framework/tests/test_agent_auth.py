@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
-from capabilities import agent_runner
+from capabilities.agents import agent_runner
 from capabilities.artifacts import HarnessError, atomic_write, configs, read_config, read_json, snapshot, write_config, write_json
 from engine.controller import Controller, definitions
 from engine.authorization import check_workspace
