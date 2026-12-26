@@ -12,7 +12,7 @@ B=blocks/core_status_next
 python3 -B framework/harness.py init --block "$B" --name core_status --assured
 ```
 
-1. 按 [README](../README.md) 放入 `inputs/BlockSPEC.md` 和实际提供的约束，配置路径、镜像、预算、许可和工具。文件名为 YAML 的项目配置采用 JSON 写法。
+1. 按 [README](../README.md) 放入 `inputs/BlockSPEC.md` 和实际提供的约束，配置路径、镜像、预算、许可和工具。`workflow.yaml` 使用 YAML，其他部署配置仍采用严格 JSON 写法。
 2. 在 Block 私有 `config/cli.json` 中按原有方式配置 `cli`、`api_base_url`、`api_key`、`model`，另外设置 `reviewer_models`。详细格式见[评审模型与隔离](reviewer-routing.md)。仅 2.4、2.5、3.5 的三席按数组顺序路由。普通角色仍使用 `model`。严格模式要求 Fastone 宿主代理验证网关声明，缺少三种不同的模型 ID 时停止。网关后台的真实映射需单独核实。
 3. 生成候选清单，按下节逐条确认后在同一私有目录保存为 `config/scope.json`。不要提交私有配置、输入或交付物。
 

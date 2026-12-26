@@ -42,16 +42,16 @@ class CollabFlow(unittest.TestCase):
 
     def test_custom_sequence_is_checked_pinned_and_resumable(self):
         workflow = self.block/'config/workflow.yaml'
-        config = a.read_json(workflow)
-        steps = a.read_json(F/'flows.json')['collab']
+        config = a.read_config(workflow)
+        steps = a.read_config(F/'flows.yaml')['collab']
         steps[1]['loop'][0] = 'authors'
-        a.write_json(workflow, dict(config, sequence=steps))
+        a.write_config(workflow, dict(config, sequence=steps))
         self.s.run(1)
         self.assertEqual(len(self.s.next_batch(10)), 1)
         self.assertEqual(a.read_json(self.s.run_dir/'config.snapshot.json')['workflow']['sequence'], steps)
-        a.write_json(workflow, config)
+        a.write_config(workflow, config)
         self.assertEqual(self.controller().run(1)['wait']['category'], 'changed')
-        a.write_json(workflow, dict(config, sequence=steps))
+        a.write_config(workflow, dict(config, sequence=steps))
         self.s = self.controller()
         self.s.resume('恢复原流程')
         self.assertEqual(len(self.s.next_batch(10)), 1)
@@ -220,7 +220,7 @@ class CollabFlow(unittest.TestCase):
 
     def test_discussion_limit_and_explicit_resume(self):
         path = self.block/'config/workflow.yaml'
-        a.write_json(path, dict(a.read_json(path), max_sync_rounds=1))
+        a.write_config(path, dict(a.read_config(path), max_sync_rounds=1))
         def edit(t, packet, out):
             if t['id'] == '3.2' and t['attempt'] == 1:
                 a.write_json(out/'contracts/verification-sync.json', dict(ready=False, actions=[], message='需核对时序'))

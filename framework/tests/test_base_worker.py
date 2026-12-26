@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from plugins import runtime_worker as worker, bundle
@@ -100,7 +102,8 @@ class WorkerTest(unittest.TestCase):
         tool.chmod(0o700)
         secret = "fixture-agent-credential"
         env = dict(PATH=str(self.owner), HOME=str(self.owner), PYTHON=sys.executable,
-                   PYTHONPATH=str(FRAMEWORK/"tests"), HARNESS_TEST_API_KEY=secret)
+                   PYTHONPATH=os.pathsep.join([str(FRAMEWORK/"tests"), str(Path(yaml.__file__).resolve().parents[1])]),
+                   HARNESS_TEST_API_KEY=secret)
 
         def invoke(cmd, *args):
             result = subprocess.run([sys.executable, "-B", "harness.py", cmd, "--block", str(self.block), *args],

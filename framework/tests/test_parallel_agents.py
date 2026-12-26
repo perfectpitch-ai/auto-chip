@@ -21,12 +21,12 @@ class ParallelAgents(unittest.TestCase):
 
     def configure(self, width):
         path = self.block / 'config/workflow.yaml'
-        cfg = a.read_json(path)
+        cfg = a.read_config(path)
         if width is None:
             cfg.pop('max_parallel_agents')
         else:
             cfg['max_parallel_agents'] = width
-        a.write_json(path, cfg)
+        a.write_config(path, cfg)
 
     def test_independent_authors_and_reviewers_overlap_with_single_writer(self):
         groups = [('2.1', '2.2'), ('3.1', '3.2')]

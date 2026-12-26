@@ -57,9 +57,9 @@ class DualFlow(unittest.TestCase):
 
     def test_old_state_remains_classic_after_rebaseline(self):
         config = self.block/'config/workflow.yaml'
-        policy = a.read_json(config)
+        policy = a.read_config(config)
         policy.pop('flow')
-        a.write_json(config, policy)
+        a.write_config(config, policy)
         self.assertEqual(self.s.selected_flow(), 'collab')
         self.s.start(flow='classic')
         state = self.s.state
@@ -82,11 +82,11 @@ class DualFlow(unittest.TestCase):
             other.run(flow='dual')
         self.s.run(1)
         path = self.block/'config/workflow.yaml'
-        a.write_json(path, dict(a.read_json(path), flow='classic'))
+        a.write_config(path, dict(a.read_config(path), flow='classic'))
         self.assertEqual(self.s.run(1)['wait']['category'], 'changed')
         with self.assertRaisesRegex(a.HarnessError, 'workflow.flow'):
             self.s.resume('切换', accept_changes=True)
-        a.write_json(path, dict(a.read_json(path), flow='dual'))
+        a.write_config(path, dict(a.read_config(path), flow='dual'))
         self.s.resume('恢复原配置')
         self.assertEqual(self.s.run(1)['tasks']['2.1'], 'DONE')
         self.assertEqual(self.backend.agent_calls.count('1'), 1)

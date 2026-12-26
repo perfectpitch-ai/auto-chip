@@ -33,7 +33,7 @@ class HandoffIntegration(unittest.TestCase):
                 'files': {EXTRA: {'format': 'json', 'required_keys': ['checks']}}}
         if to == '4':
             rule['check_only'] = True
-        a.write_json(self.workflow, dict(a.read_json(self.workflow), handoffs=[rule]))
+        a.write_config(self.workflow, dict(a.read_config(self.workflow), handoffs=[rule]))
 
     def controller(self):
         return Controller(self.block, F, self.agent, self.eda)
@@ -110,10 +110,10 @@ class HandoffIntegration(unittest.TestCase):
         self.assert_blocked_before_eda(self.controller().run(100))
 
     def test_removing_handoff_after_start_requires_rebaseline(self):
-        original = a.read_json(self.workflow)
+        original = a.read_config(self.workflow)
         self.configure()
         self.controller().run(1)
-        a.write_json(self.workflow, original)
+        a.write_config(self.workflow, original)
         result = self.controller().run(100)
         self.assertEqual(result['wait']['category'], 'changed')
         self.assertEqual(self.backend.agent_calls, ['1'])

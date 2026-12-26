@@ -63,7 +63,7 @@ class FlowCompatibility(unittest.TestCase):
 
 class WorkflowConfig(unittest.TestCase):
     def test_invalid_recipes_fail_closed(self):
-        recipes = a.read_json(RECIPES)
+        recipes = a.read_config(RECIPES)
         classic, collab = recipes['classic'], recipes['collab']
         body = collab[1]['loop']
         for flow, steps in [
@@ -88,13 +88,13 @@ class WorkflowConfig(unittest.TestCase):
         for invalid in ['os.system', {'command': 'echo'}, {'parallel': 'input'},
                         {'parallel': 'authors', 'role': 'auditor'},
                         *[{'parallel': 'authors', 'limit': v} for v in (0, 7, True, None, '3')]]:
-            steps = a.read_json(RECIPES)['collab']
+            steps = a.read_config(RECIPES)['collab']
             steps[1]['loop'][0] = invalid
             with self.subTest(invalid=invalid), self.assertRaises(a.HarnessError):
                 Workflow('collab', steps)
 
     def test_separate_limits_also_apply_to_rolling_refills(self):
-        steps = a.read_json(RECIPES)['classic']
+        steps = a.read_config(RECIPES)['classic']
         steps[1] = 'plans'
         steps[3]['limit'] = 2
         program = Workflow('classic', steps)

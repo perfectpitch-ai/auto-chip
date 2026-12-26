@@ -1,6 +1,6 @@
 # Harness 三层架构和 base/v1
 
-用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../flows.json)保留原有配置、任务编号、交付清单与验收规则。单机部署需要 Python 3.9+ 及标准库，执行真实作业仍需原有工具和容器环境。
+用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../flows.yaml)保留原有配置、任务编号、交付清单与验收规则。工作流配置使用 YAML，兼容旧版 JSON 内容。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
 
 | 层次 | 代码入口 | 负责的决定 |
 |---|---|---|

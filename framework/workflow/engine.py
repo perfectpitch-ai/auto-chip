@@ -8,7 +8,7 @@ from stages import (hierarchical, stage1_input as inputs, stage2_plan as plan,
                     stage23_collab as collab, stage23_dual as dual,
                     stage3_verify as verify, stage4_delivery as delivery)
 
-RECIPES = Path(__file__).resolve().parents[1] / 'flows.json'
+RECIPES = Path(__file__).resolve().parents[1] / 'flows.yaml'
 DEFAULT_FLOW = 'collab'
 # 流程名同时是既有检查点和监控的协议。独立约束不可由项目配置降级。
 REQUIRED = {
@@ -62,8 +62,8 @@ class Workflow:
     def __init__(self, flow, sequence=None, *, framework=RECIPES.parent, handoffs=None):
         flow = select_flow(flow)
         self.framework = framework
-        recipes = a.read_json(framework / RECIPES.name)
-        require(isinstance(recipes, dict), 'flows.json 需要按流程名定义的对象')
+        recipes = a.read_config(framework / RECIPES.name)
+        require(isinstance(recipes, dict), 'flows.yaml 需要按流程名定义的对象')
         if sequence is None:
             sequence = recipes.get(flow)
         require(isinstance(sequence, list) and len(sequence) >= 3 and

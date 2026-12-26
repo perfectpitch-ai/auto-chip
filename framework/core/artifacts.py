@@ -3,11 +3,6 @@
 本模块只校验数据/版本和管理文件，不裁决电路语义，也不启动 Agent/EDA。
 逻辑产物名与物理目录由 artifact_path 统一映射；控制器是状态唯一写入者。
 """
-"""无第三方依赖的文件、锁和配置工具。
-
-配置使用 JSON 语法编写，文件扩展名沿用 .yaml；JSON 是 YAML 1.2 的子集。
-这样首版无需在 EDA 主机额外安装 YAML 包，也避免隐式类型转换。
-"""
 import contextlib
 import datetime
 import fcntl
@@ -47,7 +42,29 @@ def read_json(path):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise HarnessError("无法读取 JSON/YAML-JSON 配置 %s: %s" % (path, exc)) from exc
+        raise HarnessError("无法读取 JSON 文件 %s: %s" % (path, exc)) from exc
+
+
+# 只有工作流使用 YAML。其他部署配置和运行产物继续由 JSON 解析器读取。
+WORKFLOW_FILES = {"flows.yaml", "workflow.yaml"}
+
+
+def read_config(path):
+    path = Path(path)
+    if path.name not in WORKFLOW_FILES:
+        return read_json(path)
+    from . import workflow_yaml
+    try:
+        return workflow_yaml.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HarnessError(f"无法读取工作流 YAML {path}: {exc}") from exc
+
+
+def write_config(path, value):
+    if Path(path).name not in WORKFLOW_FILES:
+        return write_json(path, value)
+    from . import workflow_yaml
+    atomic_write(path, workflow_yaml.dumps(value))
 
 
 def atomic_write(path, data):
@@ -128,7 +145,7 @@ def config_schema():
 
 
 def configs(block, *, owner=None):
-    values = {name: read_json(Path(block) / "config" / (name + ".yaml"))
+    values = {name: read_config(Path(block) / "config" / (name + ".yaml"))
               for name in ("project", "workflow", "agents", "tools", "retention")}
     schema = config_schema()
     validate(values, schema)

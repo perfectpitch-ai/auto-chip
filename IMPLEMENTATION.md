@@ -233,7 +233,7 @@ harness.py (main)
 | [sdk/client.py](framework/sdk/client.py) | `BaseClient` | 启动指定构建、协议校验、交换不可变文件 |
 | [base/server.py](framework/base/server.py) | `Server` | 执行受信插件并登记作业、事件和回执 |
 | [workflow/handoffs.py](framework/workflow/handoffs.py) | `Handoffs`, `verify` | 编译[文件交接要求](README.md#workflow-handoffs)，核对来源、发布内容和文件格式，保留角色权限 |
-| [workflow/engine.py](framework/workflow/engine.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.json)，校验依赖和交付链，约束滚动补位与组内并发 |
+| [workflow/engine.py](framework/workflow/engine.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.yaml)，校验依赖和交付链，约束滚动补位与组内并发 |
 | [stages/__init__.py](framework/stages/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
 | [stages/hierarchical.py](framework/stages/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
 | [workflow/controller.py](framework/workflow/controller.py) | `run`, `begin`, `save`, `invalidate`, `resume` | 全局状态唯一写者、依赖闭包失效、原子检查点、显式恢复 |
@@ -260,7 +260,7 @@ harness.py (main)
 
 ### 3.2 控制器与阶段脚本的统一协议
 
-[内置编排](framework/flows.json)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
+[内置编排](framework/flows.yaml)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
 
 1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。分层流程的 `foreach` 必须在顶层循环之前完成。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
 2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，子流程返回实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。

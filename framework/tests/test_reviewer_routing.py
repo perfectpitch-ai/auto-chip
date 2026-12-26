@@ -13,10 +13,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from core import agent_auth, agent_probe, agent_runner, model_proxy
-from core.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_json, task_key, write_json
+from core.artifacts import HarnessError, NeedsHuman, atomic_write, configs, read_config, read_json, task_key, write_config, write_json
 from core.controller import Controller, definitions
 from test_harness import SyntheticBackend
 
@@ -103,9 +105,11 @@ class RoutingTests(unittest.TestCase):
     def test_ppaibb_profile_routes_and_verifies_one_gemini_per_gate(self):
         home = self.personal_home()
         block = self.block.parent / "new"
+        # 隔离 HOME 后，子进程仍需能导入测试解释器所用的 PyYAML。
+        env = dict(os.environ, PYTHONPATH=str(Path(yaml.__file__).resolve().parents[1]))
         result = subprocess.run([sys.executable, "-B", str(ROOT / "harness.py"), "init",
                                  "--block", str(block), "--name", "new", "--assured",
-                                 "--cli-profile", "ppaibb-gemini"], check=True, capture_output=True)
+                                 "--cli-profile", "ppaibb-gemini"], env=env, check=True, capture_output=True)
         self.assertEqual(json.loads(result.stdout)["status"], "INITIALIZED_NOT_READY")
         path = block / "config/cli.json"
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -414,7 +418,7 @@ class RoutingTests(unittest.TestCase):
     def test_changing_role_contents_invalidates_same_path(self):
         framework = self.block.parent / "framework"
         atomic_write(framework / "AGENTS.md", "common")
-        atomic_write(framework / "flows.json", "recipe 1")
+        atomic_write(framework / "flows.yaml", "recipe 1")
         worker = framework / "plugins/runtime_worker.py"
         atomic_write(worker, "worker 1")
         atomic_write(framework / "plugins/bundle.py", "bundle 1")
@@ -441,10 +445,10 @@ class RoutingTests(unittest.TestCase):
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
         atomic_write(worker, "worker 1")
-        atomic_write(framework / "flows.json", "recipe 2")
+        atomic_write(framework / "flows.yaml", "recipe 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
-        atomic_write(framework / "flows.json", "recipe 1")
+        atomic_write(framework / "flows.yaml", "recipe 1")
         atomic_write(role, "scope 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)
@@ -560,7 +564,7 @@ class RoutingTests(unittest.TestCase):
     def test_gate_retries_only_failed_seat_and_locks_gateway_evidence(self):
         # 六席全发，保证 r3 已启动，核实它不会因同组 r2 失败而重发。
         workflow=self.block/'config/workflow.yaml'
-        write_json(workflow,dict(read_json(workflow),max_parallel_agents=6))
+        write_config(workflow,dict(read_config(workflow),max_parallel_agents=6))
         self._check_retry(all_started=True)
 
     def test_interleaved_retry_keeps_all_returned_ballots(self):

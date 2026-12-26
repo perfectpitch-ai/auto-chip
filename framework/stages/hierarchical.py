@@ -101,7 +101,7 @@ def _create(ctx, child, plan, unit):
     if ctx.program.child_sequence is not None:
         workflow['sequence'] = ctx.program.child_sequence
     for key, value in [('project', project), ('workflow', workflow)]:
-        a.write_json(child.block/'config'/(key + '.yaml'), value)
+        a.write_config(child.block/'config'/(key + '.yaml'), value)
     for name in ('agents', 'tools', 'retention'):
         rel = 'config/' + name + '.yaml'
         a.atomic_write(child.block/rel, a.safe_file(ctx.block, rel).read_bytes())

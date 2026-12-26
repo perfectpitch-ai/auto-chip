@@ -14,6 +14,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+import yaml
+
 if __package__:
     from . import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, verification
 else:
@@ -419,7 +421,7 @@ def load_state(block):
         try:
             try:
                 with open_file(block, "config/workflow.yaml") as stream:
-                    flow = json.load(stream).get("flow")
+                    flow = yaml.safe_load(stream).get("flow")
             except FileNotFoundError:
                 flow = None
             if not flow:
@@ -428,7 +430,8 @@ def load_state(block):
                 flow = "classic" if strict else "collab"
             if flow in (*collab.FLOWS, "dual", "classic"):
                 state["flow"] = flow
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, KeyError, IndexError, TypeError,
+                yaml.YAMLError, RecursionError, OverflowError):
             pass
     else:
         with stream:

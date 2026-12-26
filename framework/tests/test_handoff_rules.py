@@ -31,7 +31,7 @@ class HandoffRules(unittest.TestCase):
                 Workflow('classic', handoffs=[bad])
 
     def test_default_contracts_survive_custom_sequence_and_extra_checks(self):
-        recipes = a.read_json(RECIPES)
+        recipes = a.read_config(RECIPES)
         for flow in FLOWS:
             program = Workflow(flow, recipes[flow], handoffs=[rule()])
             default = Workflow(flow)
@@ -43,7 +43,7 @@ class HandoffRules(unittest.TestCase):
             self.assertNotIn(rule(), default.handoffs.rules)
 
     def test_child_rules_are_scoped_and_checked_during_parent_compilation(self):
-        steps = a.read_json(RECIPES)['hierarchical']
+        steps = a.read_config(RECIPES)['hierarchical']
         steps[1]['handoffs'] = [rule()]
         program = Workflow('hierarchical', steps)
         self.assertEqual(program.child_handoffs, [rule()])

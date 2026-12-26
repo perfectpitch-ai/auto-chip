@@ -30,7 +30,7 @@ class Scheduling(unittest.TestCase):
 
     def configure(self, name, **cfg):
         file = self.block/'config'/(name+'.yaml')
-        a.write_json(file, dict(a.read_json(file), **cfg))
+        a.write_config(file, dict(a.read_config(file), **cfg))
 
     def agent(self, block, framework, state, task):
         packet, out = self.demo.agent(block, framework, state, task)
@@ -74,7 +74,7 @@ class Scheduling(unittest.TestCase):
                 Controller(child,F).run(1)
 
     def test_child_uses_its_own_sequence(self):
-        recipes = a.read_json(F/'flows.json')
+        recipes = a.read_config(F/'flows.yaml')
         child = recipes['collab']
         child[1]['loop'][0] = 'authors'
         parent = recipes['hierarchical']
@@ -84,6 +84,7 @@ class Scheduling(unittest.TestCase):
         self.assertGreater(self.ctx.program.limits['authors'], 1)
         for name in ('counter', 'mask'):
             sub = Controller(unit_path(self.ctx, name), F, owner=self.block)
+            self.assertIn('flow: collab', (sub.block/'config/workflow.yaml').read_text())
             self.assertEqual(sub.program.sequence, child)
             self.assertEqual(sub.program.limits['authors'], 1)
             self.assertIsNone(sub.program.subflow)

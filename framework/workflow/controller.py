@@ -94,19 +94,20 @@ class Controller:
             raise a.HarnessError('已有 Block，禁止覆盖初始化')
         a.identifier(block_id)
         flow = select_flow(flow, assured=assured)
+        # 先检查模板和 YAML 依赖，避免缺包时留下无法再次初始化的半个 Block。
+        templates = {p.name: a.read_config(p) for p in (self.framework/'config-templates').glob('*.yaml')}
         self.block.mkdir(parents=True, exist_ok=True)
         self.block.chmod(0o700)
         _initialize_cli(self.block, self.framework, cli_profile)
-        for source in (self.framework/'config-templates').glob('*.yaml'):
-            value = a.read_json(source)
-            if source.stem == 'workflow':
+        for name, value in templates.items():
+            if name == 'workflow.yaml':
                 value['flow'] = flow
-            if source.stem == 'project':
+            if name == 'project.yaml':
                 value['block_id'] = block_id
                 if assured:
                     value['assurance']=dict(requirements=True,issue_review=True,implementation=True,
                                             multi_model=True,isolation=True,rtl_checks=[])
-            a.write_json(self.block/'config'/source.name, value)
+            a.write_config(self.block/'config'/name, value)
         # 初始只创建必需 SPEC；可选输入由用户提供并显式启用。
         for name in (a.INPUTS['spec'],):
             a.atomic_write(self.block/'inputs'/name, '# '+Path(name).stem+'\n\n待填写：请放入人类确认的原始输入。\n')

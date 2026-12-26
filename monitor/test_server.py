@@ -190,7 +190,7 @@ class MonitorTests(unittest.TestCase):
 
     def test_prestart_dual_selection_is_read_only(self):
         path = self.block / 'config/workflow.yaml'
-        write_json(path, dict(read_json(path), flow='dual'))
+        path.write_text("flow: dual  # 尚未启动\nmax_auto_steps: 100\n")
         self.assertEqual(self.get()['flow'], 'dual')
         self.assertEqual(len(self.get()['nodes']), 10)
         self.assertTrue(all(not part['starts'] and 'dispatch' not in part

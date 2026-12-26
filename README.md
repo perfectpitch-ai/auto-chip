@@ -2,11 +2,11 @@
 
 Block Harness 是面向单个芯片功能模块（Block）的设计与验证调度框架。它从一份规格说明书（SPEC）出发，组织 AI Agent 分别编写 RTL 和独立验证环境，调用配置好的 EDA 工具执行检查，并把每轮结果关联到对应的规格、代码版本和调度决定。
 
-运行入口与配置方式保持不变。[三层架构与 Base 接口](framework/contracts/README.md)说明工作流、能力和执行进程如何配合，以及新旧运行的恢复与切换规则。
+工作流用 YAML 配置，旧版 JSON 写法仍可读取。[三层架构与 Base 接口](framework/contracts/README.md)说明工作流、能力和执行进程如何配合，以及新旧运行的恢复与切换规则。
 
 ## 选择运行流程
 
-四种流程共用[组件和调度规则](framework/workflow/engine.py)，默认编排直接查看 [flows.json](framework/flows.json)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
+四种流程共用[组件和调度规则](framework/workflow/engine.py)，默认编排直接查看 [flows.yaml](framework/flows.yaml)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用四个已初始化的 Block 目录。
 
@@ -49,7 +49,7 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 
 例如，验证 FIFO 在反压期间能否保持输出稳定时，设计侧负责实现握手逻辑，验证侧独立编写断言并通过注错检查断言能否发现故障。若回归失败，可结合采样时序和检查结果判断应修改 RTL、验证环境还是接口约定。修复后重新执行自检、回归和复核。
 
-**v0.3.0** 支持在单机上并行运行多个独立 Agent。默认流程中，双方处理完同一批问题后统一回归。使用 Python 3.9+ 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
+**v0.3.0** 支持在单机上并行运行多个独立 Agent。默认流程中，双方处理完同一批问题后统一回归。使用 Python 3.9+ 和 [PyYAML](framework/requirements.txt) 即可运行框架测试和合成演示。真实 Block 验证需要配置模型、容器、EDA 工具和许可证。工程包含[小型 Block 的 VCS/URG 适配器](framework/adapters/README.md)和[两位计数器测试](examples/fastone_counter/README.md)。流程结束后，请核对交付包中 `acceptance.json` 的 `acceptance_status`，以及报告中的验收范围和遗留问题。
 
 运行时可打开[执行监控网页](#monitor)，查看所选流程、并行任务和已生成的文件。
 
@@ -80,6 +80,7 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 ```sh
 git clone https://github.com/perfectpitch-ai/auto-chip.git harness-project
 cd harness-project
+python3 -m pip install -r framework/requirements.txt
 python3 framework/harness.py --version
 python3 -B -m unittest discover -s framework/tests -v
 ```
@@ -173,7 +174,7 @@ python3 -B -m unittest discover -s framework/tests -v
 ### 1.3 使用前先记这 5 条铁律
 
 1. **输入文档：SPEC 必填，其余三份按需提供**。《Block 需求》《设计约束》《验证约束》三份文档可不提供（在配置中填 `null` 或直接省略），不需要建空文件。但**文件可选不等于必要信息可缺失**——比如覆盖率门槛、关键功能行为如果没在 SPEC 里写清，流程仍会报错并请你补进 SPEC，Agent 不会替你拍板。
-2. **配置文件：后缀叫 `.yaml`，但必须写标准 JSON**。不支持 YAML 缩进语法、注释和尾随逗号，写错会直接报错。
+2. **工作流用 YAML 编写**。`workflow.yaml` 支持缩进、列表和 `#` 注释。其余部署配置沿用严格 JSON 写法。
 3. **操作入口：一切走 `framework/harness.py`**。不要直接运行内部阶段脚本，也不要手动修改 `state/`、`runs/`、`history/` 里的文件。
 4. **认清两层“通过”**：`doctor` 显示 `ready: true` 只代表静态配置没漏项，不代表镜像能起、账号能登或 EDA 许可证可用；流程变成 `COMPLETE` 或命令返回 `0` 只代表流程跑完了，**电路到底合不合格，必须看 `delivery/<run_id>/acceptance.json` 里的 `acceptance_status`**。
 5. **严守设计与验证隔离**：人工排查时可以看全部文件，但往设计侧回传信息时必须走受控反馈格式，不能把验证代码或测试计划贴给设计侧。
@@ -186,7 +187,7 @@ python3 -B -m unittest discover -s framework/tests -v
 
 > 放好框架 → `init` 初始化 → 放入 SPEC → 准备外部镜像与适配器 → 填写 CLI 和部署配置 → `doctor` 静态体检 → `isolation-probe` 容器探测 → 单步试跑 → 连续跑完 → 查看交付。
 
-> **还没准备好真实 Agent 或 EDA 环境？** 可以直接跳到 [2.11 无环境体验：跑一次本地模拟演示](#211-无环境体验跑一次本地模拟演示)，只需 Python 3.9+ 就能在本地观察一遍“失败 → 自动修复 → 回归 → 交付”的完整控制流程。
+> **还没准备好真实 Agent 或 EDA 环境？** 可以直接跳到 [2.11 无环境体验：跑一次本地模拟演示](#211-无环境体验跑一次本地模拟演示)，用 Python 3.9+ 和 PyYAML 在本地观察一遍“失败 → 自动修复 → 回归 → 交付”的完整控制流程。
 
 下面假设你在 Linux 开发机（用户名 `chip`）上，把工程放在 `/home/chip/harness-project/`。实际使用时换成你自己的路径即可；除第 1 步复制工程外，后续所有命令都在工程根目录执行。
 
@@ -200,12 +201,13 @@ cd /home/chip/harness-project
 pwd
 ls framework/harness.py framework/config-templates
 python3 --version
+python3 -m pip install -r framework/requirements.txt
 python3 framework/harness.py --version
 ```
 
 确认以下三点：
 - `pwd` 为 `/home/chip/harness-project`；
-- Python 版本 ≥ 3.9（框架只用 Python 标准库，无需安装第三方包）；
+- Python 版本 ≥ 3.9，宿主机已安装 PyYAML 6.x。升级旧版框架时也要执行上面的依赖安装命令。Agent 和 EDA 容器无需为此安装 PyYAML。
 - `harness.py --version` 输出 `0.3.0`。
 
 工程根目录由共享框架 `framework/` 和模块目录 `blocks/` 同级组成。以后新建多个 Block 时，都共用同一份 `framework/`；配置某个模块时，只改该模块自己的 `blocks/<模块名>/config/`，不要改共享模板 `framework/config-templates/`。
@@ -373,7 +375,7 @@ test -e "$file" || install -m 600 framework/config-templates/cli.json.example "$
 
 #### 批量配置部署环境
 
-下列示例只修改 5 份部署配置，保留用户的 `cli.json`。在部署环境中设置镜像和网络参数。
+下列示例只修改 `project.yaml`、`agents.yaml` 和 `tools.yaml`，保留工作流、归档策略和用户的 `cli.json`。在部署环境中设置镜像和网络参数。
 
 ```sh
 export HARNESS_AGENT_IMAGE='替换为Agent镜像名@sha256:真实摘要'
@@ -430,17 +432,7 @@ PY
 
 > 使用 Docker/Podman 时，如果 EDA 工具需要许可证环境变量，必须写进 `tools.yaml` 的 `environment` 字段，仅在宿主机终端里 `export` 不会透传进容器。
 
-下面的命令校验 5 份部署配置的 JSON 语法。`cli.json` 由下一步的 `doctor` 检查。
-
-```sh
-python3 - <<'PY'
-import json
-from pathlib import Path
-for path in sorted(Path('blocks/dma_demo/config').glob('*.yaml')):
-    json.loads(path.read_text())
-    print('JSON OK:', path)
-PY
-```
+下一步用 `doctor` 统一检查工作流 YAML、其余部署配置和 `cli.json`。
 
 ### 2.6 第 6 步：运行静态体检（`doctor`）
 
@@ -568,7 +560,7 @@ python3 /input/collab.py confirm reset_sample 1
 <a id="monitor"></a>
 #### 打开执行监控网页
 
-在能读取 Block 目录的机器上另开终端，从仓库根目录启动服务。只需 Python 3.9+，端口可改，默认 8765。
+在能读取 Block 目录的机器上另开终端，从仓库根目录启动服务。监控服务使用 Python 3.9+ 和 PyYAML。端口可改，默认 8765。
 
 ```sh
 python3 monitor/server.py --block blocks/dma_demo --port 8088
@@ -628,7 +620,7 @@ python3.12 -B monitor/server.py --block blocks/dma_demo --socket "$runtime/monit
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/monitor.sock fastone
 ```
 
-网页服务独立放在 `monitor/`，不会改变 `framework/` 的版本哈希。已有部署可以单独复制该目录。运行监控测试用 `python3 -B -m unittest discover -s monitor -v`。
+网页服务独立放在 `monitor/`，不会改变 `framework/` 的版本哈希。已有部署可以单独复制该目录。独立部署时请在运行监控的 Python 环境中执行 `python3 -m pip install "PyYAML>=6.0,<7"`。运行监控测试用 `python3 -B -m unittest discover -s monitor -v`。
 
 ### 2.10 第 10 步：查看报告、代码与最终交付包
 
@@ -659,6 +651,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/mon
 
 ```sh
 python3 --version
+python3 -m pip install -r framework/requirements.txt
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s framework/tests -v
 ```
 
@@ -758,7 +751,7 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 
 ### 3.1 执行前提
 
-所有命令都在包含 `framework/` 和 `blocks/` 的工程根目录执行，要求 Python 3.9+。同一模块的所有命令，`--block` 必须始终指向同一个目录。
+所有命令都在包含 `framework/` 和 `blocks/` 的工程根目录执行，要求 Python 3.9+ 和 PyYAML。同一模块的所有命令，`--block` 必须始终指向同一个目录。
 
 ### 3.2 八个常用命令
 
@@ -823,7 +816,7 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 ### 4.1 填写前必读的 4 条规则
 
 1. **文件位置**：`blocks/<模块名>/config/` 包含本地 `cli.json` 和 5 份部署配置，初始内容来自 `framework/config-templates/`。
-2. **语法严格**：扩展名是 `.yaml`，但内容必须是**严格 JSON**（不能写注释、不能用 YAML 缩进、不能有尾随逗号），出现未知字段会被 `config.schema.json` 拒绝。
+2. **工作流支持 YAML**。`workflow.yaml` 支持 YAML 缩进和注释，旧版 JSON 内容可以直接沿用。`project.yaml`、`agents.yaml`、`tools.yaml`、`retention.yaml` 和 `cli.json` 仍使用严格 JSON。运行状态、配置快照和 Base 通信协议继续使用 JSON。
 3. **`null` 的两种含义**：在 `project.yaml` 的 `inputs` 里，`null` 表示“明确不提供这份可选文档”；在其他资源/预算字段里，`null` 表示“还没填”或“当前版本不支持”，**不是无限额度**。框架不会替你猜测模型名、镜像、许可证或预算。
 4. **优先使用仓库外的个人密钥文件**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
 
@@ -914,66 +907,63 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 可按需调整 `max_sync_rounds`、`max_auto_steps` 和 `max_parallel_agents`。`hierarchical` 全部子线共享并发额度及父级调用预算。`collab` 和 `dual` 最多并发两位作者。`classic` 设为 `1` 时仍须串行收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
 
-**按组件调整并发。** 以下是完整的 `config/workflow.yaml` 示例。文件沿用 JSON 语法。两份方案和两侧实现允许并行，两组方案评审共用 2 个并发位，结果评审逐席执行。三个评审组都必须收齐各自的三席意见。
+**按组件调整并发。** 以下是完整的 `config/workflow.yaml` 示例。两份方案和两侧实现允许并行，两组方案评审共用 2 个并发位，结果评审逐席执行。三个评审组都必须收齐各自的三席意见。
 
-```json
-{
-  "flow": "classic",
-  "max_auto_steps": 100,
-  "max_parallel_agents": 4,
-  "sequence": [
-    "input",
-    {"parallel": "plans"}, "align", {"parallel": "plan_review", "limit": 2},
-    {"loop": [{"parallel": "implement"}, "eda", "result_review"]},
-    "delivery"
-  ]
-}
+```yaml
+flow: classic
+max_auto_steps: 100
+max_parallel_agents: 4
+sequence:
+  - input
+  - parallel: plans
+  - align
+  - parallel: plan_review
+    limit: 2  # 两组方案评审共用两个并发位
+  - loop:
+      - parallel: implement
+      - eda
+      - result_review
+  - delivery
 ```
 
 - 列表按依赖顺序编排。直接写组件名时按单任务调度，`parallel` 允许同组的独立任务并发。组内 `limit` 取 1 至 6，受全局并发和剩余步骤限制。控制器处理裁决和汇合。
 - `loop` 从两侧实现开始。发生问题时按归因重开相关任务，补证和工具异常按既有条件处理。只在通过验收后进入交付。
-- 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `{"foreach":"collab"}` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
-- 从 [flows.json](framework/flows.json) 复制所选流程的数组即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
+- 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `foreach: collab` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
+- 从 [flows.yaml](framework/flows.yaml) 复制所选流程下的列表，粘贴到 `sequence:` 下即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
 
 <a id="workflow-handoffs"></a>
 #### 4.6.1 定义阶段之间必须交接的文件
 
-在 [flows.json](framework/flows.json) 的 `handoffs` 中维护公共规则，使用 `flows` 数组选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
+在 [flows.yaml](framework/flows.yaml) 的 `handoffs` 中维护公共规则，用 `flows: [collab, hierarchical]` 这样的列表选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
 
 例如，下面的完整配置要求验证侧 `3.2` 在构建 `3.3` 前交齐检查表和验证方案。检查表必须含 `checks` 和 `coverage` 两个顶层字段，验证方案必须写明验收条件。
 
-```json
-{
-  "flow": "collab",
-  "max_auto_steps": 100,
-  "max_parallel_agents": 3,
-  "handoffs": [
-    {
-      "from": "3.2",
-      "to": "3.3",
-      "files": {
-        "engineering/verification/checklist.json": {
-          "format": "json", "required_keys": ["checks", "coverage"]
-        },
-        "docs/验证方案.md": {
-          "format": "markdown", "sections": ["验收条件"]
-        }
-      }
-    }
-  ]
-}
+```yaml
+flow: collab
+max_auto_steps: 100
+max_parallel_agents: 3
+handoffs:
+  - from: "3.2"  # 验证侧
+    to: "3.3"    # 构建
+    files:
+      engineering/verification/checklist.json:
+        format: json
+        required_keys: [checks, coverage]
+      docs/验证方案.md:
+        format: markdown
+        sections: [验收条件]
 ```
 
-`from` 和 `to` 使用已有任务编号，前者必须是后者的上游。文件名使用正式产物的逻辑路径，避免填入宿主路径。文件名部分可以含一个 `*`，例如 `engineering/design/*.sv`。每个模式至少匹配一个上游文件，所有匹配文件均需通过校验。
+`from` 和 `to` 使用已有任务编号，前者必须是后者的上游。**给任务编号加引号**，以免 YAML 把 `"1"` 或 `"3.2"` 这样的字符串解析成数字。文件名使用正式产物的逻辑路径，避免填入宿主路径。文件名部分可以含一个 `*`，例如 `engineering/design/*.sv`。每个模式至少匹配一个上游文件，所有匹配文件均需通过校验。
 
 | `format` | 检查内容 |
 |---|---|
-| `json` | JSON 语法。可用 `required_keys` 指定必需顶层字段，或用 `"schema": "observation"` 引用 [observation.schema.json](framework/schemas/observation.schema.json)。两项可以同时使用 |
+| `json` | JSON 语法。可用 `required_keys` 指定必需顶层字段，或用 `schema: observation` 引用 [observation.schema.json](framework/schemas/observation.schema.json)。两项可以同时使用 |
 | `markdown` | UTF-8 Markdown，至少有一个标题。可用 `sections` 指定必须带正文的二级标题 |
 | `text` | 非空 UTF-8 文本，不含 NUL 字符。RTL 语法交给后续工具检查 |
 | `nonempty` | 至少有一个非空白字节，适用于混合文件或二进制产物 |
 
-- 文件须落在上游的授权输出范围内，下游须已有读取权限。`"check_only": true` 仅由调度器核对，不增加接收方可见的文件。阶段 1 的审计文档和阶段 4 的冻结验收采用此方式。
+- 文件须落在上游的授权输出范围内，下游须已有读取权限。`check_only: true` 仅由调度器核对，不增加接收方可见的文件。阶段 1 的审计文档和阶段 4 的冻结验收采用此方式。
 - `doctor` 列出有效规则，首次运行写入 `runs/<run_id>/config.snapshot.json`。提交方在自己的 `/input/task.json` 中看到本侧的交接要求。分层流程的父级规则只约束顶层，可在 `foreach` 对象内用 `handoffs` 为每条子线追加要求。
 - 下游实际启动前，调度器核对本轮发布记录、内容摘要、正式文件和格式。协作讨论期间可先提交同步文件，双方 Ready 后再检查工程。未通过时 `wait.category` 为 `handoff`，原因会列出双方编号、路径和失败原因。恢复已发布文件后用 `resume --resolution "恢复说明"` 重新核对。如需上游重新生成，使用 `resume --retry --resolution "补交说明"`，再执行 `run`。阶段 4 只检查冻结版本，交接失败记入验收报告并以 `COMPLETE / FAIL` 结束。
 
@@ -1153,11 +1143,11 @@ for relative in project['inputs'].values():
     target = new / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(old / relative, target)
-for name in ('project', 'agents', 'tools', 'workflow', 'retention'):
-    data = json.loads((old / 'config' / (name + '.yaml')).read_text())
-    if name == 'project':
-        data.update(block_id='dma_demo_r2', framework_version='0.3.0')
-    (new / 'config' / (name + '.yaml')).write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+project.update(block_id='dma_demo_r2', framework_version='0.3.0')
+(new / 'config/project.yaml').write_text(json.dumps(project, ensure_ascii=False, indent=2) + '\n')
+for name in ('agents', 'tools', 'workflow', 'retention'):
+    relative = 'config/' + name + '.yaml'
+    shutil.copyfile(old / relative, new / relative)  # 保留 YAML 的缩进和注释
 (new / 'restart-note.md').write_text('来源：blocks/dma_demo。请补充原 run_id、重新运行原因及批准依据。\n')
 PY
 python3 framework/harness.py doctor --block blocks/dma_demo_r2
@@ -1196,7 +1186,7 @@ harness-project/
 │   ├── contracts/、sdk/              # v1 接口、报文样例与宿主客户端
 │   ├── base-launch.json              # 受信的后端构建清单
 │   ├── core/                         # Agent/EDA 适配、评审计票、产物发布和旧导入入口
-│   ├── flows.json                    # 四条流程的默认编排
+│   ├── flows.yaml                    # 四条流程的默认编排与公共交接规则
 │   ├── stages/                       # 组件任务合同、角色权限和步骤处理器
 │   ├── tools/collab.py               # collab 作者容器内的消息、白板和问题认领命令
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
@@ -1224,7 +1214,7 @@ inputs/                                 # [人工维护] 原始输入文档
   Block需求.md                          #   可选
   设计约束.md                           #   可选
   验证约束.md                           #   可选
-config/                                 # [人工维护] CLI 与部署配置（JSON 语法）
+config/                                 # [人工维护] CLI 与部署配置（工作流用 YAML，其余用 JSON）
   cli.json                              # 仅保存在本地，不提交到 Git
   project.yaml / agents.yaml / tools.yaml / workflow.yaml / retention.yaml
 workspaces/                             # [隔离工作区] 运行现场，不手工拼装正式产物

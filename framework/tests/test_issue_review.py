@@ -10,7 +10,7 @@ from core import artifacts as a, review
 from core.controller import Controller
 
 F = fixtures.F
-POLICY = a.read_json(F/'config-templates/workflow.yaml')
+POLICY = a.read_config(F/'config-templates/workflow.yaml')
 
 
 def legacy(votes):
@@ -187,7 +187,7 @@ class IssueReviewFlow(unittest.TestCase):
 
     def test_changed_material_after_last_vote_rejected(self):
         workflow=self.block/'config/workflow.yaml'
-        a.write_json(workflow,dict(a.read_json(workflow),max_parallel_agents=6))
+        a.write_config(workflow,dict(a.read_config(workflow),max_parallel_agents=6))
         self.s.run(13)
         entry=self.s.state['artifacts']['docs/详细设计方案.md']
         entry['sha256']=a.Store(self.block).put('changed')
@@ -346,7 +346,7 @@ class IssueReviewFlow(unittest.TestCase):
 
     def test_simultaneous_recheck_failures_keep_majority_in_both_groups(self):
         workflow=self.block/'config/workflow.yaml'
-        a.write_json(workflow,dict(a.read_json(workflow),max_parallel_agents=6))
+        a.write_config(workflow,dict(a.read_config(workflow),max_parallel_agents=6))
         def inject(task,data,plan):
             if task['attempt']==1:
                 cause = 'revise_design_plan' if task['review_group']=='2.4' else 'revise_verification_plan'

@@ -10,7 +10,7 @@ from unittest.mock import patch
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from core import agent_auth, agent_runner
-from core.artifacts import HarnessError, configs, read_json, snapshot, write_json
+from core.artifacts import HarnessError, configs, read_config, read_json, snapshot, write_json
 from core.controller import Controller
 from harness import doctor
 
@@ -42,7 +42,7 @@ class ConfigCredentialsTests(unittest.TestCase):
         }
         for group, defaults in fixed.items():
             path = self.block / "config" / (group + ".yaml")
-            minimal = read_json(path)
+            minimal = read_config(path)
             self.assertFalse(defaults.keys() & minimal.keys())
             self.assertEqual(baseline[group], dict(minimal, **defaults))
             for name, value in defaults.items():
