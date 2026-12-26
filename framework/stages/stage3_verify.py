@@ -4,6 +4,7 @@
 所有非评审异常都记录后进入 3.5；3.4 只负责形成可交接记录。
 """
 import json
+import capabilities
 from core import artifacts as a, agent_runner, eda_runner, review
 from . import ORIGINALS, task, review_group
 from .stage2_plan import DP, VP, OBS, ACC, revise, preflight
@@ -255,14 +256,30 @@ def execute(ctx, item, remaining=1):
         if item.get('resource_blocker'):
             raise a.HarnessError(item['resource_blocker'])
         result,entries=(ctx.eda_backend or eda_runner.run)(ctx.block,ctx.framework,ctx.state,item)
-        item.update(result=result,outcome=result['status'])
-        ctx.publish(item,entries)
-        execution_documents(ctx,item)
-        ctx.complete(item)
-        if item['id']=='3.3' and result['status']!='PASS':
-            ctx.state['tasks']['3.4'].update(status='SKIPPED',outcome='NOT_RUN')
-        ctx.decision_record(item,{'action':'advance' if item['id']=='3.3' and result['status']=='PASS' else 'review',
-                                 'verdict':None,'reason':'现有执行记录已保存，可以交接；结果是否满足要求由 3.5 判断'})
+        if a.task_basis(ctx.state,item) != item['basis_hash']:
+            raise a.HarnessError('执行期间依赖改变，拒绝接收过期证据')
+        finish_eda(ctx, item, result, entries)
+
+
+def finish_eda(ctx, item, result, entries, error=None):
+    # Preserve the existing checkpoint vocabulary. L3 owns the branch, and
+    # only a completed integration with a positive verdict unlocks regression.
+    reader = capabilities.Reader(a.Store(ctx.block).get)
+    report = capabilities.eda_report(ctx.state, item, result, entries, reader)
+    outcome = report['verdict'] if report['execution'] == 'DONE' else 'INFRA_ERROR'
+    item.update(result=result, outcome=outcome)
+    if error is not None:
+        item['error'] = error
+    ctx.publish(item, entries)
+    execution_documents(ctx, item)
+    ctx.complete(item)
+    integration = item['id'] == '3.3'
+    if integration and outcome != 'PASS':
+        ctx.state['tasks']['3.4'].update(status='SKIPPED', outcome='NOT_RUN')
+    reason = ('执行异常已保存，统一进入 3.5 判断' if error is not None else
+              '现有执行记录已保存，可以交接；结果是否满足要求由 3.5 判断')
+    ctx.decision_record(item, {'action': 'advance' if integration and outcome == 'PASS' else 'review',
+                               'verdict': None, 'reason': reason})
 
 
 def finish_agent(ctx,item,record):
@@ -285,10 +302,4 @@ def on_error(ctx,item,reason):
         # Catastrophic runner failures still retain a minimal handoff. Ordinary
         # tool failures are handled by eda_runner and preserve collected reports.
         result,entries=eda_runner.failure_result(ctx.block,ctx.state,item,reason)
-        item.update(result=result,outcome=result['status'],error=reason)
-        ctx.publish(item,entries)
-        execution_documents(ctx,item)
-        ctx.complete(item)
-        if item['id']=='3.3':
-            ctx.state['tasks']['3.4'].update(status='SKIPPED',outcome='NOT_RUN')
-        ctx.decision_record(item,{'action':'review','verdict':None,'reason':'执行异常已保存，统一进入 3.5 判断'})
+        finish_eda(ctx, item, result, entries, error=reason)

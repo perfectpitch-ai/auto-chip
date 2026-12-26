@@ -415,6 +415,10 @@ class RoutingTests(unittest.TestCase):
         framework = self.block.parent / "framework"
         atomic_write(framework / "AGENTS.md", "common")
         atomic_write(framework / "flows.json", "recipe 1")
+        worker = framework / "plugins/runtime_worker.py"
+        atomic_write(worker, "worker 1")
+        atomic_write(framework / "plugins/bundle.py", "bundle 1")
+        atomic_write(framework / "contracts/contract.schema.json", "contract 1")
         guide = framework / agent_probe.RTL_GUIDE
         atomic_write(guide, "guide 1")
         role = framework / "roles/design.md"
@@ -433,6 +437,10 @@ class RoutingTests(unittest.TestCase):
         with patch.object(agent_runner, "execute", side_effect=fake_probe):
             agent_runner.probe(config, self.directory, framework=framework)
         agent_runner.require_probe(self.block, framework, config)
+        atomic_write(worker, "worker 2")
+        with self.assertRaises(NeedsHuman):
+            agent_runner.require_probe(self.block, framework, config)
+        atomic_write(worker, "worker 1")
         atomic_write(framework / "flows.json", "recipe 2")
         with self.assertRaises(NeedsHuman):
             agent_runner.require_probe(self.block, framework, config)

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import time
 from .artifacts import (HarnessError, NeedsHuman, Store, allowed_sources, atomic_write,
-                        digest, now, read_json, safe_file, validate, write_json)
+                        digest, now, read_json, safe_file, task_key, validate, write_json)
 from . import execution_matrix as matrix
 from tools.tool_driver import INFRA_KINDS, error_kind
 
@@ -80,6 +80,45 @@ def save_result(block,state,task,aggregate,entries):
     return aggregate,entries
 
 
+def uses_vcs(config):
+    return config['tools'].get('coverage',{}).get('command',[])[:2] == ['python3','/adapters/vcs_adapter.py']
+
+
+def workspace(block, state, task):
+    return Path(block)/'workspaces/eda'/state['run_id']/task_key(task)
+
+
+def job_manifest(state, acceptance, name, pair):
+    item = state['baseline']['configs']['tools']['tools'].get(name)
+    if not item or not item.get('enabled') or not item.get('command') or not item.get('timeout_seconds'):
+        raise HarnessError('工具入口、启用状态或时限未配置: '+name)
+    job = {'tool':name,'command':item['command'],'timeout_seconds':item['timeout_seconds'],
+           'source_fingerprint':source_fingerprint(state),'acceptance':acceptance}
+    if pair:
+        job.update(config=pair[0],seed=pair[1])
+        if pair[1] in state.get('additional_seeds',{}).get(pair[0],[]):
+            job['additional_seed']=True
+    return job
+
+
+def execute_prepared(block, framework, state, task, name, pair):
+    """根据已固定的工具和组合构造作业，不从插件请求接收路径、命令或环境变量。"""
+    config = state['baseline']['configs']['tools']
+    label = matrix.job_name(name, pair)
+    base = workspace(block, state, task)
+    record = Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task_key(task)+'-'+label+'.json')
+    mounts = [(base/'source','/source',True),(base/label/'job','/job',True),(base/label/'work','/work',False),
+              (Path(framework)/'tools','/harness-tools',True),(Path(framework)/'adapters','/adapters',True)]
+    if uses_vcs(config) and name == 'coverage':
+        mounts.append((base/matrix.job_name('simulate',pair)/'work','/upstream/simulate',True))
+    safe_file(block, record.relative_to(block), must_exist=False)
+    for source, target, _ in mounts:
+        root = framework if target in ('/harness-tools','/adapters') else block
+        safe_file(root, source.relative_to(root), must_exist=False)
+    return execute(config, record, mounts, ['python3','/harness-tools/tool_driver.py'],
+                   config['tools'][name]['timeout_seconds']+30, config.get('environment',{}))
+
+
 def run(block, framework, state, task, *, combinations=None):
     """宿主准备冻结工程和作业；容器内 tool_driver 调用已配置适配程序。"""
     if task['id']=='3.4' and state.get('seed_extension') and combinations is None:
@@ -95,9 +134,10 @@ def run(block, framework, state, task, *, combinations=None):
         failure_kind='INVALID_EVIDENCE'
         acceptance=json.loads(store.get(state['artifacts']['contracts/acceptance.json']['sha256']))
         plan=matrix.jobs(task['id'],acceptance,state,combinations)
-        use_vcs = (config['tools'].get('coverage',{}).get('command',[])[:2]
-                   == ['python3','/adapters/vcs_adapter.py'])
-        base=Path(block)/'workspaces/eda'/state['run_id']/(task['id']+'-a'+str(task['attempt']))
+        from workflow.driver import current
+        runtime = current(block, state)
+        use_vcs = uses_vcs(config)
+        base=workspace(block, state, task)
         source=base/'source';source.mkdir(parents=True,exist_ok=True)
         inputs=allowed_sources(state,task)
         for name,sha in inputs.items():
@@ -110,33 +150,25 @@ def run(block, framework, state, task, *, combinations=None):
         simulations={}
         for name,pair in plan:
             failure_kind='BLOCKED'
-            item=config['tools'].get(name)
-            if not item or not item.get('enabled') or not item.get('command') or not item.get('timeout_seconds'):
-                raise HarnessError('工具入口、启用状态或时限未配置: '+name)
+            job=job_manifest(state, acceptance, name, pair)
             label=matrix.job_name(name,pair)
             jobdir=base/label/'job';work=base/label/'work'
             jobdir.mkdir(parents=True,exist_ok=True);work.mkdir(parents=True,exist_ok=True)
-            job={'tool':name,'command':item['command'],'timeout_seconds':item['timeout_seconds'],
-                 'source_fingerprint':source_fingerprint(state),'acceptance':acceptance}
-            if pair:
-                job.update(config=pair[0],seed=pair[1])
-                if pair[1] in state.get('additional_seeds',{}).get(pair[0],[]):
-                    job['additional_seed']=True
             write_json(jobdir/'job.json',job)
-            record_path=Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task['id']+'-a'+str(task['attempt'])+'-'+label+'.json')
-            mounts=[(source,'/source',True),(jobdir,'/job',True),(work,'/work',False),
-                    (Path(framework)/'tools','/harness-tools',True),(Path(framework)/'adapters','/adapters',True)]
             if use_vcs and name == 'coverage':
                 simulation = simulations.get(pair)
                 if not simulation:
                     raise HarnessError('VCS 覆盖率需要同轮仿真结果')
                 if simulation['status'] != 'PASS':
                     continue
-                mounts.append((base/matrix.job_name('simulate',pair)/'work','/upstream/simulate',True))
             failure_kind='TOOL_ERROR'
-            record=execute(config,record_path,mounts,
-                           ['python3','/harness-tools/tool_driver.py'],item['timeout_seconds']+30,
-                           config.get('environment',{}))
+            if runtime is None:
+                record=execute_prepared(block, framework, state, task, name, pair)
+            else:
+                payload={'input_sha256':digest((jobdir/'job.json').read_bytes())}
+                from plugins.bundle import files as bundle_files
+                frozen = bundle_files(block, {'job': jobdir, 'source': source})
+                record=runtime.execute(task, 'eda', label, payload, frozen)
             if record['exit_code']:
                 raise HarnessError('EDA 容器异常退出: '+label+' exit='+str(record['exit_code']))
             failure_kind='INVALID_EVIDENCE'

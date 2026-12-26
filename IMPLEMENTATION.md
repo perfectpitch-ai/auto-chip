@@ -45,6 +45,8 @@
 
 ## 1. 运行流程与工程原理
 
+[三层架构与协议说明](framework/contracts/README.md)列出实际进程边界、9 个操作、快照恢复和后端切换规则。下文旧流程图侧重业务步骤。
+
 ### 1.1 角色与模块职责划分
 
 - **人类**：提供必需的规格说明书（SPEC）和按需选用的三份文档（Block 需求、设计约束、验证约束）；裁决 AI 无法自动解决的需求歧义、环境故障或预算调整。**修改需求必须直接改回 `inputs/` 原文**。
@@ -196,7 +198,7 @@ harness.py (main)
        │    ├─ collab → stage23_collab 同步消息和工程 → 执行工具 → 失败查因或通过后独立审查 → 程序裁决
        │    ├─ review.adjudicate → dual 单份诊断 / classic 三席计票 → 阶段脚本执行前进/打回/修复/补证/转人工
        │    └─ 最终交付 → stage4 核对冻结快照 → 输出报告与交付包 → COMPLETE
-       └─ Controller.save → 原子写 state.json、检查点、manifest 与 history
+       └─ Controller.save → Base 版本提交 → 发布检查点、manifest、history 和 state.json
 ```
 
 `Controller.ready` 根据状态与依赖找出可执行任务。已完成且未失效的前置步骤不会重复执行。
@@ -226,15 +228,19 @@ harness.py (main)
 | 源码文件 | 核心函数 / 类 | 负责什么 |
 | --- | --- | --- |
 | [harness.py](framework/harness.py) | `main`, `doctor` | 唯一 CLI 入口、参数解析、Block 文件锁、静态体检与退出码 |
-| [core/workflow.py](framework/core/workflow.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.json)，校验依赖和交付链，约束滚动补位与组内并发 |
+| [workflow/driver.py](framework/workflow/driver.py) | `Runtime` | 恢复运行、登记并发作业、核对回执、提交快照 |
+| [capabilities](framework/capabilities/__init__.py) | `advance`, `agent_report`, `eda_report` | 生成作业计划和有证据的能力报告 |
+| [sdk/client.py](framework/sdk/client.py) | `BaseClient` | 启动指定构建、协议校验、交换不可变文件 |
+| [base/server.py](framework/base/server.py) | `Server` | 执行受信插件并登记作业、事件和回执 |
+| [workflow/engine.py](framework/workflow/engine.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.json)，校验依赖和交付链，约束滚动补位与组内并发 |
 | [stages/__init__.py](framework/stages/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
 | [stages/hierarchical.py](framework/stages/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
-| [core/controller.py](framework/core/controller.py) | `run`, `begin`, `save`, `invalidate`, `resume` | 全局状态唯一写者、依赖闭包失效、原子检查点、显式恢复 |
+| [workflow/controller.py](framework/workflow/controller.py) | `run`, `begin`, `save`, `invalidate`, `resume` | 全局状态唯一写者、依赖闭包失效、原子检查点、显式恢复 |
 | [stages/stage1_input.py](framework/stages/stage1_input.py) | `definitions`, `execute`, `on_error` | 编排 SPEC 与已启用可选文档检查，确保输入问题回补原文 |
 | [stages/stage23_collab.py](framework/stages/stage23_collab.py) | `author_tasks`, `gate_tasks`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
 | [tools/collab.py](framework/tools/collab.py) | 作者容器内的命令行工具 | 读取协作状态，提交消息、白板和认领操作 |
 | [core/collab_channel.py](framework/core/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
-| [core/collab_workspace.py](framework/core/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
+| [capabilities/collab_workspace.py](framework/capabilities/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
 | [core/collab_audit.py](framework/core/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
 | [core/collab_debug.py](framework/core/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
 | [stages/stage23_dual.py](framework/stages/stage23_dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
@@ -274,7 +280,7 @@ harness.py (main)
 
 **消息传输**
 
-设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/core/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/core/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
+设计和验证作者分别持有独立的 `/work` 和只读 `/input`。作者通过 [collab.py](framework/tools/collab.py) 在自己的 `/work` 顶层写入单个请求文件。调度器侧的 [collab_channel.py](framework/core/collab_channel.py) 轮询请求，将操作交给 [collab_workspace.py](framework/capabilities/collab_workspace.py) 处理，再以原子替换方式向各自的 `/input/live.json` 发布协作状态。作者无需直接连接彼此，也不共享可写工程目录。每个作者通过自己的请求通道收取回执，身份由调度器绑定。消息、白板内容和问题处理理由属于双方可读材料，作者不得写入私有说明、源码或凭据。
 
 一位作者可以在同一次调用中多次查看、发言、等待和修改白板。若另一位作者已结束本次调用，仍可在下一次调用中接收更新。请求和回复依赖调度器轮询，不保证发送后对方已立刻读取。协作命令和操作示例见 [README](README.md#collab-commands)。
 

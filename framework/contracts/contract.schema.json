@@ -1,0 +1,507 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Harness v1 | Capability messages and Base transport",
+  "description": "Standalone messages or an illustrative transcript. Cross-message and authorization requirements are specified in README.md.",
+  "oneOf": [
+    {"$ref":"#/$defs/Bundle"},
+    {"$ref":"#/$defs/Task"},
+    {"$ref":"#/$defs/Facts"},
+    {"$ref":"#/$defs/Plan"},
+    {"$ref":"#/$defs/Report"},
+    {"$ref":"#/$defs/Request"},
+    {"$ref":"#/$defs/Response"},
+    {"$ref":"#/$defs/Example"}
+  ],
+  "$defs": {
+    "Id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$"},
+    "Digest": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "Count": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "RunId": {"$ref":"#/$defs/Id"},
+    "Ticket": {"type":"string","pattern":"^[a-zA-Z0-9_-]{1,96}$"},
+    "Refs": {"type":"array","items":{"$ref":"#/$defs/Id"},"uniqueItems":true},
+    "Bundle": {
+      "type": "object",
+      "properties": {
+        "v": {"const":1},
+        "files": {"type":"array","items":{"$ref":"#/$defs/BundleFile"}}
+      },
+      "required": ["v","files"],
+      "additionalProperties": false
+    },
+    "BundleFile": {
+      "type": "object",
+      "properties": {
+        "area": {"enum":["input","seed","source","job","output"]},
+        "name": {"type":"string","minLength":1},
+        "ref": {"$ref":"#/$defs/Id"},
+        "bytes": {"$ref":"#/$defs/Count"},
+        "sha256": {"$ref":"#/$defs/Digest"}
+      },
+      "required": ["area","name","ref","bytes","sha256"],
+      "additionalProperties": false
+    },
+    "TaskKey": {
+      "type": "object",
+      "properties": {
+        "run_id": {"$ref":"#/$defs/RunId"},
+        "epoch": {"$ref":"#/$defs/Count"},
+        "task_id": {"$ref":"#/$defs/Id"},
+        "attempt": {"type":"integer","minimum":1,"maximum":9007199254740991}
+      },
+      "required": ["run_id","epoch","task_id","attempt"],
+      "additionalProperties": false
+    },
+    "JobKey": {
+      "type": "object",
+      "properties": {
+        "run_id": {"$ref":"#/$defs/RunId"},
+        "epoch": {"$ref":"#/$defs/Count"},
+        "task_id": {"$ref":"#/$defs/Id"},
+        "attempt": {"type":"integer","minimum":1,"maximum":9007199254740991},
+        "slot": {"$ref":"#/$defs/Id"}
+      },
+      "required": ["run_id","epoch","task_id","attempt","slot"],
+      "additionalProperties": false
+    },
+    "Task": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref":"#/$defs/TaskKey"},
+        "capability": {"$ref":"#/$defs/Id"},
+        "basis_hash": {"$ref":"#/$defs/Digest"},
+        "input_ref": {"$ref":"#/$defs/Id"}
+      },
+      "required": ["key","capability","basis_hash","input_ref"],
+      "additionalProperties": false
+    },
+    "JobSpec": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref":"#/$defs/JobKey"},
+        "capability": {"$ref":"#/$defs/Id"},
+        "basis_hash": {"$ref":"#/$defs/Digest"},
+        "profile": {"$ref":"#/$defs/Id"},
+        "input_ref": {"$ref":"#/$defs/Id"}
+      },
+      "required": ["key","capability","basis_hash","profile","input_ref"],
+      "additionalProperties": false
+    },
+    "Plan": {
+      "type": "object",
+      "properties": {"kind":{"const":"PLAN"},"jobs":{"type":"array","items":{"$ref":"#/$defs/JobSpec"},"minItems":1}},
+      "required": ["kind","jobs"],
+      "additionalProperties": false
+    },
+    "Job": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref":"#/$defs/JobKey"},
+        "basis_hash": {"$ref":"#/$defs/Digest"},
+        "job_id": {"$ref":"#/$defs/Id"},
+        "state": {"enum":["QUEUED","RUNNING","STOPPING","EXITED","FAILED","CANCELLED","UNKNOWN"]},
+        "exit_code": {"anyOf":[{"type":"integer","minimum":-2147483648,"maximum":2147483647},{"type":"null"}]},
+        "output_ref": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]},
+        "audit_ref": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]}
+      },
+      "required": ["key","basis_hash","job_id","state","exit_code","output_ref","audit_ref"],
+      "additionalProperties": false
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "seq": {"type":"integer","minimum":1,"maximum":9007199254740991},
+        "type": {"enum":["job.changed","channel.request"]},
+        "key": {"$ref":"#/$defs/JobKey"},
+        "payload_ref": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]}
+      },
+      "required": ["seq","type","key","payload_ref"],
+      "additionalProperties": false
+    },
+    "Facts": {
+      "type": "object",
+      "properties": {
+        "jobs": {"type":"array","items":{"$ref":"#/$defs/Job"}},
+        "events": {"type":"array","items":{"$ref":"#/$defs/Event"}}
+      },
+      "required": ["jobs","events"],
+      "additionalProperties": false
+    },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "kind": {"const":"REPORT"},
+        "key": {"$ref":"#/$defs/TaskKey"},
+        "basis_hash": {"$ref":"#/$defs/Digest"},
+        "execution": {"enum":["DONE","ERROR","BLOCKED","CANCELLED"]},
+        "verdict": {"enum":["NONE","FAIL","PASS"]},
+        "code": {"$ref":"#/$defs/Id"},
+        "deliverable_ref": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]},
+        "evidence_refs": {"$ref":"#/$defs/Refs"},
+        "decision": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]}
+      },
+      "required": ["kind","key","basis_hash","execution","verdict","code","deliverable_ref","evidence_refs","decision"],
+      "additionalProperties": false
+    },
+    "Reply": {
+      "type": "object",
+      "properties": {"seq":{"type":"integer","minimum":1,"maximum":9007199254740991},"reply_ref":{"$ref":"#/$defs/Id"}},
+      "required": ["seq","reply_ref"],
+      "additionalProperties": false
+    },
+    "State": {
+      "type": "object",
+      "properties": {
+        "revision": {"$ref":"#/$defs/Count"},
+        "commit_id": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]},
+        "snapshot_ref": {"anyOf":[{"$ref":"#/$defs/Id"},{"type":"null"}]},
+        "cursor": {"$ref":"#/$defs/Count"},
+        "active": {"type":"array","items":{"$ref":"#/$defs/JobSpec"}}
+      },
+      "required": ["revision","commit_id","snapshot_ref","cursor","active"],
+      "additionalProperties": false
+    },
+    "Commit": {
+      "type": "object",
+      "properties": {
+        "expected_rev": {"$ref":"#/$defs/Count"},
+        "commit_id": {"$ref":"#/$defs/Id"},
+        "snapshot_ref": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/Count"},
+        "active": {"type":"array","items":{"$ref":"#/$defs/JobSpec"}},
+        "replies": {"type":"array","items":{"$ref":"#/$defs/Reply"}}
+      },
+      "required": ["expected_rev","commit_id","snapshot_ref","cursor","active","replies"],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "INCOMPATIBLE",
+            "INVALID",
+            "DENIED",
+            "BUSY",
+            "REV_CONFLICT",
+            "KEY_CONFLICT",
+            "STALE",
+            "NOT_FOUND",
+            "CURSOR_GONE",
+            "UNCERTAIN",
+            "TEMPORARY"
+          ]
+        },
+        "message": {"type":"string","minLength":1}
+      },
+      "required": ["code","message"],
+      "additionalProperties": false
+    },
+    "Request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"run.open"},
+            "args": {
+              "type": "object",
+              "properties": {
+                "run_id": {"$ref":"#/$defs/RunId"},
+                "epoch": {"$ref":"#/$defs/Count"},
+                "release_ref": {"$ref":"#/$defs/Id"},
+                "requires": {"$ref":"#/$defs/Refs"}
+              },
+              "required": ["run_id","epoch","release_ref","requires"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"artifact.put"},
+            "args": {
+              "type": "object",
+              "properties": {
+                "ticket": {"$ref":"#/$defs/Ticket"},
+                "bytes": {"$ref":"#/$defs/Count"},
+                "sha256": {"$ref":"#/$defs/Digest"}
+              },
+              "required": ["ticket","bytes","sha256"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"artifact.get"},
+            "args": {
+              "type": "object",
+              "properties": {"ref":{"$ref":"#/$defs/Id"},"ticket":{"$ref":"#/$defs/Ticket"}},
+              "required": ["ref","ticket"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"state.load"},
+            "args": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"v":{"const":1},"id":{"$ref":"#/$defs/Id"},"op":{"const":"state.commit"},"args":{"$ref":"#/$defs/Commit"}},
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"job.submit"},
+            "args": {
+              "type": "object",
+              "properties": {"key":{"$ref":"#/$defs/JobKey"}},
+              "required": ["key"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"job.get"},
+            "args": {
+              "type": "object",
+              "properties": {"key":{"$ref":"#/$defs/JobKey"}},
+              "required": ["key"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"job.cancel"},
+            "args": {
+              "type": "object",
+              "properties": {"key":{"$ref":"#/$defs/JobKey"}},
+              "required": ["key"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"events.read"},
+            "args": {
+              "type": "object",
+              "properties": {
+                "after": {"$ref":"#/$defs/Count"},
+                "limit": {"type":"integer","minimum":1,"maximum":256},
+                "wait_ms": {"type":"integer","minimum":0,"maximum":30000}
+              },
+              "required": ["after","limit","wait_ms"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","args"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Success": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"run.open"},
+            "result": {
+              "type": "object",
+              "properties": {"build_id":{"$ref":"#/$defs/Id"},"features":{"$ref":"#/$defs/Refs"}},
+              "required": ["build_id","features"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"artifact.put"},
+            "result": {
+              "type": "object",
+              "properties": {"ref":{"$ref":"#/$defs/Id"}},
+              "required": ["ref"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"artifact.get"},
+            "result": {
+              "type": "object",
+              "properties": {"bytes":{"$ref":"#/$defs/Count"},"sha256":{"$ref":"#/$defs/Digest"}},
+              "required": ["bytes","sha256"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"v":{"const":1},"id":{"$ref":"#/$defs/Id"},"op":{"const":"state.load"},"result":{"$ref":"#/$defs/State"}},
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"state.commit"},
+            "result": {
+              "type": "object",
+              "properties": {"revision":{"$ref":"#/$defs/Count"}},
+              "required": ["revision"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"job.submit"},
+            "result": {
+              "type": "object",
+              "properties": {"job_id":{"$ref":"#/$defs/Id"}},
+              "required": ["job_id"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"v":{"const":1},"id":{"$ref":"#/$defs/Id"},"op":{"const":"job.get"},"result":{"$ref":"#/$defs/Job"}},
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"v":{"const":1},"id":{"$ref":"#/$defs/Id"},"op":{"const":"job.cancel"},"result":{"$ref":"#/$defs/Job"}},
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {"const":1},
+            "id": {"$ref":"#/$defs/Id"},
+            "op": {"const":"events.read"},
+            "result": {
+              "type": "object",
+              "properties": {"events":{"type":"array","items":{"$ref":"#/$defs/Event"}}},
+              "required": ["events"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["v","id","op","result"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Failure": {
+      "type": "object",
+      "properties": {
+        "v": {"const":1},
+        "id": {"$ref":"#/$defs/Id"},
+        "op": {
+          "enum": [
+            "run.open",
+            "artifact.put",
+            "artifact.get",
+            "state.load",
+            "state.commit",
+            "job.submit",
+            "job.get",
+            "job.cancel",
+            "events.read"
+          ]
+        },
+        "error": {"$ref":"#/$defs/Error"}
+      },
+      "required": ["v","id","op","error"],
+      "additionalProperties": false
+    },
+    "Response": {"oneOf":[{"$ref":"#/$defs/Success"},{"$ref":"#/$defs/Failure"}]},
+    "Exchange": {
+      "type": "object",
+      "properties": {"request":{"$ref":"#/$defs/Request"},"response":{"$ref":"#/$defs/Response"},"delivered":{"type":"boolean"}},
+      "required": ["request","response","delivered"],
+      "additionalProperties": false
+    },
+    "Example": {
+      "type": "object",
+      "properties": {
+        "description": {"type":"string","minLength":1},
+        "task": {"$ref":"#/$defs/Task"},
+        "plan": {"$ref":"#/$defs/Plan"},
+        "trace": {"type":"array","items":{"$ref":"#/$defs/Exchange"},"minItems":1},
+        "report": {"$ref":"#/$defs/Report"},
+        "next_node": {"$ref":"#/$defs/Id"}
+      },
+      "required": ["description","task","plan","trace","report","next_node"],
+      "additionalProperties": false
+    }
+  }
+}

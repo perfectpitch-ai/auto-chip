@@ -2,9 +2,11 @@
 
 Block Harness 是面向单个芯片功能模块（Block）的设计与验证调度框架。它从一份规格说明书（SPEC）出发，组织 AI Agent 分别编写 RTL 和独立验证环境，调用配置好的 EDA 工具执行检查，并把每轮结果关联到对应的规格、代码版本和调度决定。
 
+运行入口与配置方式保持不变。[三层架构与 Base 接口](framework/contracts/README.md)说明工作流、能力和执行进程如何配合，以及新旧运行的恢复与切换规则。
+
 ## 选择运行流程
 
-四种流程共用[组件和调度规则](framework/core/workflow.py)，默认编排直接查看 [flows.json](framework/flows.json)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
+四种流程共用[组件和调度规则](framework/workflow/engine.py)，默认编排直接查看 [flows.json](framework/flows.json)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用四个已初始化的 Block 目录。
 
@@ -1145,11 +1147,17 @@ harness-project/
 │   └── script-calls.png / .svg
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
-│   ├── core/                         # 控制器、Agent/EDA 执行器、评审计票、产物存储
+│   ├── workflow/                     # L3 工作流、控制器、跨进程运行驱动
+│   ├── capabilities/                 # L2 作业计划、证据报告、协作和工具矩阵
+│   ├── base/                         # L1 Python Base 服务和持久化
+│   ├── contracts/、sdk/              # v1 接口、报文样例与宿主客户端
+│   ├── base-launch.json              # 受信的后端构建清单
+│   ├── core/                         # Agent/EDA 适配、评审计票、产物发布和旧导入入口
 │   ├── flows.json                    # 四条流程的默认编排
 │   ├── stages/                       # 组件任务合同、角色权限和步骤处理器
 │   ├── tools/collab.py               # collab 作者容器内的消息、白板和问题认领命令
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
+│   ├── plugins/                      # 宿主专用执行插件，不挂入 EDA 容器或回放包
 │   ├── adapters/                     # 内置 VCS/URG 适配器和工程格式说明
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
 │   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
@@ -1184,7 +1192,8 @@ workspaces/                             # [隔离工作区] 运行现场，不�
   <agent_role>/session*/                #   按角色和认证方式隔离的会话（不进交付包）
   eda/<run_id>/<task_id>-a<attempt>/    #   EDA 输入与工具临时目录
 state/                                  # [调度器私有] 严禁手改
-  state.json                            #   全局运行状态
+  state.json                            #   全局运行状态的只读视图
+  base/                                 #   后端绑定、执行日志、快照、作业及回执
   lock                                  #   防并发调度文件锁
   pause-request.json                    #   有暂停请求时生成
   checkpoints/<sequence>.json           #   可恢复检查点

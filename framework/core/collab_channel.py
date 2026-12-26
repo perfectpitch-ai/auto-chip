@@ -77,32 +77,57 @@ class _Relay:
     """后台只接触独立副本、已授权的端点和运行记录。"""
 
     def __init__(self, ctx, tasks):
+        from workflow.driver import current
+        self.runtime = current(ctx.block, ctx.state) if not getattr(ctx, 'agent_backend', None) else None
+        self.tasks = {}
         self.path, self.data = _journal(ctx)
         self.peers = []
         for task in tasks:
             if task['id'] in SIDES and task.get('basis_hash'):
                 base = a.task_workspace(ctx.block, task)
                 a.safe_file(ctx.block, base.relative_to(ctx.block), must_exist=False)
-                self.peers.append((base, _identity(ctx.state, task)))
+                meta = _identity(ctx.state, task)
+                self.tasks[meta['channel']] = task
+                self.peers.append((base, meta))
         self.published = {}
 
     def _consume(self, base, meta):
-        from .collab_workspace import apply
-
         channel = meta['channel']
-        receipts = self.data['receipts'].get(channel, [])
-        n = len(receipts) + 1
+        n = len(self.data['receipts'].get(channel, [])) + 1
         if n > client.LIMIT:
             return False
         if (base / 'work').is_symlink():
             raise a.HarnessError('协作工作目录不能为符号链接')
-        workspace = self.data['workspace']
-        reply = dict(n=n, ok=False, seq=workspace['seq'])
         try:
             request = client.read(base / 'work' / client.filename(n), client.MAX_REQUEST)
+            a.canonical(request).encode()
         except FileNotFoundError:
             return False
         except (ValueError, RecursionError, OSError):
+            request = None
+
+        def handle(message):
+            return self._propose(meta, n, message)
+
+        if self.runtime is None:
+            journal, _ = handle(request)
+        else:
+            journal = self.runtime.exchange(self.tasks[channel], n, request, handle)
+            if journal is None:
+                return False
+        a.atomic_write(self.path, journal)
+        self.data = client.read(self.path, client.MAX_LIVE * 2)
+        self.data.pop('checksum')
+        return True
+
+    def _propose(self, meta, n, request):
+        from capabilities.collab_workspace import apply
+
+        channel = meta['channel']
+        receipts = self.data['receipts'].get(channel, [])
+        workspace = self.data['workspace']
+        reply = dict(n=n, ok=False, seq=workspace['seq'])
+        if request is None:
             reply['error'] = '仅接受不超过 32 KiB 的独立普通 JSON 文件'
         else:
             try:
@@ -129,9 +154,10 @@ class _Relay:
         updated = dict(self.data, workspace=workspace,
                        receipts={**self.data['receipts'], channel: receipts + [reply]},
                        versions={**self.data['versions'], str(workspace['seq']): a.digest(workspace)})
-        _write(self.path, dict(updated, checksum=a.digest(updated)), client.MAX_LIVE * 2)
-        self.data = updated
-        return True
+        raw = a.canonical(dict(updated, checksum=a.digest(updated))).encode()
+        if len(raw) > client.MAX_LIVE * 2:
+            raise a.HarnessError('协作记录已超过容量上限')
+        return raw, reply
 
     def poll(self):
         ready = []
@@ -204,12 +230,19 @@ def relay(ctx, tasks):
             errors.append(exc)
 
     thread = threading.Thread(target=worker, name='collab-relay', daemon=True)
+    if runner.runtime:
+        runner.runtime.relay_open = True
     thread.start()
     try:
         yield
     finally:
         stop.set()
         thread.join()
+        if runner.runtime:
+            runner.runtime.relay_open = False
         runner.commit(ctx)
         if errors:
+            if runner.runtime:
+                from workflow.driver import Interrupted
+                raise Interrupted('协作通道未确认，请核对回执 '+str(errors[0])) from errors[0]
             raise a.HarnessError('运行期协作通道异常 ' + str(errors[0])) from errors[0]

@@ -5,6 +5,7 @@
 此入口没有 mock 后门；测试注入仅由 unittest 直接调用内部类。
 """
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import sys
@@ -13,8 +14,9 @@ from core import VERSION
 from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from core import agent_runner, eda_runner, scope
-from core.controller import CLI_PROFILES, Controller
-from core.workflow import FLOWS, Workflow
+from workflow import driver
+from workflow.controller import CLI_PROFILES, Controller
+from workflow.engine import FLOWS, Workflow
 
 FRAMEWORK=Path(__file__).resolve().parent
 
@@ -106,7 +108,8 @@ def main(argv=None):
             write_json(block/'state/pause-request.json',{'requested_at':now()})
             result={'status':'PAUSE_REQUESTED','note':'本批已派发的任务结束并保存后暂停，保留在运行的 EDA 作业。'}
         else:
-            with lock(block):
+            mutating = args.command in ('run', 'resume', 'add-seeds')
+            with lock(block), driver.scope(block) if mutating else nullcontext():
                 scheduler=Controller(block,FRAMEWORK)
                 if args.command=='init':result=scheduler.initialize(args.name,args.assured,cli_profile=args.cli_profile,flow=args.flow)
                 elif args.command=='add-seeds':
@@ -129,6 +132,9 @@ def main(argv=None):
         print(json.dumps(result,ensure_ascii=False,indent=2))
         if result.get('status')=='NEEDS_HUMAN' or result.get('ready') is False:return 2
         return 0
+    except driver.Interrupted as exc:
+        print(json.dumps({'error':str(exc),'status':'NEEDS_HUMAN'},ensure_ascii=False),file=sys.stderr)
+        return 2
     except (HarnessError,OSError,ValueError) as exc:
         print(json.dumps({'error':str(exc),'status':'NEEDS_HUMAN' if isinstance(exc,NeedsHuman) else 'ERROR'},ensure_ascii=False),file=sys.stderr)
         return 2 if isinstance(exc,NeedsHuman) else 1

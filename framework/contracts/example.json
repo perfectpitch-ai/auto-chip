@@ -1,0 +1,168 @@
+{
+  "description": "示意数据，未运行 VCS。trace 只展示控制消息，delivered 指客户端是否收到响应。示例省略全部文件传输，假设 result-0201 记录有效的功能比较失败，且清单引用了 log-0201。L2 在 m07 与 m08 之间出具 report，L3 将下一节点记入 snapshot-08。",
+  "task": {
+    "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2},
+    "capability": "eda.regression@1",
+    "basis_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "input_ref": "bundle-rtl-tb-matrix-02"
+  },
+  "plan": {
+    "kind": "PLAN",
+    "jobs": [
+      {
+        "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"},
+        "capability": "eda.regression@1",
+        "basis_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "profile": "vcs.simulate@1",
+        "input_ref": "bundle-sim-default-1-02"
+      }
+    ]
+  },
+  "trace": [
+    {
+      "request": {
+        "v": 1,
+        "id": "m01",
+        "op": "run.open",
+        "args": {
+          "run_id": "demo-01",
+          "epoch": 1,
+          "release_ref": "release-demo",
+          "requires": ["jobs.v1","state.v1","events.v1","artifacts.v1"]
+        }
+      },
+      "response": {
+        "v": 1,
+        "id": "m01",
+        "op": "run.open",
+        "result": {"build_id":"demo-build","features":["jobs.v1","state.v1","events.v1","artifacts.v1"]}
+      },
+      "delivered": true
+    },
+    {
+      "request": {"v":1,"id":"m02","op":"state.load","args":{}},
+      "response": {
+        "v": 1,
+        "id": "m02",
+        "op": "state.load",
+        "result": {"revision":6,"commit_id":"c06","snapshot_ref":"snapshot-06","cursor":18,"active":[]}
+      },
+      "delivered": true
+    },
+    {
+      "request": {
+        "v": 1,
+        "id": "m03",
+        "op": "state.commit",
+        "args": {
+          "expected_rev": 6,
+          "commit_id": "c07",
+          "snapshot_ref": "snapshot-07",
+          "cursor": 18,
+          "active": [
+            {
+              "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"},
+              "capability": "eda.regression@1",
+              "basis_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "profile": "vcs.simulate@1",
+              "input_ref": "bundle-sim-default-1-02"
+            }
+          ],
+          "replies": []
+        }
+      },
+      "response": {"v":1,"id":"m03","op":"state.commit","result":{"revision":7}},
+      "delivered": true
+    },
+    {
+      "request": {
+        "v": 1,
+        "id": "m04",
+        "op": "job.submit",
+        "args": {"key":{"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"}}
+      },
+      "response": {"v":1,"id":"m04","op":"job.submit","result":{"job_id":"job-0201"}},
+      "delivered": false
+    },
+    {
+      "request": {
+        "v": 1,
+        "id": "m05",
+        "op": "job.submit",
+        "args": {"key":{"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"}}
+      },
+      "response": {"v":1,"id":"m05","op":"job.submit","result":{"job_id":"job-0201"}},
+      "delivered": true
+    },
+    {
+      "request": {"v":1,"id":"m06","op":"events.read","args":{"after":18,"limit":16,"wait_ms":500}},
+      "response": {
+        "v": 1,
+        "id": "m06",
+        "op": "events.read",
+        "result": {
+          "events": [
+            {
+              "seq": 19,
+              "type": "job.changed",
+              "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"},
+              "payload_ref": null
+            },
+            {
+              "seq": 20,
+              "type": "job.changed",
+              "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"},
+              "payload_ref": null
+            }
+          ]
+        }
+      },
+      "delivered": true
+    },
+    {
+      "request": {
+        "v": 1,
+        "id": "m07",
+        "op": "job.get",
+        "args": {"key":{"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"}}
+      },
+      "response": {
+        "v": 1,
+        "id": "m07",
+        "op": "job.get",
+        "result": {
+          "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2,"slot":"simulate.default.1"},
+          "basis_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "job_id": "job-0201",
+          "state": "EXITED",
+          "exit_code": 0,
+          "output_ref": "result-0201",
+          "audit_ref": "audit-0201"
+        }
+      },
+      "delivered": true
+    },
+    {
+      "request": {
+        "v": 1,
+        "id": "m08",
+        "op": "state.commit",
+        "args": {"expected_rev":7,"commit_id":"c08","snapshot_ref":"snapshot-08","cursor":20,"active":[],"replies":[]}
+      },
+      "response": {"v":1,"id":"m08","op":"state.commit","result":{"revision":8}},
+      "delivered": true
+    }
+  ],
+  "report": {
+    "kind": "REPORT",
+    "key": {"run_id":"demo-01","epoch":1,"task_id":"3.4","attempt":2},
+    "basis_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "execution": "DONE",
+    "verdict": "FAIL",
+    "code": "CHECK_MISMATCH",
+    "deliverable_ref": null,
+    "evidence_refs": ["result-0201","log-0201"],
+    "decision": null
+  },
+  "next_node": "3.5.debug"
+}

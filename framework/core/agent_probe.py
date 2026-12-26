@@ -20,7 +20,9 @@ def fingerprint(config, framework):
              "schemas/integration-tests.schema.json", "schemas/integration-routing.schema.json",
              *config.get("role_files", {}).values()]
     # 阶段定义和动态角色提示也会改变任务材料范围。
-    files += [str(p.relative_to(root)) for base in ("core", "stages") for p in (root / base).glob("*.py")]
+    files += ["plugins/runtime_worker.py", "plugins/bundle.py", "contracts/contract.schema.json"]
+    files += [str(p.relative_to(root)) for base in ("core", "stages", "workflow", "capabilities", "contracts", "sdk")
+              for p in (root / base).glob("*.py")]
     runtime = config.get("runtime")
     binary = "/usr/bin/singularity" if runtime == "singularity" else shutil.which(runtime or "docker")
     executable = None
