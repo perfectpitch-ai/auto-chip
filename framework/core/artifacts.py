@@ -449,7 +449,7 @@ def allowed_sources(state, task):
     from . import plan_history
     result.update(plan_history.sources(state, task))
     from workflow.authorization import PAIRED_SEATS
-    if task['id'] in PAIRED_SEATS:
+    if task.get('id') in PAIRED_SEATS:
         from .review_delta import CONTEXT
         record = state.get('collab', {}).get('review_inputs', {}).get(task['id'])
         if record and record['attempt'] == task['attempt']:

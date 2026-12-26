@@ -185,8 +185,8 @@
     {
       "path": "core/artifacts.py",
       "type": "script",
-      "sha256": "2e869d9b076eb32e8a23279373c549e7c0b3815cdf2ccf0e9b8120d43dc8125f",
-      "bytes": 55874
+      "sha256": "4d143783b670dd891773db42dedc708ca788652c4ea15433b966da13636f5dde",
+      "bytes": 55878
     },
     {
       "path": "core/collab_audit.py",
