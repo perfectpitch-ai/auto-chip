@@ -32,7 +32,7 @@ def frozen(block):
     # Bind sampling and ordering as well as port fields. Ignore request/version metadata.
     semantics=a.digest(sorted(events,key=lambda row:row['id']))
     cfg=base['configs']['tools']
-    if cfg!=a.read_json(a.safe_file(block,'config/tools.yaml')):
+    if cfg!=a.read_config(a.safe_file(block,'config/tools.yaml')):
         raise a.HarnessError('工具配置已变化，拒绝沿用旧证据')
     return dict(run=state['run_id'],inputs=base['inputs'],images=base.get('input_images',{}),
                 digest=approved['hash'],files=files,tools=cfg,semantics=semantics,

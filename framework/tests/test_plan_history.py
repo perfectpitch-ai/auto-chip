@@ -168,9 +168,9 @@ class PlanHistory(unittest.TestCase):
             self.assertEqual('private constraints' in changes, owner == '2.2')
             self.assertIn('previous/' + (DP if owner == '2.1' else VP), files)
         path = self.block/'config/project.yaml'
-        cfg = a.read_json(path)
+        cfg = a.read_config(path)
         cfg['inputs']['verification_constraints'] = None
-        a.write_json(path, cfg)
+        a.write_config(path, cfg)
         self.s.resume('removed source', accept_changes=True)
         self.tasks = self.s.state['tasks']
         self.assertFalse(self.attach('2.2'))

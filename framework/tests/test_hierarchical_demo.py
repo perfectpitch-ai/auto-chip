@@ -35,7 +35,7 @@ class HierarchicalDemoTest(unittest.TestCase):
         controller.initialize('demo', flow='hierarchical')
         (block/'inputs/BlockSPEC.md').write_text(SPEC)
         project = block/'config/project.yaml'
-        a.write_json(project, dict(a.read_json(project), max_agent_calls=100, max_storage_bytes=100_000_000))
+        a.write_config(project, dict(a.read_config(project), max_agent_calls=100, max_storage_bytes=100_000_000))
         result = controller.run(max_steps=100)
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
         self.assertEqual(result['acceptance']['acceptance_status'], 'PASS', result['acceptance'])

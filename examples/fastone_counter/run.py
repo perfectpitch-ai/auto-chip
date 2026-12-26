@@ -38,7 +38,7 @@ def acceptance():
 
 def run(block, deployment, report):
     # Do not call configs(deployment), which also loads the Agent configuration.
-    tools = a.read_json(a.safe_file(deployment, "config/tools.yaml"))
+    tools = a.read_config(a.safe_file(deployment, "config/tools.yaml"))
     project = {"inputs": {"spec": "inputs/BlockSPEC.md"}, "max_evidence_bytes": 268435456}
     a.atomic_write(block / project["inputs"]["spec"], (HERE / "BlockSPEC.md").read_bytes())
     baseline = a.snapshot(block, {"agents": {}, "project": project, "tools": tools})

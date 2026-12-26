@@ -15,7 +15,7 @@ F=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(F))
 from core.artifacts import INPUTS, Store, clean
 from core.artifacts import prepare, allowed_sources
-from core.artifacts import HarnessError, configs, read_json, safe_file, write_json
+from core.artifacts import HarnessError, configs, read_config, read_json, safe_file, write_config, write_json
 from core.review import tally, identify_issue, evaluate_progress, stop_reason
 from core.eda_runner import acceptance_gate, source_fingerprint, collect_tool
 from core.review import sanitize
@@ -193,9 +193,9 @@ class HarnessTests(unittest.TestCase):
         self.s.initialize('unit-test', flow='classic')
         for name in ('Block需求.md','设计约束.md','验证约束.md'):(self.block/'inputs'/name).touch()
         for p in (self.block/'inputs').glob('*.md'):p.write_text('# '+p.stem+'\nREQ-001 SPEC-001 DC-001 VC-001 合成控制测试，不能用作实际设计。\n')
-        cfg=read_json(self.block/'config/project.yaml');cfg.update(max_agent_calls=200,max_storage_bytes=100000000)
+        cfg=read_config(self.block/'config/project.yaml');cfg.update(max_agent_calls=200,max_storage_bytes=100000000)
         cfg['inputs'].update(requirements='inputs/Block需求.md', design_constraints='inputs/设计约束.md', verification_constraints='inputs/验证约束.md')
-        write_json(self.block/'config/project.yaml',cfg)
+        write_config(self.block/'config/project.yaml',cfg)
 
     def tearDown(self):self.tmp.cleanup()
 
@@ -590,8 +590,8 @@ class HarnessTests(unittest.TestCase):
         self.assertFalse((self.s.run_dir/'outputs').exists())
 
     def test_config_rejects_unknown_keys_and_schema_reference_drift(self):
-        value=read_json(self.block/'config/project.yaml');value['unexpected']=True
-        write_json(self.block/'config/project.yaml',value)
+        value=read_config(self.block/'config/project.yaml');value['unexpected']=True
+        write_config(self.block/'config/project.yaml',value)
         with self.assertRaises(HarnessError):configs(self.block)
         sections=read_json(F/'templates/sections.json')
         self.assertEqual(len(sections),22)

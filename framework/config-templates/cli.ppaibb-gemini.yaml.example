@@ -1,0 +1,14 @@
+cli: codex
+api_base_url: https://ppaibb.space/v1
+api_key: null
+api_key_source: ppaibb_personal
+model: openai.gpt-6.3-astra
+reviewer_models:
+  - openai.gpt-6.3-astra
+  - openai.gpt-6.2-sol
+  - gemini-4-neon
+reviewer_api_key_env:
+  gemini-4-neon: GEMINI_API_KEY
+response_model_prefixes:
+  openai.gpt-6.3-astra: global.
+  openai.gpt-6.2-sol: global.

@@ -24,7 +24,7 @@ class InputImageTests(unittest.TestCase):
         self.ctl = Controller(self.block, FRAMEWORK)
         self.ctl.initialize("image-test")
         self.project = self.block / "config/project.yaml"
-        self.cfg = a.read_json(self.project)
+        self.cfg = a.read_config(self.project)
         self.cfg.pop("input_images", None)
         self.assets = self.block / "inputs/assets"
         self.assets.mkdir(exist_ok=True)
@@ -35,7 +35,7 @@ class InputImageTests(unittest.TestCase):
         cfg = dict(self.cfg)
         if images is not None:
             cfg["input_images"] = images
-        a.write_json(self.project, cfg)
+        a.write_config(self.project, cfg)
         return a.snapshot(self.block, a.configs(self.block))
 
     def test_no_images_preserves_old_hash_and_ignores_unlisted_files(self):

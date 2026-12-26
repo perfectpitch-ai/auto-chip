@@ -4,9 +4,10 @@
 
 ## 运行
 
-需要 Python 3.9 或更新版本和已经配置好的 EDA 运行环境。在仓库根目录运行，`--deployment` 指向可信部署目录，`--block` 指向独立的新目录。示例只读取部署中的 `config/tools.yaml`，不调用模型。四个工具入口均须使用 `framework/adapters/vcs_adapter.py`，覆盖率步骤须能只读访问本轮仿真的工作目录。
+需要 Python 3.9 或更新版本、PyYAML 和已配置好的 EDA 运行环境。在仓库根目录运行，`--deployment` 指向可信部署目录，`--block` 指向独立的新目录。示例只读取部署中的 `config/tools.yaml`，不调用模型。四个工具入口均须使用 `framework/adapters/vcs_adapter.py`，覆盖率步骤须能只读访问本轮仿真的工作目录。
 
 ```bash
+/usr/local/bin/python3.12 -m pip install -r framework/requirements.txt
 /usr/local/bin/python3.12 examples/fastone_counter/run.py \
   --deployment /path/to/deployment \
   --block /path/to/unused-counter-block

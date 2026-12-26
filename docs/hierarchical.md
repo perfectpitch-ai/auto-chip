@@ -119,7 +119,7 @@ with a.lock(block):
     (block/'DEMO_ONLY.txt').write_text('合成演示，非真实电路验收。\n')
     (block/'inputs/BlockSPEC.md').write_text(SPEC)
     project=block/'config/project.yaml'
-    a.write_json(project,dict(a.read_json(project),max_agent_calls=100,max_storage_bytes=512*1024*1024))
+    a.write_config(project,dict(a.read_config(project),max_agent_calls=100,max_storage_bytes=512*1024*1024))
     result=c.run(100)
     print(json.dumps(result['hierarchy'],ensure_ascii=False,indent=2))
     print(result['status'], result['wait'], result['counters'])

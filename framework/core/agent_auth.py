@@ -106,37 +106,47 @@ def _unique_fields(pairs):
 
 def _read_cli(block):
     """从同一个文件描述符核对权限并取出成对的网关、凭据。缺省模板不启用。"""
-    path = Path(block) / "config/cli.json"
+    from . import config_yaml
+    path = config_yaml.config_path(Path(block) / "config", "cli")
+    label = "config/" + path.name
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
-                raise ValueError("config/cli.json 须是独立的普通文件，大小不超过 64 KiB")
+                raise ValueError(f"{label} 须是独立的普通文件，大小不超过 64 KiB")
             try:
-                data = json.loads(stream.read().decode("utf-8-sig"), object_pairs_hook=_unique_fields)
+                raw = stream.read(65537)
+                if len(raw) > 65536:
+                    raise ValueError
+                text = raw.decode("utf-8-sig")
+                if path.suffix == ".json":
+                    data = json.loads(text, object_pairs_hook=_unique_fields)
+                else:
+                    data = config_yaml.loads(text)
             except (ValueError, RecursionError):
-                raise ValueError("config/cli.json 不是有效的 UTF-8 JSON，或字段重复") from None
+                # 解析器的异常可能包含整行凭据，不能写入错误输出或运行记录。
+                raise ValueError(f"{label} 格式错误或字段重复，请检查 UTF-8 配置") from None
     except FileNotFoundError:
         return None, None
     except OSError:
-        raise ValueError("无法安全读取 config/cli.json，请检查文件权限及链接") from None
+        raise ValueError(f"无法安全读取 {label}，请检查文件权限及链接") from None
 
     if not isinstance(data, dict) or set(data) - {*_CLI_SETTINGS, "api_key"}:
-        raise ValueError("config/cli.json 只接受 api_key 和 " + "、".join(_CLI_SETTINGS))
+        raise ValueError(f"{label} 只接受 api_key 和 " + "、".join(_CLI_SETTINGS))
     if data.get("cli") != "codex":
-        raise ValueError("config/cli.json 的 cli 目前仅支持 codex")
+        raise ValueError(f"{label} 的 cli 目前仅支持 codex")
     if data == {"cli": "codex", "api_base_url": None, "api_key": None, "model": None}:
         return None, None
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("config/cli.json 应归当前用户所有，请设置权限为 0600")
+        raise ValueError(f"{label} 应归当前用户所有，请设置权限为 0600")
     url = base_url(data.get("api_base_url"))
     model = data.get("model")
     if model is None:
         model = DEFAULT_CODEX_MODEL
     if (not isinstance(model, str) or not model or model.startswith("-")
             or not model.isprintable() or any(c.isspace() for c in model)):
-        raise ValueError("config/cli.json 中的 model 须为有效的模型 ID，或使用 null")
+        raise ValueError(f"{label} 中的 model 须为有效的模型 ID，或使用 null")
     settings = {"cli": data["cli"], "api_base_url": url, "model": model}
     if "reviewer_models" in data:
         settings["reviewer_models"] = _reviewer_models(data["reviewer_models"])
@@ -161,14 +171,14 @@ def _read_cli(block):
         key = _check_key(data.get("api_key"))
     _set_response_prefixes(settings, data, key)
     if key is not None and (key in url or key in model or any(key in mid for mid in settings.get("reviewer_models", []))):
-        raise ValueError("请核对 config/cli.json 的字段，密钥只应出现在 api_key")
+        raise ValueError(f"请核对 {label} 的字段，密钥只应出现在 api_key")
     return settings, key
 
 
 def apply_cli_config(block, agents):
     """用户配置只选择内置启动器，不允许指定可执行路径或附加参数。"""
     if agents.get("auth_mode") == "config" or "cli" in agents or "reviewer_models" in agents:
-        raise ValueError("请在 config/cli.json 中配置 CLI，agents.yaml 保留部署参数")
+        raise ValueError("请在 config/cli.yaml 中配置 CLI，agents.yaml 保留部署参数")
     settings, _ = _read_cli(block)
     if settings is not None:
         # 仅在宿主读取指定的凭据，不授权挂载其他认证文件。
@@ -200,12 +210,12 @@ def validate_config(config):
     url, name = config.get("api_base_url"), config.get("api_key_env")
     if "reviewer_models" in config:
         if mode != "config":
-            raise ValueError("reviewer_models 只允许在 config/cli.json 中配置")
+            raise ValueError("reviewer_models 只允许在 config/cli.yaml 中配置")
         _reviewer_models(config["reviewer_models"])
     if mode == "config":
         if (config.get("cli") != "codex" or config.get("auth_file") is not None
                 or name is not None or config.get("codex_binary") != "codex"):
-            raise ValueError("config/cli.json 的启动配置不一致")
+            raise ValueError("config/cli.yaml 的启动配置不一致")
         base_url(url)
         return
     if mode == "auth_file":
@@ -272,10 +282,10 @@ def credential(config, *, block=None, reviewer_model=None):
     validate_config(config)
     if config.get("auth_mode") == "config":
         if block is None:
-            raise ValueError("读取 config/cli.json 需要 Block 路径")
+            raise ValueError("读取 config/cli.yaml 需要 Block 路径")
         settings, key = _read_cli(block)
         if not settings or any(config.get(k) != settings.get(k) for k in _CLI_SETTINGS):
-            raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.json")
+            raise ValueError("CLI、网关或模型与当前基线不匹配，请检查 config/cli.yaml")
         if reviewer_model is not None:
             if reviewer_model not in settings.get("reviewer_models", []):
                 raise ValueError("所选评审模型不在当前基线中")

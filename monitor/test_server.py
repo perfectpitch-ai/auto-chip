@@ -13,7 +13,7 @@ import server
 
 FRAMEWORK = Path(__file__).resolve().parents[1] / 'framework'
 sys.path[:0] = [str(FRAMEWORK), str(FRAMEWORK / 'tests')]
-from core.artifacts import read_json, write_json
+from core.artifacts import read_config, read_json, write_config, write_json
 from core.controller import Controller
 from test_harness import SyntheticBackend
 import test_plan_checks
@@ -29,8 +29,8 @@ class MonitorTests(unittest.TestCase):
         self.controller.initialize('monitor_test', flow='classic')
         (self.block / 'inputs/BlockSPEC.md').write_text('# SPEC-001 合成测试')
         self.config = self.block / 'config/project.yaml'
-        write_json(self.config, dict(read_json(self.config), max_agent_calls=200,
-                                    max_storage_bytes=128 * 1024 * 1024))
+        write_config(self.config, dict(read_config(self.config), max_agent_calls=200,
+                                      max_storage_bytes=128 * 1024 * 1024))
         httpd = server.create_server(self.block, port=0)
         self.addCleanup(httpd.server_close)
         self.address = httpd.server_address
@@ -451,7 +451,7 @@ class MonitorTests(unittest.TestCase):
         flow = test_plan_checks.PlanCheckFlow()
         flow.s, flow.backend = self.controller, self.backend
         flow.inject('2.6', 'verification')
-        write_json(self.config, dict(read_json(self.config), max_agent_calls=19))
+        write_config(self.config, dict(read_config(self.config), max_agent_calls=19))
         self.controller.run(100)
         review = next(n for n in self.get()['nodes'] if n['id'] == '2.5')
         self.assertEqual(review['status'], 'WAITING')
@@ -519,7 +519,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(observed, [{'1': 'processing'}, {'1': 'processing'}])
 
     def test_review_wait(self):
-        write_json(self.config, dict(read_json(self.config), max_agent_calls=7))
+        write_config(self.config, dict(read_config(self.config), max_agent_calls=7))
         self.controller.run(100)
         view = self.get()
         self.assertEqual(view['status'], 'NEEDS_HUMAN')
@@ -596,7 +596,8 @@ class MonitorTests(unittest.TestCase):
         view = self.get()
         self.assertNotIn('baseline', view)
         self.assertNotIn('configs', view)
-        for path in ('/config/cli.json', '/state/state.json', '/api/files/../../config/cli.json'):
+        for path in ('/config/cli.yaml', '/config/cli.json', '/state/state.json',
+                     '/api/files/../../config/cli.yaml', '/api/files/../../config/cli.json'):
             self.assertEqual(self.request(path)[0], 404)
         self.assertIn(self.request('/api/status', 'POST')[0], (405, 501))
         item = next(f for f in view['files'] if f['name'] == '共同输入基线.md')
@@ -605,5 +606,5 @@ class MonitorTests(unittest.TestCase):
         source = self.controller.run_dir / 'documents/共同输入基线.md'
         for link in (os.symlink, os.link):
             source.unlink()
-            link(self.block / 'config/cli.json', source)
+            link(self.block / 'config/cli.yaml', source)
             self.assertEqual(self.request(preview)[0], 404)

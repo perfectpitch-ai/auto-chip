@@ -37,7 +37,7 @@ class BaseFlowTests(unittest.TestCase):
         Controller(block, F).initialize('demo', flow=flow)
         (block/'inputs/BlockSPEC.md').write_text(SPEC if flow == 'hierarchical' else 'SPEC-001 合成规格。')
         path = block/'config/project.yaml'
-        a.write_json(path, dict(a.read_json(path), max_agent_calls=120, max_storage_bytes=150_000_000))
+        a.write_config(path, dict(a.read_config(path), max_agent_calls=120, max_storage_bytes=150_000_000))
 
     def replay(self, flow):
         block = self.root/flow
@@ -159,11 +159,11 @@ class BaseFlowTests(unittest.TestCase):
         exe.write_text('#!'+sys.executable+'\nimport os, sys\nsys.path.insert(0, os.getcwd())\n'
                        'import base.server as server\nserver.BUILD = "alternate-v1"\nserver.main()\n')
         exe.chmod(0o700)
-        launch = framework/'base-launch.json'
-        config = a.read_json(launch)
+        launch = framework/'base-launch.yaml'
+        config = a.read_config(launch)
         config['builds']['alternate-v1'] = dict(executable=str(exe), sha256=a.digest(exe.read_bytes()))
         config['default'] = 'alternate-v1'
-        a.write_json(launch, config)
+        a.write_config(launch, config)
         self.assertEqual(framework_hash(framework), original_hash)
         with driver.scope(one):
             old = Controller(one, framework)

@@ -138,7 +138,7 @@ class ModulePlanTests(unittest.TestCase):
                 row.update(kind='excluded', reason='历史示例')
         approved['requirements'].append(dict(id='LOCAL-on-stall', source='spec', kind='required',
                                              lines=[3], reason='无编号原文', checks=[]))
-        a.write_json(self.block/scope.FILE, approved)
+        a.write_config(self.block/scope.FILE, approved)
         self.freeze(text)
         inputs = scope.view(self.state['baseline'], {'id': '2.split'})
         self.assertEqual(set(inputs), {'scope/design.json'})

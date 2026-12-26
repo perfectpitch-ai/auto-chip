@@ -26,9 +26,9 @@ class DualFlow(unittest.TestCase):
         self.s = self.controller()
         self.s.initialize('paired', flow='dual')
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
-        cfg = a.read_json(self.block/'config/project.yaml')
+        cfg = a.read_config(self.block/'config/project.yaml')
         cfg.update(max_agent_calls=100, max_storage_bytes=100_000_000)
-        a.write_json(self.block/'config/project.yaml', cfg)
+        a.write_config(self.block/'config/project.yaml', cfg)
 
     def controller(self):
         return Controller(self.block, F, self.backend.agent, self.backend.eda)

@@ -67,7 +67,7 @@ def _isolated(state):
     cfg = state["baseline"]["configs"]
     policy = cfg["project"].get("assurance", {})
     if policy.get("multi_model") and not cfg["agents"].get("reviewer_models"):
-        raise NeedsHuman("严格模式需在 config/cli.json 配置三种获准的 reviewer_models")
+        raise NeedsHuman("严格模式需在 config/cli.yaml 配置三种获准的 reviewer_models")
     return "reviewer_models" in cfg["agents"] or policy.get("isolation", False)
 
 

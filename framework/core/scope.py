@@ -1,4 +1,4 @@
-"""Stage 1 acceptance scope. Only a Block owner can edit config/scope.json.
+"""Stage 1 acceptance scope. Only a Block owner can edit config/scope.yaml.
 Candidate extraction is a starting point, not authority to discard a clause.
 """
 from collections import defaultdict
@@ -11,7 +11,7 @@ from . import artifacts as a
 IDENT = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Za-z0-9]*(?:-[A-Z0-9]+)+(?![A-Za-z0-9_-])")
 DECLARED = re.compile(r"^(?:[-*]\s+)?(?:\*\*|\x60)?((?:[A-Za-z0-9]+-)*SPEC-(?:REQ-)?\d+)(?:\*\*|\x60)?(?=\s|[：:])")
 LIMIT = re.compile(r"(代码|功能)覆盖率\s*(?:至少|必须达到|不低于|>=|≥|须达到|应达到)\s*(\d+(?:\.\d+)?)\s*%")
-FILE = "config/scope.json"
+FILE = "config/scope.yaml"
 KEY = "contracts/approved-scope.json"
 
 
@@ -44,7 +44,7 @@ def _validate(data, raw, images):
     expected = {k:a.digest(v) for k,v in raw.items()}
     if not isinstance(data, dict) or set(data) != {
             'approved_by','inputs','images','requirements','coverage_targets','regression_matrix'}:
-        raise a.HarnessError('scope.json 字段错误，使用 scope-draft 查看当前格式')
+        raise a.HarnessError('scope.yaml 字段错误，使用 scope-draft 查看当前格式')
     if not isinstance(data['approved_by'], str) or not data['approved_by'].strip():
         raise a.NeedsHuman('必验范围和门槛尚未确认')
     if data['inputs'] != expected or data['images'] != images:
@@ -109,9 +109,14 @@ def _validate(data, raw, images):
 def pin(block, cfg, raw, images, store):
     if not cfg['project'].get('assurance',{}).get('requirements'):
         return {}
-    if not (Path(block)/FILE).is_file():
-        raise a.NeedsHuman('缺少 config/scope.json，请用 scope-draft 生成草稿并确认条款与门槛')
-    value=a.read_json(a.safe_file(block,FILE))
+    from .config_yaml import config_path
+    try:
+        path = config_path(Path(block) / 'config', 'scope')
+    except ValueError as exc:
+        raise a.HarnessError(str(exc)) from exc
+    if not path.is_file():
+        raise a.NeedsHuman('缺少 config/scope.yaml，请用 scope-draft 生成草稿并确认条款与门槛')
+    value = a.read_config(a.safe_file(block, path.relative_to(block)))
     _validate(value,raw,images)
     # The design side never sees verification-private sources, checks, thresholds or exclusions.
     design=[{'source':x['source'],'id':x['id'],'lines':x['lines']} for x in value['requirements']

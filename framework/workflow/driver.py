@@ -60,7 +60,12 @@ def _profiles():
 
 
 def _launch(framework, pinned):
-    config = a.read_json(a.safe_file(framework, 'base-launch.json'))
+    from core.config_yaml import config_path
+    try:
+        path = config_path(framework, 'base-launch')
+    except ValueError as exc:
+        raise a.HarnessError(str(exc)) from exc
+    config = a.read_config(a.safe_file(framework, path.name))
     build = pinned or config['default']
     entry = config['builds'].get(build)
     if not entry:

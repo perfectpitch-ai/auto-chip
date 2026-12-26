@@ -4,18 +4,18 @@
 
 ## 在 ppaibb 上用 Gemini 做第三席评审
 
-新建 Fastone Block 时可以选用 [ppaibb-gemini 模板](../framework/config-templates/cli.ppaibb-gemini.json.example)。省略 `--cli-profile` 会沿用原来的空白模板。需要全套严格验收时，另加 `--assured`。
+新建 Fastone Block 时可以选用 [ppaibb-gemini 模板](../framework/config-templates/cli.ppaibb-gemini.yaml.example)。省略 `--cli-profile` 会沿用原来的空白模板。需要全套严格验收时，另加 `--assured`。
 
 ```sh
 python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --flow classic --cli-profile ppaibb-gemini
 ```
 
-此模板在私有 `config/cli.json` 中指定 `"api_key_source": "ppaibb_personal"`，保持 `api_key` 为 `null`。两把密钥分别保存在宿主机仓库外的个人目录 `~/.config/auto-chip/` 下。
+此模板在私有 `config/cli.yaml` 中指定 `api_key_source: ppaibb_personal`，保持 `api_key` 为 `null`。两把密钥分别保存在宿主机仓库外的个人目录 `~/.config/auto-chip/` 下。
 
 - `ppaibb-api-key` 供普通角色、r1 和 r2 使用，仅允许 `https://ppaibb.space/v1` 下的 `openai.` 模型。
 - `gemini-api-key` 仅供该网关的 Gemini 评审使用。缺失时不会借用 GPT 密钥。
 
-目录权限设为 `0700`。每个文件只写一行密钥，由当前用户持有，权限为 `0600` 或 `0400`，禁止软链接和硬链接。避免将密钥写入 JSON、命令行参数或 Agent 提示词。
+目录权限设为 `0700`。每个文件只写一行密钥，由当前用户持有，权限为 `0600` 或 `0400`，禁止软链接和硬链接。使用该模板时，不要将密钥写入配置、命令行参数或 Agent 提示词。
 
 若宿主进程已设置 `GEMINI_API_KEY`，框架优先使用该变量。只有未设置时才读取个人文件。显式设置为空或格式无效会报错。更新密钥后下一次检查或派发即生效。
 
@@ -35,15 +35,16 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --fl
 
 ## 启用范围
 
-旧 Block 可继续使用原配置。需要三模型时，在私有 `config/cli.json` 的既有 Codex 网关配置中添加 `reviewer_models`。以下只是新增字段的示例，三个名称均为占位符。
+旧 Block 可继续使用 `config/cli.json`。切换为 YAML 时只保留 `config/cli.yaml`。需要三模型时，在私有 `config/cli.yaml` 的既有 Codex 网关配置中添加 `reviewer_models`。以下只是新增字段的示例，三个名称均为占位符。
 
-```json
-{
-  "reviewer_models": ["vendor-a/model-1", "vendor-b/model-2", "vendor-c/model-3"]
-}
+```yaml
+reviewer_models:
+  - vendor-a/model-1
+  - vendor-b/model-2
+  - vendor-c/model-3
 ```
 
-- 由部署方核实三种模型的规范 ID、网关的模型映射、源码传输与留存授权、预算和网关协议兼容性。不要在字段中填凭据或任意参数。保留 `cli.json` 的 0600 权限，禁止提交该文件。
+- 由部署方核实三种模型的规范 ID、网关的模型映射、源码传输与留存授权、预算和网关协议兼容性。不要在字段中填凭据或任意参数。保留 `cli.yaml` 的 0600 权限，禁止提交该文件。
 - 原 `model` 继续用于输入检查、方案、接口、实现和修复。2.4、2.5、3.5 的 `r1`、`r2`、`r3` 分别绑定上述数组的三项。复核或重试沿用相同评审位。所有角色仍用一个 Codex 启动器和现有 HTTPS 网关。
 - `config/workflow.yaml` 中的 `max_parallel_agents` 控制并发数，模型绑定只看席位编号，与启动或完成顺序无关。单模型配置也可以并行运行三个独立会话。严格三模型配置即使串行运行，也须核对三个不同的模型身份。
 - 配置此字段就会启用严格身份检查及隔离证明。多于或少于三项、空值、重复 ID（含大小写差异）均拒绝。仅更新密钥可沿用既有基线，模型或网关变更须重新核对配置与证明。
@@ -52,7 +53,7 @@ python3 framework/harness.py init --block blocks/chip_demo --name chip_demo --fl
 
 ## 模型身份与异常处理
 
-若网关的请求 ID 和响应 ID 只相差已核实的固定命名空间，可在私有 `config/cli.json` 额外设置 `"response_model_prefix": "global."`。例如请求 `vendor/model-a` 时必须收到 `global.vendor/model-a`。该前缀只允许一个由字母、数字、下划线或连字符组成的名称及一个末尾分隔符（点、斜线或冒号）。前缀进入基线和隔离指纹，修改后必须重新核验。省略时请求 ID 和响应 ID 须完全一致。运行时不会根据响应自动猜测前缀。审计记录保留请求值、预期响应值和实收值。
+若网关的请求 ID 和响应 ID 只相差已核实的固定命名空间，可在私有 `config/cli.yaml` 额外设置 `response_model_prefix: global.`。例如请求 `vendor/model-a` 时必须收到 `global.vendor/model-a`。该前缀只允许一个由字母、数字、下划线或连字符组成的名称及一个末尾分隔符（点、斜线或冒号）。前缀进入基线和隔离指纹，修改后必须重新核验。省略时请求 ID 和响应 ID 须完全一致。运行时不会根据响应自动猜测前缀。审计记录保留请求值、预期响应值和实收值。
 
 Fastone 代理检查每一次请求的 `model`。模型身份取自 HTTPS 网关的原始响应，按席位使用以下协议。
 

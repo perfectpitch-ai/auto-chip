@@ -24,7 +24,7 @@ class HierarchyGuards(unittest.TestCase):
         self.c.initialize('demo', flow='hierarchical')
         (self.block/'inputs/BlockSPEC.md').write_text(SPEC)
         project = self.block/'config/project.yaml'
-        a.write_json(project, dict(a.read_json(project), max_agent_calls=100, max_storage_bytes=100_000_000))
+        a.write_config(project, dict(a.read_config(project), max_agent_calls=100, max_storage_bytes=100_000_000))
 
     def agent(self, block, framework, state, task):
         packet, out = self.backend.agent(block, framework, state, task)

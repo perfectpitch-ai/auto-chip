@@ -27,13 +27,13 @@ class ScopeTests(unittest.TestCase):
 
     def enable(self, text='SPEC-001 复位清零。', **flags):
         project=self.block/'config/project.yaml'
-        cfg=a.read_json(project)
+        cfg=a.read_config(project)
         cfg['assurance']=dict(requirements=True,**flags)
-        a.write_json(project,cfg)
+        a.write_config(project,cfg)
         (self.block/'inputs/BlockSPEC.md').write_text(text)
         data=scope.draft(self.block,a.configs(self.block))
         data.update(approved_by='unit-test',coverage_targets=self.spec()['coverage_targets'])
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         return data
 
     def spec(self):
@@ -55,7 +55,7 @@ class ScopeTests(unittest.TestCase):
     def test_scope_approval_missing_and_changed(self):
         data=self.enable()
         data['approved_by']=' '
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         with self.assertRaises(a.NeedsHuman): self.controller.start()
         self.enable()
         self.controller.start()
@@ -72,7 +72,7 @@ class ScopeTests(unittest.TestCase):
         data=self.enable()
         data['requirements'].append(dict(source='spec',id='LOCAL-data-stall',kind='required',
                                          lines=[1],checks=[],reason='无编号条款'))
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         self.controller.start()
         state=self.controller.state
         scope.check_plan(self.block,state,'docs/验证方案.md','SPEC-001 LOCAL-data-stall')
@@ -101,20 +101,20 @@ class ScopeTests(unittest.TestCase):
     def test_exclusion_requires_reason_and_unknown_candidates_block(self):
         data=self.enable("SPEC-001 复位。\nSPEC-002 示例。\n")
         data['requirements'][1].update(kind='example')
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         with self.assertRaises(a.HarnessError):self.controller.start()
         data['requirements'][1]['reason']='示例，无独立行为'
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         self.controller.start()
         self.check(self.spec())
         data['requirements'].pop()
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         with self.assertRaises(a.NeedsHuman):a.snapshot(self.block,a.configs(self.block))
 
     def test_missing_row_changed_limit_or_removed_check(self):
         data=self.enable("SPEC-001 清零\nSPEC-002 保持")
         data['requirements'][1]['checks']=['CHK-002']
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         self.controller.start()
         mat=self.spec()
         with self.assertRaisesRegex(a.HarnessError,'SPEC-002'): self.check(mat)
@@ -133,7 +133,7 @@ class ScopeTests(unittest.TestCase):
         self.configure({'spec','verification_constraints'})
         data=scope.draft(self.block,a.configs(self.block))
         data.update(approved_by='unit-test',coverage_targets=self.spec()['coverage_targets'])
-        a.write_json(self.block/scope.FILE,data)
+        a.write_config(self.block/scope.FILE,data)
         self.controller.start()
         state=self.controller.state
         for name in ('2.1','2.3.offer','2.4.r2'):

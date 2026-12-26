@@ -1,57 +1,45 @@
-{
-  "runtime": "docker",
-  "image": null,
-  "network": "none",
-  "network_reviewed": false,
-  "memory": "8g",
-  "cpus": "4",
-  "pids_limit": 512,
-  "tools": {
-    "build": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": true
-    },
-    "verification_selftest": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": true
-    },
-    "simulate": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": true
-    },
-    "coverage": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": true
-    },
-    "check_lint": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": false
-    },
-    "check_cdc": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": false
-    },
-    "check_rdc": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": false
-    },
-    "check_formal": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": false
-    },
-    "check_synthesis": {
-      "command": [],
-      "timeout_seconds": null,
-      "enabled": false
-    }
-  },
-  "environment": {}
-}
+runtime: docker
+image: null
+network: none
+network_reviewed: false
+memory: 8g
+cpus: '4'
+pids_limit: 512
+tools:
+  build:
+    command: []
+    timeout_seconds: null
+    enabled: true
+  verification_selftest:
+    command: []
+    timeout_seconds: null
+    enabled: true
+  simulate:
+    command: []
+    timeout_seconds: null
+    enabled: true
+  coverage:
+    command: []
+    timeout_seconds: null
+    enabled: true
+  check_lint:
+    command: []
+    timeout_seconds: null
+    enabled: false
+  check_cdc:
+    command: []
+    timeout_seconds: null
+    enabled: false
+  check_rdc:
+    command: []
+    timeout_seconds: null
+    enabled: false
+  check_formal:
+    command: []
+    timeout_seconds: null
+    enabled: false
+  check_synthesis:
+    command: []
+    timeout_seconds: null
+    enabled: false
+environment: {}

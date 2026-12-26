@@ -92,8 +92,8 @@ handoffs:
         with self.assertRaisesRegex(a.HarnessError, 'unknown'):
             a.configs(self.block)
 
-    def test_other_configs_and_evidence_still_require_json(self):
-        for name in ('project.yaml', 'tools.yaml', 'agents.yaml', 'retention.yaml', 'state.json'):
+    def test_machine_contracts_and_evidence_still_require_json(self):
+        for name in ('task.json', 'acceptance.json', 'config.snapshot.json', 'state.json', 'approved-scope.json'):
             path = self.path.with_name(name)
             path.write_text('flow: collab')
             with self.subTest(name=name), self.assertRaises(a.HarnessError):

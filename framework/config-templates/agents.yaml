@@ -1,26 +1,23 @@
-{
-  "runtime": "docker",
-  "image": null,
-  "network": "none",
-  "network_reviewed": false,
-  "model": null,
-  "auth_mode": "auth_file",
-  "auth_file": null,
-  "api_key_env": null,
-  "api_base_url": null,
-  "timeout_seconds": null,
-  "memory": "4g",
-  "cpus": "2",
-  "pids_limit": 256,
-  "codex_binary": "codex",
-  "allow_secret_mount": false,
-  "role_files": {
-    "input_check": "roles/input_check.md",
-    "design_plan": "roles/design_plan.md",
-    "verification_plan": "roles/verification_plan.md",
-    "design_impl": "roles/design_impl.md",
-    "verification_impl": "roles/verification_impl.md",
-    "plan_reviewer": "roles/plan_reviewer.md",
-    "result_reviewer": "roles/result_reviewer.md"
-  }
-}
+runtime: docker
+image: null
+network: none
+network_reviewed: false
+model: null
+auth_mode: auth_file
+auth_file: null
+api_key_env: null
+api_base_url: null
+timeout_seconds: null
+memory: 4g
+cpus: '2'
+pids_limit: 256
+codex_binary: codex
+allow_secret_mount: false
+role_files:
+  input_check: roles/input_check.md
+  design_plan: roles/design_plan.md
+  verification_plan: roles/verification_plan.md
+  design_impl: roles/design_impl.md
+  verification_impl: roles/verification_impl.md
+  plan_reviewer: roles/plan_reviewer.md
+  result_reviewer: roles/result_reviewer.md

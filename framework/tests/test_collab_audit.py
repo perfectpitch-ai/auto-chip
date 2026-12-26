@@ -103,9 +103,9 @@ class AuditTests(unittest.TestCase):
 
     def test_matrix_needs_every_requirement_check_pair_and_correct_source(self):
         project = self.block/'config/project.yaml'
-        config = a.read_json(project)
+        config = a.read_config(project)
         config['inputs']['requirements'] = 'inputs/Block需求.md'
-        a.write_json(project, config)
+        a.write_config(project, config)
         (self.block/'inputs/Block需求.md').write_text('# 需求\n\nREQ-001 合成输入。\n')
 
         def extra_check(block, framework, state, task):
@@ -177,11 +177,11 @@ class AuditTests(unittest.TestCase):
 
     def test_approved_scope_binds_original_and_witness_lines(self):
         project = self.block/'config/project.yaml'
-        a.write_json(project, dict(a.read_json(project), assurance=dict(requirements=True)))
+        a.write_config(project, dict(a.read_config(project), assurance=dict(requirements=True)))
         (self.block/'inputs/BlockSPEC.md').write_text('复位约定\nSPEC-001 复位清零。\n')
         data = scope.draft(self.block, a.configs(self.block))
         data.update(approved_by='unit-test', coverage_targets=acceptance_spec({'spec'})['coverage_targets'])
-        a.write_json(self.block/scope.FILE, data)
+        a.write_config(self.block/scope.FILE, data)
         log, _ = self.attach_vcs_log(['HARNESS_WITNESS SPEC-001 CHK-001 12',
                                      'HARNESS_CHECK CHK-001 PASS', 'HARNESS_DONE simulate'])
 
@@ -329,7 +329,7 @@ class AuditTests(unittest.TestCase):
         expected = [{key: p[key] for key in ('id', 'behavior', 'requirement_id', 'check_ids')}
                     for p in audit['points']]
         project = self.block/'config/project.yaml'
-        a.write_json(project, dict(a.read_json(project), max_agent_calls=110))
+        a.write_config(project, dict(a.read_config(project), max_agent_calls=110))
         self.s = self.controller()
         self.s.resume('只调整调用预算，保持输入与验收范围', accept_changes=True)
         self.assertFalse(self.s.state['issues'][issue_id]['resolved'])

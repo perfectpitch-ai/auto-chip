@@ -1,6 +1,6 @@
 # Harness 三层架构和 base/v1
 
-用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../flows.yaml)保留原有配置、任务编号、交付清单与验收规则。工作流配置使用 YAML，兼容旧版 JSON 内容。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
+用户仍通过 [harness.py](../harness.py) 操作 Block。四条[内置流程](../flows.yaml)保留原有配置、任务编号、交付清单与验收规则。Block 人工配置和内置流程使用 YAML，兼容旧版 JSON 内容。任务交接、运行快照和 Base 通信继续使用 JSON。单机部署需要 Python 3.9+ 和 PyYAML，在仓库根目录执行 `python3 -m pip install -r framework/requirements.txt` 安装依赖。执行真实作业仍需原有工具和容器环境。
 
 | 层次 | 代码入口 | 负责的决定 |
 |---|---|---|
@@ -36,7 +36,7 @@
 
 ## 恢复与切换后端
 
-- 新运行使用 [base-launch.json](../base-launch.json) 的默认构建。每个 Block 的 `state/base/current.json` 保存绑定，子线有独立状态和作业键。确认新基线会开启新 epoch，沿用原运行的后端。
+- 新运行使用 [base-launch.yaml](../base-launch.yaml) 的默认构建。原有部署可继续单独使用 `base-launch.json`。升级时保留原有后端和摘要，避免两份配置同时存在。每个 Block 的 `state/base/current.json` 保存绑定，子线有独立状态和作业键。确认新基线会开启新 epoch，沿用原运行的后端。
 - `state/state.json`、`state/checkpoints/`、`history/`、`runs/` 和 `delivery/` 保留原有布局。Base 提交成功后再发布兼容视图，最后写 `state.json`。若导出中断，下次写命令会从已提交快照恢复检查点。旧式 Block 在没有 Base 记录时按原版本规则读取。框架摘要变更仍需按原流程确认与重查。
 - 如外部状态不明，程序会暂停。核实原作业已经终止后，使用 `resume --retry --resolution "核对依据"`。不要删除运行入口、会话、作业收据或锁文件来强行恢复。备份时保留完整 Block，受信插件仍使用原有工作区、会话与证据文件。
 - 后续接入 Rust 时，提供相同的 9 个操作、交换区和 `jobs.v1 / state.v1 / artifacts.v1 / events.v1 / channel.v1` 特性。部署方在 `builds` 添加与服务握手一致的构建标识，填写 `executable` 绝对路径与文件 `sha256`，再修改 `default`。保留原构建供旧运行继续使用。启动清单和 L1 实现独立于上层框架摘要。切换测试使用独立可执行文件模拟第二个构建，尚未验证真实 Rust 实现或跨后端移交在途作业。

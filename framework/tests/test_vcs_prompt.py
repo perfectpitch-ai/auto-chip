@@ -23,12 +23,12 @@ class VcsPromptTests(unittest.TestCase):
         self.ctl = Controller(self.block, FRAMEWORK)
         self.ctl.initialize("vcs-prompt", flow="classic")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 合成检查。")
-        tools = artifacts.read_json(self.block / "config/tools.yaml")
+        tools = artifacts.read_config(self.block / "config/tools.yaml")
         tools["environment"] = {"LICENSE_SERVER": "private-site.invalid", "TOKEN": "synthetic-secret"}
         for name in vcs_adapter.TOOLS:
             tools["tools"][name].update(command=VCS + ["--tool", name, "--job", "{job}", "--result", "{result}"],
                                         enabled=True, timeout_seconds=10)
-        artifacts.write_json(self.block / "config/tools.yaml", tools)
+        artifacts.write_config(self.block / "config/tools.yaml", tools)
         self.ctl.start()
         self.ctl.artifact("docs/详细设计方案.md", "design-only")
         self.ctl.artifact("docs/验证方案.md", "verification-only")

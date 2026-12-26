@@ -118,7 +118,7 @@ class ParallelAgents(unittest.TestCase):
 
     def test_calls_reserved_before_launch_cannot_overspend(self):
         path = self.block / 'config/project.yaml'
-        a.write_json(path, dict(a.read_json(path), max_agent_calls=8))
+        a.write_config(path, dict(a.read_config(path), max_agent_calls=8))
         result = self.s.run(100)
         self.assertEqual(result['status'], 'NEEDS_HUMAN')
         self.assertEqual(result['wait']['failed_tasks'], ['2.4.r2','2.4.r3','2.5.r1','2.5.r2','2.5.r3'])

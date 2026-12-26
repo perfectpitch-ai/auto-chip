@@ -45,26 +45,26 @@ def read_json(path):
         raise HarnessError("无法读取 JSON 文件 %s: %s" % (path, exc)) from exc
 
 
-# 只有工作流使用 YAML。其他部署配置和运行产物继续由 JSON 解析器读取。
-WORKFLOW_FILES = {"flows.yaml", "workflow.yaml"}
-
-
 def read_config(path):
+    """部署配置和模板使用 YAML，保留既有 JSON 路径与交接格式。"""
     path = Path(path)
-    if path.name not in WORKFLOW_FILES:
+    if not path.name.endswith((".yaml", ".yaml.example")):
         return read_json(path)
-    from . import workflow_yaml
+    from . import config_yaml
     try:
-        return workflow_yaml.loads(path.read_text(encoding="utf-8"))
+        return config_yaml.loads(path.read_text(encoding="utf-8-sig"),
+                                 workflow=path.name in ("flows.yaml", "workflow.yaml"))
     except (OSError, ValueError) as exc:
-        raise HarnessError(f"无法读取工作流 YAML {path}: {exc}") from exc
+        if path.name == "cli.yaml":
+            raise HarnessError("无法读取私有配置 config/cli.yaml，请检查格式和权限") from None
+        raise HarnessError(f"无法读取 YAML 配置 {path}: {exc}") from exc
 
 
 def write_config(path, value):
-    if Path(path).name not in WORKFLOW_FILES:
+    if not Path(path).name.endswith((".yaml", ".yaml.example")):
         return write_json(path, value)
-    from . import workflow_yaml
-    atomic_write(path, workflow_yaml.dumps(value))
+    from . import config_yaml
+    atomic_write(path, config_yaml.dumps(value))
 
 
 def atomic_write(path, data):
@@ -313,9 +313,9 @@ def read_inputs(block, cfg):
             continue
         path = safe_file(block, relative)
         local_path=Path(relative).as_posix().casefold()
-        if local_path == "config/cli.json":
+        if local_path in ("config/cli.yaml", "config/cli.json"):
             raise HarnessError("私有 CLI 配置不能作为 Agent 原始输入")
-        if local_path.startswith("config/scope.") and local_path.endswith(".json"):
+        if local_path.startswith("config/scope.") and local_path.endswith((".yaml", ".json")):
             raise HarnessError("验收范围由框架按角色分发，不能作为共享原始输入")
         raw = path.read_bytes()
         if not raw.strip():

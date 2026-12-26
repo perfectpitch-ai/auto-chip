@@ -10,7 +10,7 @@ from unittest.mock import patch
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from core import agent_runner
-from core.artifacts import HarnessError, atomic_write, configs, read_json, snapshot, write_json
+from core.artifacts import HarnessError, atomic_write, configs, read_config, read_json, snapshot, write_config, write_json
 from core.controller import Controller
 from harness import doctor
 
@@ -34,23 +34,23 @@ class AgentAuthTests(unittest.TestCase):
         Controller(self.block, FRAMEWORK).initialize("auth-test")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 合成测试。")
         directory = self.block / "config"
-        project = read_json(directory / "project.yaml")
+        project = read_config(directory / "project.yaml")
         project.update(max_agent_calls=50, max_storage_bytes=100_000_000)
-        write_json(directory / "project.yaml", project)
+        write_config(directory / "project.yaml", project)
         image = "test@sha256:" + "a" * 64
-        tools = read_json(directory / "tools.yaml")
+        tools = read_config(directory / "tools.yaml")
         tools["image"] = image
         for item in tools["tools"].values():
             if item["enabled"]:
                 item.update(command=["fake"], timeout_seconds=10)
-        write_json(directory / "tools.yaml", tools)
+        write_config(directory / "tools.yaml", tools)
         self.path = directory / "agents.yaml"
-        self.agent = read_json(self.path)
+        self.agent = read_config(self.path)
         self.agent.update(image=image, model="test", network="restricted",
                           network_reviewed=True, timeout_seconds=10, allow_secret_mount=True)
 
     def check_ready(self, agent, endpoint=None):
-        write_json(self.path, agent)
+        write_config(self.path, agent)
         cfg = configs(self.block)
         self.assertEqual(agent_runner.preflight(cfg["agents"], agent=True), [])
         result = doctor(self.block)
@@ -88,7 +88,7 @@ class AgentAuthTests(unittest.TestCase):
                         dict(auth_mode="api_key", api_base_url=GATEWAY + "?key=" + SECRET),
                         dict(auth_mode="auth_file", api_key_env="HARNESS_API_KEY")):
             with self.subTest(fields=list(changes)):
-                write_json(self.path, {**self.agent, **changes})
+                write_config(self.path, {**self.agent, **changes})
                 with self.assertRaises(HarnessError) as error:
                     configs(self.block)
                 self.assertNotIn(SECRET, str(error.exception))
@@ -98,7 +98,7 @@ class AgentAuthTests(unittest.TestCase):
         os.environ["OPENAI_API_KEY"] = SECRET
         self.check_ready(agent, "https://api.openai.com/v1")
         agent.update(api_key_env="HARNESS_API_KEY", api_base_url=GATEWAY + "/")
-        write_json(self.path, agent)
+        write_config(self.path, agent)
         self.assertFalse(doctor(self.block)["ready"])
         os.environ["HARNESS_API_KEY"] = SECRET + "\n"
         self.reject(agent)

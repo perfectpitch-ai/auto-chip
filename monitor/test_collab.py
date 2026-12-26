@@ -69,6 +69,26 @@ class CollabTests(unittest.TestCase):
         issue["owners"].append("verification")
         self.assertEqual(collab.workspace(state, None)["pool"][0]["owners"], ["design", "verification"])
 
+    def test_yaml_prestart_flow_precedence_and_locked_checkpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            block = Path(d)
+            (block / "config").mkdir()
+            project = block / "config/project.yaml"
+            workflow = block / "config/workflow.yaml"
+            project.write_text("assurance:\n  multi_model: true  # 独立评审\n")
+            self.assertEqual(server.load_state(block)["flow"], "classic")
+            workflow.write_text("max_auto_steps: 100\n")
+            self.assertEqual(server.load_state(block)["flow"], "classic")
+            project.write_text("assurance:\n  multi_model: false\n")
+            self.assertEqual(server.load_state(block)["flow"], "collab")
+            workflow.write_text("flow: dual\n")
+            self.assertEqual(server.load_state(block)["flow"], "dual")
+            self.assertFalse((block / "state").exists())
+            (block / "state").mkdir()
+            (block / "state/state.json").write_text(json.dumps(dict(
+                status="READY", run_id="test", flow="hierarchical", tasks={}, artifacts={})))
+            self.assertEqual(server.load_state(block)["flow"], "hierarchical")
+
     def test_default_flow_and_untagged_checkpoint(self):
         with tempfile.TemporaryDirectory() as d:
             block = Path(d)

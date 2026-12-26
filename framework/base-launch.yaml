@@ -1,0 +1,4 @@
+default: python-base-v1
+builds:
+  python-base-v1:
+    executable: python-module

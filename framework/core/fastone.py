@@ -61,7 +61,7 @@ def preflight(cfg, kind):
         if not re.fullmatch(r"[0-9a-f]{64}", cfg.get("codex_sha256", "")):
             errors.append("请指定已核验的 Codex CLI 摘要")
         if cfg.get("auth_mode") != "config":
-            errors.append("Fastone 需要私有 cli.json 中的网关、密钥和模型")
+            errors.append("Fastone 需要私有 cli.yaml 中的网关、密钥和模型")
     else:
         if cfg.get("environment"):
             errors.append("Fastone 只允许受控的 EDA 环境，许可证从站点加载")

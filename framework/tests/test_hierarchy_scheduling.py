@@ -69,6 +69,7 @@ class Scheduling(unittest.TestCase):
         self.assertFalse(any(k.startswith('modules/') for k in black_box))
         for name in ('counter','mask'):
             child = unit_path(c, name)
+            self.assertFalse((child/'config/cli.yaml').exists())
             self.assertFalse((child/'config/cli.json').exists())
             with self.assertRaises(a.HarnessError):
                 Controller(child,F).run(1)

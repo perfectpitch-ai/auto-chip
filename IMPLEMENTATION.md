@@ -371,6 +371,8 @@ harness.py (main)
 
 ### 4.2 JSON Schema 校验合同
 
+宿主机用 `read_config` 读取 5 份 YAML 部署配置，并在合并后执行 `config.schema.json` 校验。私有 `cli.yaml` 和严格条款验收的 `scope.yaml` 分别由认证和验收模块校验。配置快照、`contracts/approved-scope.json`、任务单和工具交接文件继续使用 JSON。
+
 | Schema 文件 | 校验什么 |
 | --- | --- |
 | `config.schema.json` | 5 份配置合并后的结构；`inputs.spec` 必填，其他 3 项可省略或为 `null`，填了路径就必须启用 |
@@ -454,12 +456,12 @@ harness.py (main)
 
 #### Agent 认证与恢复
 
-用户在 [`config/cli.json`](README.md#agent-auth) 中选择 CLI、网关和可选的模型。初始化生成私有文件，模板与旧项目兼容。框架内置 Codex 启动逻辑，运行时不依赖外部启动器。
+用户在 [`config/cli.yaml`](README.md#agent-auth) 中选择 CLI、网关和可选的模型。初始化生成私有文件。旧项目仍可使用 `config/cli.json`，两种文件同时存在会报错。框架内置 Codex 启动逻辑，运行时不依赖外部启动器。
 
-- `configs()` 先校验部署配置，再合并 CLI 的公开字段。`agent_auth` 检查文件类型、所有者和权限，只允许明确的 JSON 字段。密钥正文和密钥摘要均不进基线。派发前从同一份文件重新获取凭据并核对 CLI、规范化地址与模型。轮换密钥不改变配置哈希，其他三项的有效值变化会触发基线检查。
-- `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`。启用 `cli.json` 时，省略 `model` 或设为 `null` 将使用 `gpt-6.3-astra`。生效的模型 ID 写入基线并通过 `--model` 传给 Codex。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
+- `configs()` 先校验部署配置，再合并 CLI 的公开字段。`agent_auth` 检查文件类型、所有者和权限，只接受支持的配置字段。密钥正文和密钥摘要均不进基线。派发前从同一份文件重新获取凭据并核对 CLI、规范化地址与模型。轮换密钥不改变配置哈希，其他三项的有效值变化会触发基线检查。
+- `agent_runner.cli_command()` 通过白名单选择启动函数。目前 `codex` 映射到 `codex_command()`，固定使用镜像中的 `codex exec`。启用 `cli.yaml` 时，省略 `model` 或设为 `null` 将使用 `gpt-6.3-astra`。生效的模型 ID 写入基线并通过 `--model` 传给 Codex。任务、角色、输入、输出 Schema、容器作业和恢复接口不变。未识别的 CLI 在派发前报错。
 
-- 未启用私有 JSON 时，`auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
+- 未启用私有 CLI 配置时，`auth_file` 保留原有文件复制逻辑。使用 `api_key` 时从指定的环境变量取值。使用 `aicli` 时只解析 `aicli init` 的标记区块，找不到区块才读取成对的环境变量。网关必须和显式配置的 HTTPS 地址相符，包括路径前缀。两种密钥模式统一使用 Codex 的 Responses 接口，指定模型和输出 Schema。
 - Docker/Podman 新建的密钥模式作业使用 `create --interactive --entrypoint python3`。调度器把创建得到的容器 ID 写入私有作业记录，核对 ID 后通过 `start --attach --interactive` 的标准输入提供单行密钥。容器内的 Python 以隔离模式运行，设置进程变量 `HARNESS_SESSION_KEY`，把标准输入切到空设备后执行 Codex。命令行、作业签名、容器环境配置和挂载文件中均不需要密钥值。已运行或结束的容器不会再次收到密钥。
 - Codex 启动的 Shell 默认排除该变量。导出作业日志时会替换本次读取到的密钥原文。这些措施只能减少意外暴露。Codex 进程能读取密钥，容器内同权限进程、原始容器日志、历史输出和模型网关都属于需要保护的范围。请使用可信镜像和独立的限额凭据，限制出站访问。不要把调试日志直接公开。
 
@@ -486,9 +488,9 @@ Fastone 试跑建议在首次启动前设置 `workflow.max_parallel_agents=3`。
 
 | 文件 | Fastone 设置 |
 | --- | --- |
-| `config/cli.json` | 继续使用私有配置，网关用 HTTPS，模型 ID 以网关实际支持的值为准。只允许文件所有者读写 |
-| `config/agents.yaml` | 选 `runtime=singularity`、`network=fastone-model`，提供 `codex_sha256`。镜像格式为 `/绝对路径/镜像.sif@sha256:64位摘要` |
-| `config/tools.yaml` | 同样固定 SIF 和摘要，选 `runtime=singularity`、`network=fastone-license`，设置站点的 `license_vendor_port`，`environment` 留空。四个工具入口统一为 `["python3", "/adapters/vcs_adapter.py"]` |
+| `config/cli.yaml` | 继续使用私有配置，网关用 HTTPS，模型 ID 以网关实际支持的值为准。只允许文件所有者读写 |
+| `config/agents.yaml` | 选 `runtime: singularity`、`network: fastone-model`，提供 `codex_sha256`。镜像格式为 `/绝对路径/镜像.sif@sha256:64位摘要` |
+| `config/tools.yaml` | 同样固定 SIF 和摘要，选 `runtime: singularity`、`network: fastone-license`，设置站点的 `license_vendor_port`，`environment` 留空。四个工具入口统一为 `["python3", "/adapters/vcs_adapter.py"]` |
 | `config/project.yaml` | 明确每轮 Agent 任务次数和工作区字节数上限。Agent 次数按任务尝试计数，一次尝试可包含多次模型请求 |
 
 **隔离方式。** 两类容器只启用回环网络，使用独立的 PID、IPC 和临时目录。每次启动校验 SIF，模型任务另校验 Codex 摘要。容器入口 `fastone_bridge.py` 核验普通用户、无有效 Linux capabilities、禁止提升权限和只读输入。镜像、宿主工具库和框架自身仍需由可信部署方维护。
@@ -510,7 +512,7 @@ python3.12 -B framework/harness.py doctor --block blocks/fastone
 
 ### 6.1 宿主机与容器内的职责分工
 
-`eda_runner.py` 在宿主机把冻结的设计/验证工程与 `job.json` 准备好，拉起受限容器并登记作业记录；容器内由 `tool_driver.py` 读取 `tools.yaml` 中的 `argv` 参数数组，拉起部署方提供的工具适配器，再由适配器去调 VCS 等商业 EDA 工具。
+`eda_runner.py` 在宿主机读取已锁定的 `tools.yaml` 配置，准备冻结的设计和验证工程，将适配器命令写入 `job.json`，再拉起受限容器并登记作业记录。容器内的 `tool_driver.py` 从 `job.json` 读取 `command` 参数列表，启动部署方提供的工具适配器。适配器负责调用 VCS 等商业 EDA 工具。
 
 ```text
 stage3_verify → eda_runner.run
@@ -528,7 +530,7 @@ stage3_verify ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 ### 6.2 适配器的输入、输出与校验规则
 
-- **输入**：环境变量 `HARNESS_SOURCE=/source`、`HARNESS_JOB=/job/job.json`（也可在 `tools.yaml` 的命令参数里用 `{source}`、`{work}`、`{job}`、`{result}` 四个占位符）。`job.json` 包含工具名、`argv`、超时时间、当前工程指纹和机器验收矩阵。
+- **输入**：环境变量 `HARNESS_SOURCE=/source`、`HARNESS_JOB=/job/job.json`（也可在 `tools.yaml` 的命令参数里用 `{source}`、`{work}`、`{job}`、`{result}` 四个占位符）。`job.json` 包含工具名、`command`、超时时间、当前工程指纹和机器验收矩阵。
 - **输出**：将规范化结果写到 `HARNESS_RESULT=/work/result.json`，并把日志、波形、自检和覆盖率文件放在 `/work` 下。
 - **挂载与安全**：宿主机 `framework/adapters/` 只读挂载到容器 `/adapters/`（也可以直接把适配器打进固定 EDA 镜像）。`tool_driver.py` 只用安全 `argv` 启动适配器，绝不拼接 shell 命令字符串。
 

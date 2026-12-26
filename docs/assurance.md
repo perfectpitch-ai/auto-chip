@@ -12,13 +12,15 @@ B=blocks/core_status_next
 python3 -B framework/harness.py init --block "$B" --name core_status --assured
 ```
 
-1. 按 [README](../README.md) 放入 `inputs/BlockSPEC.md` 和实际提供的约束，配置路径、镜像、预算、许可和工具。`workflow.yaml` 使用 YAML，其他部署配置仍采用严格 JSON 写法。
-2. 在 Block 私有 `config/cli.json` 中按原有方式配置 `cli`、`api_base_url`、`api_key`、`model`，另外设置 `reviewer_models`。详细格式见[评审模型与隔离](reviewer-routing.md)。仅 2.4、2.5、3.5 的三席按数组顺序路由。普通角色仍使用 `model`。严格模式要求 Fastone 宿主代理验证网关声明，缺少三种不同的模型 ID 时停止。网关后台的真实映射需单独核实。
-3. 生成候选清单，按下节逐条确认后在同一私有目录保存为 `config/scope.json`。不要提交私有配置、输入或交付物。
+1. 按 [README](../README.md) 放入 `inputs/BlockSPEC.md` 和实际提供的约束，配置路径、镜像、预算、许可和工具。部署配置统一使用 YAML。
+2. 在 Block 私有 `config/cli.yaml` 中按原有方式配置 `cli`、`api_base_url`、`api_key`、`model`，另外设置 `reviewer_models`。详细格式见[评审模型与隔离](reviewer-routing.md)。仅 2.4、2.5、3.5 的三席按数组顺序路由。普通角色仍使用 `model`。严格模式要求 Fastone 宿主代理验证网关声明，缺少三种不同的模型 ID 时停止。网关后台的真实映射需单独核实。
+3. 生成候选清单，按下节逐条确认后在同一私有目录保存为 `config/scope.yaml`。不要提交私有配置、输入或交付物。
 
 ```sh
-python3 -B framework/harness.py scope-draft --block "$B" > "$B/config/scope.draft.json"
+python3 -B framework/harness.py scope-draft --block "$B" > "$B/config/scope.draft.yaml"
 ```
+
+   `scope-draft` 默认输出 YAML。旧版脚本可指定 `--format json`。已有 `config/scope.json` 仍可读取，同一 Block 只保留一份正式范围文件。确认后的交接产物仍为 `contracts/approved-scope.json`。
 
 4. 完成确认后，在部署机运行隔离自测和环境检查。确认通过再执行任务。
 
@@ -33,37 +35,55 @@ python3 -B framework/harness.py status --block "$B"
 
 `--assured` 会在 `config/project.yaml` 写入以下字段。常规初始化不自动启用这些开关，旧版单模型配置仍可使用。各流程都检查显式 SPEC 漏项、数字门槛和工具异常。逐问题计票适用于 `classic`。历史运行不会据此自动获得严格验收结论。
 
-```json
-{
-  "assurance": {
-    "requirements": true,
-    "issue_review": true,
-    "implementation": true,
-    "multi_model": true,
-    "isolation": true,
-    "rtl_checks": []
-  }
-}
+```yaml
+assurance:
+  requirements: true
+  issue_review: true
+  implementation: true
+  multi_model: true
+  isolation: true
+  rtl_checks: []
 ```
 
 ## 阶段 1 确认范围
 
 `scope-draft` 保留输入与附图摘要、候选编号及原文行号。编号仅提供检索线索，可能包含示例、交叉引用、编码名称，也可能遗漏图中的行为。请对照原文核查。下面只展示要编辑的字段，保留草稿原有的 `inputs` 和 `images`。示例数字和检查名称只用于讲解格式。
 
-```json
-{
-  "approved_by": "项目负责人标识",
-  "requirements": [
-    {"source":"spec","id":"SPEC-001","lines":[3],"kind":"required","reason":"复位完成后检查 valid","checks":["RESET"]},
-    {"source":"spec","id":"SPEC-002","lines":[4],"kind":"required","reason":"代码与功能覆盖率条款","checks":["RESET"]},
-    {"source":"spec","id":"EX-001","lines":[8],"kind":"example","reason":"示例时序，无独立约束","checks":[]}
-  ],
-  "coverage_targets": [
-    {"id":"COV-CODE","kind":"code","config":"default","threshold":90,"requirement_id":"SPEC-002"},
-    {"id":"COV-FUNC","kind":"functional","config":"default","threshold":95,"requirement_id":"SPEC-002"}
-  ],
-  "regression_matrix": [{"config":"default","seeds":[1,2]}]
-}
+```yaml
+approved_by: 项目负责人标识
+requirements:
+  - source: spec
+    id: SPEC-001
+    lines: [3]
+    kind: required
+    reason: 复位完成后检查 valid
+    checks: [RESET]
+  - source: spec
+    id: SPEC-002
+    lines: [4]
+    kind: required
+    reason: 代码与功能覆盖率条款
+    checks: [RESET]
+  - source: spec
+    id: EX-001
+    lines: [8]
+    kind: example
+    reason: 示例时序，无独立约束
+    checks: []
+coverage_targets:
+  - id: COV-CODE
+    kind: code
+    config: default
+    threshold: 90
+    requirement_id: SPEC-002
+  - id: COV-FUNC
+    kind: functional
+    config: default
+    threshold: 95
+    requirement_id: SPEC-002
+regression_matrix:
+  - config: default
+    seeds: [1, 2]
 ```
 
 - `kind` 取 `required`、`reference`、`example`、`assumption`、`excluded`。每个来源的候选都要分类。非必验项须写理由并清空 `checks`。无编号正文或附图可补 `LOCAL-...`，给出有效原文行号并在 `reason` 解释定位和判据。必验 ID 全局唯一。

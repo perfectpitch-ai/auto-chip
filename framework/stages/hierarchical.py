@@ -79,7 +79,7 @@ def _open(ctx, row):
 
 
 def _create(ctx, child, plan, unit):
-    # 不复制 cli.json、会话或凭据。按父级审批的工具环境运行局部合同。
+    # 不复制 cli.yaml、会话或凭据。按父级审批的工具环境运行局部合同。
     project = copy.deepcopy(ctx.state['baseline']['configs']['project'])
     project.update(block_id=unit['id'], inputs={k: 'inputs/BlockSPEC.md' if k == 'spec' else None for k in a.INPUTS})
     if 'assurance' in project:
@@ -104,7 +104,7 @@ def _create(ctx, child, plan, unit):
         a.write_config(child.block/'config'/(key + '.yaml'), value)
     for name in ('agents', 'tools', 'retention'):
         rel = 'config/' + name + '.yaml'
-        a.atomic_write(child.block/rel, a.safe_file(ctx.block, rel).read_bytes())
+        a.write_config(child.block/rel, a.read_config(a.safe_file(ctx.block, rel)))
     child.start(flow=ctx.program.subflow)
     child.state['unit_context'] = dict(id=unit['id'], requirements=hierarchy_plan.unit_ids(unit),
                                        witnesses=bool(ctx.state['baseline'].get('scope_sha')),

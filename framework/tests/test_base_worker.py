@@ -84,7 +84,7 @@ class WorkerTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.owner = Path(temp.name).resolve()
         self.block = self.owner/"unit"
-        self.agents = a.read_json(FRAMEWORK/"config-templates/agents.yaml")
+        self.agents = a.read_config(FRAMEWORK/"config-templates/agents.yaml")
         self.agents.update(auth_mode="api_key", api_key_env="HARNESS_TEST_API_KEY",
                            model="fixture", allow_secret_mount=True, timeout_seconds=30)
         configs = dict(agents=self.agents, project=dict(max_submission_bytes=1000, max_evidence_bytes=10000))
@@ -114,15 +114,15 @@ class WorkerTest(unittest.TestCase):
         invoke("init", "--name", "synthetic", "--flow", "collab")
         (self.block/"inputs/BlockSPEC.md").write_text("SPEC-001 合成控制测试。")
         config = self.block/"config"
-        project = a.read_json(config/"project.yaml")
-        a.write_json(config/"project.yaml", dict(project, max_agent_calls=20, max_storage_bytes=100_000_000))
+        project = a.read_config(config/"project.yaml")
+        a.write_config(config/"project.yaml", dict(project, max_agent_calls=20, max_storage_bytes=100_000_000))
         image = "fixture@sha256:" + "a"*64
-        a.write_json(config/"agents.yaml", dict(self.agents, image=image, network="fixture", network_reviewed=True))
-        tools = a.read_json(config/"tools.yaml")
+        a.write_config(config/"agents.yaml", dict(self.agents, image=image, network="fixture", network_reviewed=True))
+        tools = a.read_config(config/"tools.yaml")
         for item in tools["tools"].values():
             if item["enabled"]:
                 item.update(command=["synthetic"], timeout_seconds=30)
-        a.write_json(config/"tools.yaml", dict(tools, image=image))
+        a.write_config(config/"tools.yaml", dict(tools, image=image))
         invoke("run", "--max-steps", "1")
         self.assertEqual(invoke("run", "--max-steps", "30")["status"], "COMPLETE")
         self.assertTrue((self.block/"state/base/current.json").is_file())
@@ -193,7 +193,7 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(list(self.state["sessions"].values()), ["fixture-1"])
 
     def test_worker_uses_parent_credentials_for_selected_reviewer(self):
-        a.write_json(self.owner/"config/cli.json", a.read_json(FRAMEWORK/"config-templates/cli.ppaibb-gemini.json.example"))
+        a.write_config(self.owner/"config/cli.yaml", a.read_config(FRAMEWORK/"config-templates/cli.ppaibb-gemini.yaml.example"))
         self.agents.update(runtime="singularity")
         agent_auth.apply_cli_config(self.owner, self.agents)
         task = self.begin("2.4.r3")

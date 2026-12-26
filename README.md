@@ -2,7 +2,7 @@
 
 Block Harness 是面向单个芯片功能模块（Block）的设计与验证调度框架。它从一份规格说明书（SPEC）出发，组织 AI Agent 分别编写 RTL 和独立验证环境，调用配置好的 EDA 工具执行检查，并把每轮结果关联到对应的规格、代码版本和调度决定。
 
-工作流用 YAML 配置，旧版 JSON 写法仍可读取。[三层架构与 Base 接口](framework/contracts/README.md)说明工作流、能力和执行进程如何配合，以及新旧运行的恢复与切换规则。
+人工维护的配置统一使用 YAML，旧版 JSON 写法仍可读取。阶段交接数据、运行快照和工具结果继续使用 JSON。[三层架构与 Base 接口](framework/contracts/README.md)说明工作流、能力和执行进程如何配合，以及新旧运行的恢复与切换规则。
 
 ## 选择运行流程
 
@@ -85,7 +85,7 @@ python3 framework/harness.py --version
 python3 -B -m unittest discover -s framework/tests -v
 ```
 
-首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。模型和凭据来源在 [`config/cli.json`](#agent-auth) 中选择，目前支持 Codex CLI。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
+首次使用可先看 [本地模拟演示](#211-无环境体验跑一次本地模拟演示)。准备运行真实模块时，从下文第 2.2 节开始初始化。模型和凭据来源在 [`config/cli.yaml`](#agent-auth) 中选择，目前支持 Codex CLI。框架内部的调用关系和适配器规范见仓库内的 [工程实现说明书](IMPLEMENTATION.md)。
 
 公开提交前请检查暂存文件，避免将内部 SPEC、认证文件、运行状态或交付数据上传到仓库。
 
@@ -174,7 +174,7 @@ python3 -B -m unittest discover -s framework/tests -v
 ### 1.3 使用前先记这 5 条铁律
 
 1. **输入文档：SPEC 必填，其余三份按需提供**。《Block 需求》《设计约束》《验证约束》三份文档可不提供（在配置中填 `null` 或直接省略），不需要建空文件。但**文件可选不等于必要信息可缺失**——比如覆盖率门槛、关键功能行为如果没在 SPEC 里写清，流程仍会报错并请你补进 SPEC，Agent 不会替你拍板。
-2. **工作流用 YAML 编写**。`workflow.yaml` 支持缩进、列表和 `#` 注释。其余部署配置沿用严格 JSON 写法。
+2. **用 YAML 编写配置**。`config/` 中的配置都支持缩进、列表和 `#` 注释。运行时生成的 JSON 文件由框架维护。
 3. **操作入口：一切走 `framework/harness.py`**。不要直接运行内部阶段脚本，也不要手动修改 `state/`、`runs/`、`history/` 里的文件。
 4. **认清两层“通过”**：`doctor` 显示 `ready: true` 只代表静态配置没漏项，不代表镜像能起、账号能登或 EDA 许可证可用；流程变成 `COMPLETE` 或命令返回 `0` 只代表流程跑完了，**电路到底合不合格，必须看 `delivery/<run_id>/acceptance.json` 里的 `acceptance_status`**。
 5. **严守设计与验证隔离**：人工排查时可以看全部文件，但往设计侧回传信息时必须走受控反馈格式，不能把验证代码或测试计划贴给设计侧。
@@ -229,7 +229,7 @@ python3 framework/harness.py init --block blocks/dma_demo --name dma_demo
 ```text
 blocks/dma_demo/
 ├── config/                  # 本地 CLI 配置和 5 份部署配置
-│   ├── cli.json             # API 网关、密钥、CLI 和可选模型，禁止提交
+│   ├── cli.yaml             # API 网关、密钥、CLI 和可选模型，禁止提交
 │   ├── project.yaml
 │   ├── agents.yaml
 │   ├── tools.yaml
@@ -255,15 +255,14 @@ cp /home/chip/spec-source/dma_demo/BlockSPEC.md blocks/dma_demo/inputs/BlockSPEC
 ls -l blocks/dma_demo/inputs
 ```
 
-**如果只提供 SPEC**：直接保持 `blocks/dma_demo/config/project.yaml` 中默认的 `inputs` 字段不变即可（其余三项为 `null` 或省略都表示不提供）：
+**如果只提供 SPEC**，请保留 `blocks/dma_demo/config/project.yaml` 中默认的 `inputs` 字段。其余三项设为 `null` 或省略都表示不提供。
 
-```json
-{
-  "requirements": null,
-  "spec": "inputs/BlockSPEC.md",
-  "design_constraints": null,
-  "verification_constraints": null
-}
+```yaml
+inputs:
+  requirements: null
+  spec: inputs/BlockSPEC.md
+  design_constraints: null
+  verification_constraints: null
 ```
 
 > 注意：上面只是 `project.yaml` 里的 `inputs` 字段片段，不要用它覆盖整个 `project.yaml`。
@@ -272,13 +271,15 @@ ls -l blocks/dma_demo/inputs
 
 ```sh
 cp /home/chip/spec-source/dma_demo/设计约束.md blocks/dma_demo/inputs/设计约束.md
-python3 - <<'PY'
-import json
+python3 -B - <<'PY'
+import sys
 from pathlib import Path
+sys.path.insert(0, 'framework')
+from core.artifacts import read_config, write_config
 path = Path('blocks/dma_demo/config/project.yaml')
-data = json.loads(path.read_text())
+data = read_config(path)
 data['inputs']['design_constraints'] = 'inputs/设计约束.md'
-path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+write_config(path, data)
 PY
 ```
 
@@ -297,7 +298,15 @@ PY
 
 #### 输入文档的本地附图
 
-可在 `project.yaml` 里添加与 `inputs` 同级的 `"input_images": {"spec": ["spec-01.png"], "requirements": ["requirements-01.jpg"]}`。将图片放在 `inputs/assets/`，在相应 Markdown 中用 `![示意图](assets/spec-01.png)` 引用。文件名以来源键和短横线开头，余下部分用英文字母、数字、下划线或短横线，扩展名为 `.png` 或 `.jpg`。框架只读取显式列出的文件，按正文的角色授权分发，图片内容参与输入基线校验。未配置时维持纯文本输入。
+可在 `project.yaml` 里添加与 `inputs` 同级的 `input_images`。只为已启用的来源列出附图。
+
+```yaml
+input_images:
+  spec: [spec-01.png]
+  requirements: [requirements-01.jpg]
+```
+
+将图片放在 `inputs/assets/`，在相应 Markdown 中用 `![示意图](assets/spec-01.png)` 引用。文件名以来源键和短横线开头，余下部分用英文字母、数字、下划线或短横线，扩展名为 `.png` 或 `.jpg`。框架只读取显式列出的文件，按正文的角色授权分发，图片内容参与输入基线校验。未配置时维持纯文本输入。
 
 ### 2.4 第 4 步：准备外部运行环境（镜像、网络、认证与适配器）
 
@@ -311,7 +320,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | **EDA 容器镜像** | `tools.yaml` 的 `image` | 内含 Python 3、VCS 等实际仿真工具与运行库；同样须写 `镜像名@sha256:摘要` 且已在本机存在 |
 | **Agent 受控网络** | `agents.yaml` 的 `network` | 事先建好并限制出口只通模型服务；配置文件里的 `network_reviewed: true` 只是人工确认标记，不会自动建网或配防火墙 |
 | **EDA 受控网络** | `tools.yaml` 的 `network` | 能访问所需许可证服务；如果工具完全离线，直接填 `none` |
-| **Agent 认证** | [`config/cli.json`](#agent-auth) | 宿主机保存私有网关凭据，框架负责启动所选 CLI |
+| **Agent 认证** | [`config/cli.yaml`](#agent-auth) | 宿主机保存私有网关凭据，框架负责启动所选 CLI |
 | **EDA 工具适配器** | `framework/adapters/vcs_adapter.py` | 内置适配器执行 VCS 编译、仿真、自检和 URG 覆盖率采集 |
 
 四个工具共用入口 `["python3", "/adapters/vcs_adapter.py"]`。选择该入口后，框架会向相应角色说明工程交付格式，自动将本轮仿真目录只读挂载给覆盖率任务。适配器要求独立的 Verilog/SystemVerilog 源文件和 `engineering/verification/vcs.json`。自定义工具请使用独立文件名，避免触发内置适配器专用约定。
@@ -325,23 +334,22 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | 配置文件 | 这一步改什么 |
 | --- | --- |
 | `project.yaml` | 填好 `max_agent_calls`（最大 Agent 调用次数）和 `max_storage_bytes`（总存储上限）；`block_id`、版本号和默认 `inputs` 保持不变 |
-| `cli.json` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
+| `cli.yaml` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
 | `workflow.yaml` | `flow` 默认 `collab`。按机器资源和网关限额调整 `max_parallel_agents` |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
+| `scope.yaml` | 启用[严格条款验收](docs/assurance.md)时，由项目负责人确认必验条款、覆盖率门槛和回归组合 |
 
 <a id="agent-auth"></a>
 #### 配置 CLI 和网关
 
-新建 Block 时，`init` 会生成权限为 `0600` 的 `blocks/<模块名>/config/cli.json`。使用 ppaibb 双密钥模板时，两把密钥都在仓库外保存。下例为兼容的单密钥配置。
+新建 Block 时，`init` 会生成权限为 `0600` 的 `blocks/<模块名>/config/cli.yaml`。使用 ppaibb 双密钥模板时，两把密钥都在仓库外保存。下例为兼容的单密钥配置。
 
-```json
-{
-  "cli": "codex",
-  "api_base_url": "https://gateway.example.com/v1",
-  "api_key": "YOUR_API_KEY"
-}
+```yaml
+cli: codex
+api_base_url: https://gateway.example.com/v1
+api_key: "YOUR_API_KEY"
 ```
 
 | 字段 | 用法 |
@@ -350,7 +358,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `api_base_url` | 必填，使用支持 Bearer 认证和流式 Responses API 的 HTTPS 网关。可保留路径前缀，缺少 `/v1` 时自动补齐。不要加 `/responses`、查询参数或凭据 |
 | `api_key` | 使用个人文件时设为 `null`。其他配置填写网关密钥正文，省去 `Bearer ` 前缀 |
 | `api_key_source` | `ppaibb_personal` 使 ppaibb 的 GPT 角色读取仓库外的 `~/.config/auto-chip/ppaibb-api-key`。不能同时填写密钥正文 |
-| `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `"model": "gpt-5.4"`，填写网关支持的实际 ID |
+| `model` | 可选。省略或填 `null` 时由框架指定 `gpt-6.3-astra`。要切换模型，可添加 `model: gpt-5.4`，填写网关支持的实际 ID |
 | `reviewer_models` | 严格三模型模式必填，按评审席位排列的三个不同规范模型 ID。需要支持模型身份核验的 Fastone 宿主代理 |
 | `reviewer_api_key_env` | 可选。为 ppaibb 的 Gemini 评审绑定 `GEMINI_API_KEY`，未设置时读取宿主个人密钥文件 |
 | `response_model_prefix` | 可选。仅当网关给响应模型 ID 固定增加命名空间时填写，详见[身份核验](docs/reviewer-routing.md)。默认精确匹配请求 ID |
@@ -360,22 +368,25 @@ Fastone 新建 Block 并在 `classic` 启用三模型评审时，可给 `init` �
 
 框架会启动 `codex exec`，配置 Responses 接口、角色会话、沙箱、超时和提交格式。无需安装 `aicli`、运行 `aicli init` 或改动 `agents.yaml` 的认证设置。容器内仍需有 Linux 版 Codex CLI。运行真实项目还要配好镜像、受控网络和 EDA 环境。
 
-**从旧项目升级**时可用下面的命令创建缺失的配置文件，再填写上述字段。已有文件会保留。
+**从旧项目升级**时可继续使用 `config/cli.json`。需要改用 YAML 时，将同一份私有配置改名为 `cli.yaml`，保留原权限，再按需改写内容。两种文件同时存在会报错。以下命令仅在两种配置都不存在时创建空白模板。
 
 ```sh
-file=blocks/dma_demo/config/cli.json
-test -e "$file" || install -m 600 framework/config-templates/cli.json.example "$file"
+dir=blocks/dma_demo/config
+if [ ! -e "$dir/cli.yaml" ] && [ ! -L "$dir/cli.yaml" ] &&
+   [ ! -e "$dir/cli.json" ] && [ ! -L "$dir/cli.json" ]; then
+    install -m 600 framework/config-templates/cli.yaml.example "$dir/cli.yaml"
+fi
 ```
 
-**凭据保护。** `cli.json` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config-templates/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
+**凭据保护。** `cli.yaml` 在宿主机上以明文保存，须由当前用户持有且只允许本人访问。共享仓库只保留[无密钥的模板](framework/config-templates/)。本项目的 `.gitignore` 已排除实际配置文件。不要把它用作 SPEC、放进容器镜像、复制到其他仓库或发到聊天里。框架不把密钥写进基线快照、启动参数、作业签名或交付配置。
 
-**优先级。** 填好的 `cli.json` 指定网关、凭据来源和模型。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
+**优先级。** 填好的 `cli.yaml` 指定网关、凭据来源和模型。填写不完整、权限过宽或 CLI 不支持会报错。仅在文件缺失或保留初始空模板时，框架沿用 `agents.yaml` 的原有认证方式，见 [4.4 节](#44-agentsyaml-专有字段)。
 
 `doctor` 只进行静态检查，不请求网关。密钥有效期、网关可达性和模型权限还需通过真实任务验证。
 
 #### 批量配置部署环境
 
-下列示例只修改 `project.yaml`、`agents.yaml` 和 `tools.yaml`，保留工作流、归档策略和用户的 `cli.json`。在部署环境中设置镜像和网络参数。
+下列示例只修改 `project.yaml`、`agents.yaml` 和 `tools.yaml`，保留工作流、归档策略和用户的 `cli.yaml`。脚本会重写这些文件，手写注释会丢失。如需保留注释，可直接编辑对应字段。请在部署环境中设置镜像和网络参数。
 
 ```sh
 export HARNESS_AGENT_IMAGE='替换为Agent镜像名@sha256:真实摘要'
@@ -392,17 +403,19 @@ docker image inspect "$HARNESS_EDA_IMAGE"
 
 ```sh
 # DEMO_REAL_CONFIG_BEGIN
-python3 - <<'PY'
-import json
+python3 -B - <<'PY'
 import os
+import sys
 from pathlib import Path
+sys.path.insert(0, 'framework')
+from core.artifacts import read_config, write_config
 
 config = Path('blocks/dma_demo/config')
 def update(name, edit):
     path = config / (name + '.yaml')
-    data = json.loads(path.read_text())
+    data = read_config(path)
     edit(data)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    write_config(path, data)
 
 update('project', lambda d: d.update(max_agent_calls=200, max_storage_bytes=20 * 1024**3))
 update('agents', lambda d: d.update(
@@ -432,7 +445,7 @@ PY
 
 > 使用 Docker/Podman 时，如果 EDA 工具需要许可证环境变量，必须写进 `tools.yaml` 的 `environment` 字段，仅在宿主机终端里 `export` 不会透传进容器。
 
-下一步用 `doctor` 统一检查工作流 YAML、其余部署配置和 `cli.json`。
+下一步用 `doctor` 统一检查 Block 的 YAML 配置。
 
 ### 2.6 第 6 步：运行静态体检（`doctor`）
 
@@ -685,7 +698,7 @@ framework = root / 'framework'
 sys.path.insert(0, str(framework))
 sys.path.insert(0, str(framework / 'tests'))
 from core.controller import Controller
-from core.artifacts import read_json, write_json, lock
+from core.artifacts import read_config, write_config, lock
 from test_harness import SyntheticBackend
 from collab_demo import DemoBackend
 
@@ -702,9 +715,9 @@ with lock(block):
     }
     for name, text in inputs.items():
         (block / 'inputs' / name).write_text('# ' + Path(name).stem + '\n\n' + text + '\n')
-    project = read_json(block / 'config/project.yaml')
+    project = read_config(block / 'config/project.yaml')
     project.update(max_agent_calls=200, max_storage_bytes=128 * 1024 * 1024)
-    write_json(block / 'config/project.yaml', project)
+    write_config(block / 'config/project.yaml', project)
     summary = controller.run(max_steps=100, flow=os.environ.get('HARNESS_DEMO_FLOW'))
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     assert summary['status'] == 'COMPLETE', summary
@@ -753,12 +766,13 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 
 所有命令都在包含 `framework/` 和 `blocks/` 的工程根目录执行，要求 Python 3.9+ 和 PyYAML。同一模块的所有命令，`--block` 必须始终指向同一个目录。
 
-### 3.2 八个常用命令
+### 3.2 常用命令
 
 | 命令 | 干什么用 | 常用写法 |
 | --- | --- | --- |
-| `init` | 新建模块目录、私有 `cli.json`、5 份部署配置和 `BlockSPEC.md` 占位（已有目录不覆盖） | `python3 framework/harness.py init --block blocks/dma_demo --name dma_demo` |
+| `init` | 新建模块目录、私有 `cli.yaml`、5 份部署配置和 `BlockSPEC.md` 占位（已有目录不覆盖） | `python3 framework/harness.py init --block blocks/dma_demo --name dma_demo` |
 | `doctor` | 静态检查配置格式、必填项、容器环境和输入文档状态 | `python3 framework/harness.py doctor --block blocks/dma_demo` |
+| `scope-draft` | 将[验收范围草稿](docs/assurance.md)输出到终端，默认使用 YAML，可加 `--format json` | `python3 framework/harness.py scope-draft --block blocks/dma_demo` |
 | `isolation-probe` | 实际拉起容器探测读写隔离边界（`--target` 可选 `agent` / `eda` / `both`） | `python3 framework/harness.py isolation-probe --block blocks/dma_demo --target both` |
 | `run` | 从当前状态继续推进，默认只跑 1 个内部任务 | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 1` |
 | `run --flow` | 首次运行时选 `collab`、`hierarchical`、`dual` 或 `classic` | `python3 framework/harness.py run --block blocks/dma_review --flow classic` |
@@ -815,8 +829,8 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 
 ### 4.1 填写前必读的 4 条规则
 
-1. **文件位置**：`blocks/<模块名>/config/` 包含本地 `cli.json` 和 5 份部署配置，初始内容来自 `framework/config-templates/`。
-2. **工作流支持 YAML**。`workflow.yaml` 支持 YAML 缩进和注释，旧版 JSON 内容可以直接沿用。`project.yaml`、`agents.yaml`、`tools.yaml`、`retention.yaml` 和 `cli.json` 仍使用严格 JSON。运行状态、配置快照和 Base 通信协议继续使用 JSON。
+1. **配置集中在 `blocks/<模块名>/config/`**。`init` 从 [配置模板](framework/config-templates/) 生成私有 `cli.yaml` 和 5 份部署配置。严格条款验收另需人工确认 [scope.yaml](docs/assurance.md)。
+2. **用 YAML 编写配置**。支持缩进、列表和注释。注意给数字形式的字符串加引号，例如 `cpus: "2"`。旧文件中的 JSON 写法可直接沿用。旧版 `cli.json` 和 `scope.json` 也可继续使用，同名的 `.yaml` 与 `.json` 只能保留一份。任务交接数据、运行状态、配置快照和 Base 通信协议继续使用 JSON。
 3. **`null` 的两种含义**：在 `project.yaml` 的 `inputs` 里，`null` 表示“明确不提供这份可选文档”；在其他资源/预算字段里，`null` 表示“还没填”或“当前版本不支持”，**不是无限额度**。框架不会替你猜测模型名、镜像、许可证或预算。
 4. **优先使用仓库外的个人密钥文件**。5 份部署配置会进入快照，请勿在其中保存密钥正文。详见 [CLI 配置](#agent-auth)。
 
@@ -851,9 +865,9 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 ### 4.4 `agents.yaml` 专有字段
 
-使用 [`cli.json`](#agent-auth) 时，下面的认证、模型和可执行文件字段均由框架管理。只需配置部署环境、超时和角色。下表同时说明未启用 `cli.json` 时的兼容行为。
+使用 [`cli.yaml`](#agent-auth) 时，下面的认证、模型和可执行文件字段均由框架管理。只需配置部署环境、超时和角色。下表同时说明未启用 `cli.yaml` 时的兼容行为。
 
-旧项目可继续使用专用 `auth_file`，或通过 `auth_mode="api_key"` 读取环境变量。`auth_mode="aicli"` 仅兼容旧的凭据读取方式，按网关匹配宿主机 `~/.cshrc` 中的初始化区块，找不到区块时才检查 `ANTHROPIC_BASE_URL` 和配对的 Token 或 API Key。
+旧项目可继续使用专用 `auth_file`，或通过 `auth_mode: api_key` 读取环境变量。`auth_mode: aicli` 仅兼容旧的凭据读取方式，按网关匹配宿主机 `~/.cshrc` 中的初始化区块，找不到区块时才检查 `ANTHROPIC_BASE_URL` 和配对的 Token 或 API Key。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -879,19 +893,19 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `tools.<name>.timeout_seconds` | 单个工具执行的超时秒数（正整数） |
 
 - **4 个基础工具**：`build`（编译）、`verification_selftest`（验证自检）、`simulate`（仿真）、`coverage`（覆盖率）。
-- **4 个扩展检查工具**（默认关闭）：`check_lint`、`check_cdc`、`check_formal`、`check_synthesis`。它们是可选工具能力，没有增加额外流程阶段；最终回归必须跑哪些工具，以通过流程检查的验收矩阵为准。
+- **5 个扩展检查工具**默认关闭，包括 `check_lint`、`check_cdc`、`check_rdc`、`check_formal`、`check_synthesis`。它们是可选工具能力，没有增加额外流程阶段；最终回归必须跑哪些工具，以通过流程检查的验收矩阵为准。
 
-单个工具的配置示例（使用内置 VCS 适配器）：
+下面是 `tools.yaml` 中 `simulate` 的配置片段，使用内置 VCS 适配器。保留其余工具配置，并给花括号占位符加引号。
 
-```json
-{
-  "enabled": true,
-  "command": ["python3", "/adapters/vcs_adapter.py", "--tool", "simulate", "--job", "{job}", "--result", "{result}"],
-  "timeout_seconds": 1800
-}
+```yaml
+tools:
+  simulate:
+    enabled: true
+    command: [python3, /adapters/vcs_adapter.py, --tool, simulate, --job, "{job}", --result, "{result}"]
+    timeout_seconds: 1800
 ```
 
-命令数组中仅支持 4 个占位符：`{source}`（`/source`）、`{work}`（`/work`）、`{job}`（`/job/job.json`）、`{result}`（`/work/result.json`）；适配器也可以直接读取环境变量 `HARNESS_SOURCE`、`HARNESS_JOB`、`HARNESS_RESULT`。完整的适配器开发与结果格式规范见 [工程实现说明书 · 第 6 章](IMPLEMENTATION.md#6-eda-执行与工具适配合同)。
+命令数组支持 `{source}`（`/source`）、`{work}`（`/work`）、`{job}`（`/job/job.json`）、`{result}`（`/work/result.json`）四个占位符。适配器也可以直接读取环境变量 `HARNESS_SOURCE`、`HARNESS_JOB`、`HARNESS_RESULT`。完整的适配器开发与结果格式规范见 [工程实现说明书 · 第 6 章](IMPLEMENTATION.md#6-eda-执行与工具适配合同)。
 
 <a id="workflow-config"></a>
 ### 4.6 `workflow.yaml` 的流程、同步与止损规则
@@ -1032,7 +1046,7 @@ docker logs "$HARNESS_JOB_CONTAINER"
 
 **2. 刷新 Agent 凭据**
 
-- **本地 CLI 配置**。使用 ppaibb 个人文件时，分别更新对应密钥文件。旧配置可直接更新私有 `config/cli.json` 的 `api_key`。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
+- **本地 CLI 配置**。使用 ppaibb 个人文件时，分别更新对应密钥文件。内联密钥可直接更新私有 `config/cli.yaml` 的 `api_key`，旧项目编辑原有的 `config/cli.json` 即可。新作业将读取新密钥，同一网关仅换密钥无需重建基线。更改 CLI、网关或模型需按基线变更处理。
 - **旧版环境变量或 aicli**。更新宿主机环境变量或重新运行 `aicli init`，在调度器的运行环境里执行 `doctor`。新作业会重新读取密钥。仅轮换密钥时无需修改基线，已结束的失败任务可用 `resume --retry`。切换认证方式、变量名、网关或模型时，按基线变更处理。已启动的作业不会收到新密钥。
 - **专用认证文件**。认证失效时，核对宿主机 `auth_file`、模型权限和出口网络。更新宿主机认证文件后，须在**该角色容器已停止**的前提下，由授权维护者同步更新对应会话的 `workspaces/<role>/session*/auth.json`。切勿把认证文件放进 `inputs/`、证据、反馈或交付目录。更改 `auth_file` 路径、模型或镜像时，按基线变更处理。
 
@@ -1129,14 +1143,16 @@ python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 
 ```sh
 python3 framework/harness.py init --block blocks/dma_demo_r2 --name dma_demo_r2
-python3 - <<'PY'
-import json
+python3 -B - <<'PY'
 import shutil
+import sys
 from pathlib import Path
+sys.path.insert(0, 'framework')
+from core.artifacts import read_config, write_config
 
 old = Path('blocks/dma_demo')
 new = Path('blocks/dma_demo_r2')
-project = json.loads((old / 'config/project.yaml').read_text())
+project = read_config(old / 'config/project.yaml')
 for relative in project['inputs'].values():
     if relative is None:
         continue
@@ -1144,12 +1160,13 @@ for relative in project['inputs'].values():
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(old / relative, target)
 project.update(block_id='dma_demo_r2', framework_version='0.3.0')
-(new / 'config/project.yaml').write_text(json.dumps(project, ensure_ascii=False, indent=2) + '\n')
+write_config(new / 'config/project.yaml', project)
 for name in ('agents', 'tools', 'workflow', 'retention'):
     relative = 'config/' + name + '.yaml'
     shutil.copyfile(old / relative, new / relative)  # 保留 YAML 的缩进和注释
 (new / 'restart-note.md').write_text('来源：blocks/dma_demo。请补充原 run_id、重新运行原因及批准依据。\n')
 PY
+# 按需重新配置新 Block 的 cli.yaml。严格条款验收还需重新确认 scope.yaml。
 python3 framework/harness.py doctor --block blocks/dma_demo_r2
 ```
 
@@ -1184,7 +1201,7 @@ harness-project/
 │   ├── capabilities/                 # L2 作业计划、证据报告、协作和工具矩阵
 │   ├── base/                         # L1 Python Base 服务和持久化
 │   ├── contracts/、sdk/              # v1 接口、报文样例与宿主客户端
-│   ├── base-launch.json              # 受信的后端构建清单
+│   ├── base-launch.yaml              # 受信的后端构建清单
 │   ├── core/                         # Agent/EDA 适配、评审计票、产物发布和旧导入入口
 │   ├── flows.yaml                    # 四条流程的默认编排与公共交接规则
 │   ├── stages/                       # 组件任务合同、角色权限和步骤处理器
@@ -1214,9 +1231,10 @@ inputs/                                 # [人工维护] 原始输入文档
   Block需求.md                          #   可选
   设计约束.md                           #   可选
   验证约束.md                           #   可选
-config/                                 # [人工维护] CLI 与部署配置（工作流用 YAML，其余用 JSON）
-  cli.json                              # 仅保存在本地，不提交到 Git
+config/                                 # [人工维护] Block 配置统一使用 YAML
+  cli.yaml                              # 仅保存在本地，不提交到 Git
   project.yaml / agents.yaml / tools.yaml / workflow.yaml / retention.yaml
+  scope.yaml                            # 严格条款验收时由项目负责人确认
 workspaces/                             # [隔离工作区] 运行现场，不手工拼装正式产物
   <agent_role>/<task_id>-a<attempt>/
     input/                              #   只读授权输入、task.json、角色规则与 Schema

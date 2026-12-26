@@ -426,8 +426,8 @@ def load_state(block):
                 flow = None
             if not flow:
                 with open_file(block, "config/project.yaml") as stream:
-                    strict = json.load(stream).get("assurance", {}).get("multi_model")
-                flow = "classic" if strict else "collab"
+                    strict = yaml.safe_load(stream).get("assurance", {}).get("multi_model")
+                flow = "classic" if strict is True else "collab"
             if flow in (*collab.FLOWS, "dual", "classic"):
                 state["flow"] = flow
         except (OSError, ValueError, AttributeError, KeyError, IndexError, TypeError,

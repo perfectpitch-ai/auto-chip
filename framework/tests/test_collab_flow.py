@@ -23,7 +23,7 @@ class CollabFlow(unittest.TestCase):
         self.s.initialize('example')
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
         cfg = self.block/'config/project.yaml'
-        a.write_json(cfg, dict(a.read_json(cfg), max_agent_calls=100, max_storage_bytes=100_000_000))
+        a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=100, max_storage_bytes=100_000_000))
 
     def controller(self):
         return Controller(self.block, F, self.agent, self.backend.eda)

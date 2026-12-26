@@ -17,26 +17,33 @@ from .engine import Workflow, select_flow
 from .engine import FLOWS, DEFAULT_FLOW, definitions  # 保留原有 Python 调用入口
 from stages import stage2_plan, stage3_verify, stage23_collab, hierarchical
 
-CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.json.example'}
+CLI_PROFILES = {'ppaibb-gemini': 'cli.ppaibb-gemini.yaml.example'}
 
 
 def _initialize_cli(block, framework, profile):
     """只创建新模板。保留预置凭据，显式选择模板时遇到冲突就中止。"""
     if profile is not None and profile not in CLI_PROFILES:
         raise a.HarnessError('未知的 CLI 配置模板')
-    template = CLI_PROFILES.get(profile, 'cli.json.example')
-    data = a.read_json(framework / 'config-templates' / template)
-    path = block / 'config/cli.json'
+    template = CLI_PROFILES.get(profile, 'cli.yaml.example')
+    from core.config_yaml import config_path, dumps
+    data = a.read_config(framework / 'config-templates' / template)
+    try:
+        path = config_path(block / 'config', 'cli')
+    except ValueError as exc:
+        raise a.HarnessError(str(exc)) from exc
+    if path.suffix == '.json':
+        if profile is not None:
+            raise a.HarnessError('已有 config/cli.json，无法套用 CLI 配置模板')
+        return
     path.parent.mkdir(exist_ok=True)
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         if profile is not None:
-            raise a.HarnessError('已有 config/cli.json，无法套用 CLI 配置模板') from None
+            raise a.HarnessError('已有 config/cli.yaml，无法套用 CLI 配置模板') from None
         return
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-        json.dump(data, stream, ensure_ascii=False, indent=2)
-        stream.write('\n')
+        stream.write(dumps(data))
 
 
 def framework_hash(framework):
@@ -44,7 +51,7 @@ def framework_hash(framework):
     root = Path(framework)
     return a.digest({str(p.relative_to(root)): a.digest(p.read_bytes())
                      for p in sorted(root.rglob('*')) if p.is_file()
-                     and '__pycache__' not in p.parts and p.name not in ('file-manifest.json', 'base-launch.json')
+                     and '__pycache__' not in p.parts and p.name not in ('file-manifest.json', 'base-launch.yaml', 'base-launch.json')
                      and p.relative_to(root).parts[0] != 'base'
                      })
 
@@ -130,7 +137,7 @@ class Controller:
         if self.state:
             return
         if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
-            raise a.NeedsHuman('严格模式需在 config/cli.json 配置三种获准的 reviewer_models')
+            raise a.NeedsHuman('严格模式需在 config/cli.yaml 配置三种获准的 reviewer_models')
         self.program = self._compile(flow, cfg)
         if cfg['project']['framework_version'] != VERSION:
             raise a.HarnessError('Block 固定的框架版本不匹配')

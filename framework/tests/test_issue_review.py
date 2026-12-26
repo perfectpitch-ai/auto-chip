@@ -109,9 +109,9 @@ class IssueReviewFlow(unittest.TestCase):
 
     def enhanced(self, inject):
         path = self.block/'config/project.yaml'
-        cfg = a.read_json(path)
+        cfg = a.read_config(path)
         cfg['assurance'] = {'issue_review':True}
-        a.write_json(path,cfg)
+        a.write_config(path,cfg)
 
         def agent(block,framework,state,task):
             packet,outbox = self.backend.agent(block,framework,state,task)

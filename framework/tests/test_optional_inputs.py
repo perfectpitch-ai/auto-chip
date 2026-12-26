@@ -9,7 +9,7 @@ from unittest.mock import patch
 from test_harness import F, SyntheticBackend, acceptance_spec
 from core import VERSION
 from core.artifacts import (INPUTS, HarnessError, allowed_sources, check_contract, configs,
-                            input_scope, prepare, read_inputs, read_json, snapshot, write_json)
+                            input_scope, prepare, read_config, read_inputs, read_json, snapshot, write_config)
 from core.controller import Controller
 from harness import doctor
 
@@ -28,7 +28,7 @@ class OptionalInputTests(unittest.TestCase):
 
     def configure(self, selected):
         """每个来源使用独立编号，避免把其他文件的条款冒充为本来源。"""
-        cfg = read_json(self.block/'config/project.yaml')
+        cfg = read_config(self.block/'config/project.yaml')
         cfg.update(max_agent_calls=200, max_storage_bytes=100_000_000)
         cfg['inputs'] = {key: 'inputs/'+name if key in selected else None for key,name in INPUTS.items()}
         cfg['inputs']['spec'] = 'inputs/BlockSPEC.md'
@@ -39,7 +39,7 @@ class OptionalInputTests(unittest.TestCase):
                 file.write_text('# '+key+'\n'+ids[key]+' 合成夹具。代码覆盖率 90%，功能覆盖率 95%，正反例及端到端自检。\n')
             elif file.exists():
                 file.unlink()
-        write_json(self.block/'config/project.yaml', cfg)
+        write_config(self.block/'config/project.yaml', cfg)
 
     def test_full_mixed_case_ids_in_markdown_and_chinese_text(self):
         from core.artifacts import original_requirement_ids_by_source
@@ -79,24 +79,24 @@ class OptionalInputTests(unittest.TestCase):
                 self.assertEqual({x['kind'] for x in report['coverage_results']},{'code','functional'})
 
     def test_omitted_optional_keys_are_supported(self):
-        cfg=read_json(self.block/'config/project.yaml');cfg['inputs']={'spec':'inputs/BlockSPEC.md'}
-        write_json(self.block/'config/project.yaml',cfg)
+        cfg=read_config(self.block/'config/project.yaml');cfg['inputs']={'spec':'inputs/BlockSPEC.md'}
+        write_config(self.block/'config/project.yaml',cfg)
         self.assertEqual(set(snapshot(self.block,configs(self.block))['inputs']), {'spec'})
 
     def test_spec_missing_null_empty_and_unreadable_block(self):
-        initial=read_json(self.block/'config/project.yaml')
+        initial=read_config(self.block/'config/project.yaml')
         for inputs in [{}, {'spec':None}, {'spec':''}, {'spec':'inputs/missing.md'}]:
             with self.subTest(inputs=inputs):
-                cfg=dict(initial,inputs=inputs);write_json(self.block/'config/project.yaml',cfg)
+                cfg=dict(initial,inputs=inputs);write_config(self.block/'config/project.yaml',cfg)
                 with self.assertRaises((HarnessError,OSError)):
                     snapshot(self.block,configs(self.block))
-        write_json(self.block/'config/project.yaml',initial)
+        write_config(self.block/'config/project.yaml',initial)
         with patch('pathlib.Path.read_bytes',side_effect=PermissionError('denied')):
             with self.assertRaises(PermissionError):read_inputs(self.block,configs(self.block))
 
     def test_configured_optional_file_must_be_valid(self):
-        cfg=read_json(self.block/'config/project.yaml');cfg['inputs']['requirements']='inputs/Block需求.md'
-        write_json(self.block/'config/project.yaml',cfg);file=self.block/'inputs/Block需求.md'
+        cfg=read_config(self.block/'config/project.yaml');cfg['inputs']['requirements']='inputs/Block需求.md'
+        write_config(self.block/'config/project.yaml',cfg);file=self.block/'inputs/Block需求.md'
         for raw in [None,b'',b'\xff','待填写'.encode()]:
             with self.subTest(raw=raw):
                 if raw is not None:file.write_bytes(raw)
@@ -106,10 +106,10 @@ class OptionalInputTests(unittest.TestCase):
         (self.block/'inputs/验证约束.md').write_text('此文件未启用，不得读取')
         with patch('core.agent_runner.preflight',return_value=[]), patch('core.eda_runner.preflight',return_value=[]):
             # Tool setup is independent of input scope; fill only enough to isolate the input check.
-            cfg=read_json(self.block/'config/tools.yaml')
+            cfg=read_config(self.block/'config/tools.yaml')
             for entry in cfg['tools'].values():
                 if entry['enabled']:entry.update(command=['tool'],timeout_seconds=1)
-            write_json(self.block/'config/tools.yaml',cfg)
+            write_config(self.block/'config/tools.yaml',cfg)
             result=doctor(self.block)
         self.assertTrue(result['ready'],result)
         self.assertEqual(result['ignored_unconfigured_files'],['验证约束.md'])

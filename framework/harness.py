@@ -78,6 +78,8 @@ def main(argv=None):
             command.add_argument('--name',required=True)
             command.add_argument('--assured',action='store_true',help='启用已确认条款、逐项评审、三模型、实现对照与环境探针')
             command.add_argument('--cli-profile',choices=CLI_PROFILES,help='使用指定的网关与评审模型模板，密钥另填')
+        if name=='scope-draft':
+            command.add_argument('--format',choices=('yaml','json'),default='yaml',help='人工确认草稿格式，默认 YAML')
         if name=='add-seeds':
             command.add_argument('--config',required=True)
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
@@ -104,6 +106,10 @@ def main(argv=None):
             result=doctor(block, args.flow)
         elif args.command=='scope-draft':
             result=scope.draft(block,configs(block))
+            if args.format == 'yaml':
+                from core.config_yaml import dumps
+                print(dumps(result), end='')
+                return 0
         elif args.command=='pause':
             if not (block/'state/state.json').exists():raise HarnessError('没有可暂停的运行')
             write_json(block/'state/pause-request.json',{'requested_at':now()})

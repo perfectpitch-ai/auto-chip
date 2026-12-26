@@ -236,8 +236,8 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(data['usage']['total'], 157)
 
     def test_budget_blocked_review_seats_are_not_agent_calls(self):
-        config = test_server.read_json(self.config)
-        test_server.write_json(self.config, dict(config, max_agent_calls=8))
+        config = test_server.read_config(self.config)
+        test_server.write_config(self.config, dict(config, max_agent_calls=8))
         result = self.controller.run(100)
         self.assertEqual(result['status'], 'NEEDS_HUMAN')
         self.job('2.4.r1', 1, 'm1', 25, 5)
