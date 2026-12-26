@@ -249,3 +249,30 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(result['wait']['task_id'], '3.2')
         self.assertEqual(self.backend.regressions, 0)
         self.assertNotIn('3.plan.gemini', self.backend.agent_calls)
+
+    def test_plan_revision_separate_from_debug_ownership(self):
+        self.backend.fail_rounds = 1
+        self.failing = {('3.plan.gemini', 2)}
+
+        def revised(block, framework, state, task):
+            packet, outbox = self.agent(block, framework, state, task)
+            if task['id'] == '3.2' and task['attempt'] >= 3:
+                sync = outbox/'contracts/verification-sync.json'
+                value = a.read_json(sync)
+                self.assertEqual([action['action'] for action in value['actions']], ['no_change'])
+                with (outbox/'engineering/verification/dut.sv').open('a') as tb:
+                    tb.write('// extend verification after independent review\n')
+                if task['attempt'] == 4:
+                    value['message'] = '补齐 SC-001 保持检查，未改设计构建问题'
+                    a.write_json(sync, value)
+            return packet, outbox
+
+        self.s.agent_backend = revised
+        result = self.s.run(100)
+        self.assertIn('no_change', result['wait']['reason'])
+        self.s.resume('同步注明本侧修复的方案反馈编号', retry=True)
+        result = self.s.run(100)
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        self.assertEqual(result['acceptance']['acceptance_status'], 'PASS')
+        self.assertEqual(self.backend.regressions, 2)
+        self.assertEqual(self.s.state['collab']['workspace']['pool'][0]['owners'], ['design'])

@@ -46,6 +46,9 @@ behavior 和引用逐项核查本侧，补齐实现、方案、激励与有效�
 整批复验。有必要时通过消息协商分工。首次无批次时 actions 为空。
 若有 /input/feedback/paired-review.json，逐项处理两席汇总的方案或出口缺口，核实原文后独立修正本侧，
 并在同步消息中说明每项处置和理由。不要把双审反馈编号填入 actions，它和调试批次分开。
+若旧调试批次和新方案双审反馈同时存在，actions 的 no_change 只针对此前调试问题。
+本侧另有明确指定本侧或双方的阻塞修复时，可为该修复改工程，必须在 message 写明双审的
+原始 requirement_id 或 scenario_id 及对应改动。不要为了改工程而认领无关问题。
 首次共同 Ready 后保持验收矩阵不变。不得靠放宽检查、改期望迎合 RTL 或隐藏失败取得通过。
 """
 
@@ -171,8 +174,8 @@ def validate_submission(block, framework, state, item, entries):
         prefix = 'engineering/' + AUTHORS[key] + '/'
         current = {n: e['sha256'] for n, e in entries.items() if n.startswith(prefix)}
         previous = {n: sha for n, sha in state['collab']['source_files'].items() if n.startswith(prefix)}
-        if previous != current:
-            raise a.HarnessError('全部选择 no_change 时应保持仿真时的本侧工程')
+        if previous != current and not paired.author_revision(block, state, AUTHORS[key], value['message']):
+            raise a.HarnessError('全部选择 no_change 时应保留原工程。另修本侧方案双审阻塞问题须在同步消息注明条款或场景编号')
     return item['outputs']
 
 

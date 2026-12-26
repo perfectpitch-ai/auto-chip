@@ -1,4 +1,6 @@
 """Independent reviews of a Ready revision and its final acceptance evidence."""
+import re
+
 from contracts import loads
 from core import artifacts as a, agent_runner, collab_review
 from workflow.authorization import PAIRED_SEATS
@@ -82,6 +84,26 @@ def require_pass(ctx, state, phase):
                 suggestions=sum(i['severity'] == 'P2' for i in result['issues']), reports={
         key: state['artifacts']['contracts/3.' + phase + '.' + key + '.json']['sha256']
         for key in FAMILIES})
+
+
+def author_revision(block, state, side, message):
+    """A current plan defect is separate from ownership of the last EDA failure."""
+    feedback = state['artifacts'].get(FEEDBACK)
+    history = state['collab'].get('reviews', [])
+    if not feedback or not history or feedback['task_id'] != 'system':
+        return False
+    last = history[-1]
+    if last['stage'] != 'plan' or last['verdict'] != 'FAIL':
+        return False
+    shared = loads(a.Store(block).get(feedback['sha256']))
+    if shared['round'] != last['round'] or shared['stage'] != 'plan':
+        return False
+    def cited(key):
+        return key and re.search(r'(?<![A-Za-z0-9_.-])' + re.escape(key) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9])', message)
+
+    return any(collab_review.blocking(i) and i['suggested_side'] in (side, 'both')
+               and (cited(i['requirement_id']) or cited(i['scenario_id']))
+               for i in last['issues'])
 
 
 def resolve(ctx, item):

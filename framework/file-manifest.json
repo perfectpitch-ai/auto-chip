@@ -695,8 +695,8 @@
     {
       "path": "stages/paired.py",
       "type": "script",
-      "sha256": "8e4f6eff31ce1c1bf4817e314b73efbd9adee8078bb313192c589d4812a8092f",
-      "bytes": 8702
+      "sha256": "71c4ebe4a3c63829de8d3735c7afe91c009ce395dffe193c5dd0bad641055742",
+      "bytes": 9632
     },
     {
       "path": "stages/plan_checks.py",
@@ -713,8 +713,8 @@
     {
       "path": "stages/stage23_collab.py",
       "type": "script",
-      "sha256": "b9cf2cf9c8951ce5685cac740a94151bc76224b7360149fa4cab09bee504a191",
-      "bytes": 25455
+      "sha256": "9699c8b2f66d877bb4506df19b025b472988c5df0081ea772c634bcfdf315e07",
+      "bytes": 25934
     },
     {
       "path": "stages/stage23_dual.py",
@@ -1097,8 +1097,8 @@
     {
       "path": "tests/test_paired_flow.py",
       "type": "test",
-      "sha256": "7375da4351028b1017d6d94a4cd57605137d4ef68124a1d4a757ec4f93a8eb14",
-      "bytes": 14004
+      "sha256": "23b4f2b6914dc268ea9257f485fa7e9e407dda266ddf570bdff318095d0eaf53",
+      "bytes": 15468
     },
     {
       "path": "tests/test_parallel_agents.py",
