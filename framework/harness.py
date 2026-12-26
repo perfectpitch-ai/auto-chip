@@ -145,6 +145,9 @@ def main(argv=None):
                         if args.target in (key,'both'):
                             kwargs={'framework':FRAMEWORK} if key=='agent' else {}
                             result[key]=module.probe(config,block/'state/probes'/key,**kwargs)
+        if args.command == 'run' and scheduler.agent_backend is None and scheduler.eda_backend is None:
+            from feishu_review import after_run
+            after_run(result, block)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         if result.get('status')=='NEEDS_HUMAN' or result.get('ready') is False:return 2
         return 0

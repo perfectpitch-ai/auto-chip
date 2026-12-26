@@ -1,6 +1,6 @@
 {
   "framework_version": "0.3.0",
-  "core_script_count": 71,
+  "core_script_count": 72,
   "files": [
     {
       "path": "AGENTS.md",
@@ -537,6 +537,12 @@
       "bytes": 13538
     },
     {
+      "path": "feishu_review.py",
+      "type": "script",
+      "sha256": "22cab4a66403ea0afb80f16c13cfe51347dc7260937ea7573a6b1c8eaf7db480",
+      "bytes": 5340
+    },
+    {
       "path": "guidelines/rtl-coding-guidelines.md",
       "type": "support",
       "sha256": "0a3bbb871d0ad5fdb111965e1c4b94bc970d7d32b7790494ab31bdc57392c7ef",
@@ -545,8 +551,8 @@
     {
       "path": "harness.py",
       "type": "script",
-      "sha256": "2dc4c8649bb9b0082639bf0bd2a357ab94ae6793e91156218d3b14f10257d638",
-      "bytes": 10219
+      "sha256": "373a76b6dd92e5bc99ae2fa77af535997af4ac52a9792a6e4b85753dd357812c",
+      "bytes": 10408
     },
     {
       "path": "maintenance/__init__.py",
@@ -1143,6 +1149,12 @@
       "bytes": 17958
     },
     {
+      "path": "tests/test_feishu_review.py",
+      "type": "test",
+      "sha256": "df5c2668b48c28687e09ce29a28542054083309fb274ebd1729439167d5e9b3b",
+      "bytes": 5337
+    },
+    {
       "path": "tests/test_flow_compatibility.py",
       "type": "test",
       "sha256": "a24dcafbc9e77c042e97b5e1fd008e8ce8f385dda6572b98437b97771d9a55f6",
@@ -1404,8 +1416,8 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "d90015882e0ce52da5a2af283b265a0b584e8c161811d2404bc850abcece0950",
-        "bytes": 118319
+        "sha256": "df9540c97ef0155c4ccd36570bb2adfc801357a826d08e8d9bbf0053a4f81940",
+        "bytes": 119832
       },
       {
         "path": "IMPLEMENTATION.md",

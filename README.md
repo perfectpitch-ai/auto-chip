@@ -654,6 +654,20 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8877:/tmp/auto-chip.XXXXXXXX/mon
 ```
 
 网页服务独立放在 `monitor/`，不会改变 `framework/` 的版本哈希。已有部署可以单独复制该目录。独立部署时请在运行监控的 Python 环境中执行 `python3 -m pip install "PyYAML>=6.0,<7"`。运行监控测试用 `python3 -B -m unittest discover -s monitor -v`。
+### 第三轮停机时接收飞书私信
+
+在已登录本人飞书账号且机器人具有私信权限的电脑上运行 `python3 -B framework/feishu_review.py --enable`。命令只预演收件人和消息，绑定信息保存在本机 `~/.config/auto-chip/feishu-review/`，不保存飞书密钥。换账号后会停止发送。用 `--disable` 解除绑定。
+
+本机 `harness.py run` 在独立 `collab` 第三轮仍有必修问题、保存 `review_limit` 停机记录后，由机器人私信本人。消息只含停机提示、运行编号和查看说明的指引。仅有建议、正常交付、技术故障、演示和提前暂停均不发信。`status` 和网页查询只读。
+
+Fastone 运行时可保留上面的 SSH 转发，在本机另开一个终端执行以下命令。把示例运行编号换成目标监控页的编号。无需在远端配置飞书，也无需保持浏览器打开。
+
+```sh
+python3 -B monitor/feishu_watch.py --port 8877 --run-id run-0123456789abcdef
+```
+
+保持本机转发和监听进程运行。监听器只读取指定运行，正常完成或尝试发信后退出。连续 5 次连接失败会退出，恢复转发后可重新启动。加 `--dry-run` 可预演。单个运行使用同一份本机回执和飞书幂等键。`sent` 表示请求成功，`already_sent` 表示已发送，`disabled` 表示本机未启用，`account_changed` 表示账号不匹配，`failed` 或 `unconfirmed` 时请查看监控页。发信失败不会重启评审，也不会自动重复发信。
+
 
 ### 2.10 第 10 步：查看报告、代码与最终交付包
 
