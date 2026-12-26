@@ -176,9 +176,15 @@ function createQuality() {
       const container = panel('shield',latest.flow==='hierarchical' ? '顶层查因与总审查' :
         audit ? '查因与独立审查' : collab ? '协作与根因分析' : '结果归因与裁决');
       if (audit) container.firstChild.append(journeyLink(auditRoute(),'功能点审查'));
+      if (latest.collab?.reviews) container.firstChild.append(journeyLink('#collab/reviews','双模型评审'));
       if (collab) container.firstChild.append(journeyLink('#collab/pool','问题池'));
       if (d.job) container.firstChild.append(journeyLink('#agents/'+d.job,collab ? 'Debug 任务' : '归因任务'));
       const actions = {advance:'验收门槛已满足',repair:'要求修复',revise:'要求修订',supplement:'补充证据',human:'等待人工处理'};
+      if (latest.collab?.reviews) {
+        const gate = latest.nodes.find(n=>n.id==='3.exit');
+        actions.advance = {PASS:'出口一致性校验双方通过',FAIL:'出口一致性校验未通过'}[gate?.progress.verdict] ||
+          (gate?.status==='WAITING' ? '出口一致性校验等待人工处理' : '执行检查达标，等待出口一致性校验');
+      }
       const states = {RUNNING:collab ? 'Debug Agent 查因中' : '验证侧归因中',WAITING:'等待人工处理',
         SKIPPED:'本轮跳过 Debug，等待裁决',DONE:'诊断已提交，等待裁决'};
       const box = el('div','q-pad');

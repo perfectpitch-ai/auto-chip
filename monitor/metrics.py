@@ -20,6 +20,7 @@ DUAL_ACTORS = {
     "3.1": "design", "3.2": "verification", "3.3": "eda", "3.4": "eda",
     "3.5.check": "verification", "3.5": "scheduler", "4": "scheduler",
     "3.sync": "scheduler", "3.5.debug": "debug", "3.5.audit": "auditor",
+    **collab.REVIEW_SEATS, **dict.fromkeys(collab.REVIEW_GATES, "scheduler"),
     "2.split": "planner", "2.units": "scheduler",
 }
 
@@ -168,12 +169,6 @@ def _count(value):
     return value if type(value) is int and 0 <= value < 2**63 else None
 
 
-def _model(value):
-    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,191}", value):
-        return value
-    return None
-
-
 def _audit(task):
     return task.get("model_audit") or (task.get("record") or {}).get("model_audit") or {}
 
@@ -263,7 +258,7 @@ class Metrics:
         inp, out = _count(audit.get("input_tokens")), _count(audit.get("output_tokens"))
         requests, completed = _count(audit.get("requests")), _count(audit.get("completed"))
         incomplete = bool(audit.get("error")) or not requests or requests != completed
-        actual = _model(audit.get("actual_model"))
+        actual = collab.model_name(audit.get("actual_model"))
         if incomplete or actual != audit.get("expected_model") or audit.get("status", "confirmed") != "confirmed":
             actual = None
         row.update(input=inp, output=out, source=source, model=actual,
@@ -308,7 +303,7 @@ class Metrics:
             for key in ids:
                 if key[0] not in stage:
                     continue
-                if not collaborative and key in (*collab.UNIT_STEPS, "3.sync", "3.5.debug", "3.5.audit"):
+                if not collaborative and key in (*collab.UNIT_STEPS, *collab.REVIEW_STEPS, "3.sync", "3.5.debug", "3.5.audit"):
                     continue
                 tasks = [r for r in members if r["step"] == key]
                 if dual and key in ("2.3.judge", "2.4", "2.5", "2.6"):
@@ -328,6 +323,8 @@ class Metrics:
             extra = ["debug"] if collaborative else []
             if collaborative and "3.5.audit" in ids:
                 extra.append("auditor")
+            if collab.paired(state):
+                extra.extend(collab.REVIEWERS)
             if flow == "hierarchical":
                 extra.append("planner")
             for actor in ["design", "verification", *extra, "input_check"]:

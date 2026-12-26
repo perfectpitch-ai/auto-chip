@@ -14,6 +14,10 @@ const collabParents = {
   '3.4':['3.3'], '3.5.debug':['3.4'], '3.5':['3.5.debug'], '4':['3.5'],
 };
 const auditedParents = {...collabParents, '3.5.audit':['3.4'], '3.5':['3.5.debug','3.5.audit']};
+const reviewParents = {
+  '3.plan.gpt':['3.sync'], '3.plan.gemini':['3.sync'], '3.plan':['3.plan.gpt','3.plan.gemini'], '3.3':['3.plan'],
+  '3.exit.gpt':['3.5'], '3.exit.gemini':['3.5'], '3.exit':['3.exit.gpt','3.exit.gemini'], '4':['3.exit'],
+};
 const dualParents = {
   '2.1': ['1'], '2.2': ['1'], '2.3': ['2.1', '2.2'],
   '3.1': ['2.3'], '3.2': ['2.3'],
@@ -26,10 +30,10 @@ const parents = {
   ...legacyParents, '2.3.judge': ['2.3'], '2.4': ['2.3.judge'], '2.5': ['2.3.judge'],
   '2.6': ['2.4', '2.5'], '3.1': ['2.6'], '3.2': ['2.6'],
 };
-const single = ['1', '2.split', '2.units', '2.3', '2.3.judge', '2.6', '3.sync', '3.3', '3.4', '3.5.debug', '3.5', '4'];
+const single = ['1', '2.split', '2.units', '2.3', '2.3.judge', '2.6', '3.sync', '3.plan', '3.3', '3.4', '3.5.debug', '3.5', '3.exit', '4'];
 const settled = state => state === 'DONE' || state === 'REUSED';
 const hasAudit = snapshot => snapshot.nodes.some(n => n.id === '2.6');
-const authorRoles = ['planner','design','verification','debug','auditor'];
+const authorRoles = ['planner','design','verification','debug','auditor','gpt','gemini'];
 const byActor = snapshot => snapshot.flow==='dual' || isCollaborative(snapshot.flow);
 const handoffLabels = {
   '2.3.request':'验证提需', '2.3.offer':'设计回应', '2.3.confirm':'验证确认',
@@ -88,7 +92,9 @@ function summary() {
   const legacy = !byActor(data) && !hasAudit(data);
   const classes = document.documentElement.classList;
   const audited = collab && !!auditNode(data);
+  const paired = !!data.collab?.reviews;
   if (classes.contains('legacy') !== legacy || classes.contains('dual') !== dual ||
+      classes.contains('paired') !== paired ||
       classes.contains('collab') !== collab || classes.contains('audited') !== audited ||
       classes.contains('hierarchical') !== hierarchical) {
     classes.toggle('legacy', legacy);
@@ -96,6 +102,7 @@ function summary() {
     classes.toggle('collab', collab);
     classes.toggle('hierarchical', hierarchical);
     classes.toggle('audited', audited);
+    classes.toggle('paired', paired);
     $('graph').querySelectorAll('.node').forEach(button => button.remove());
   }
   $('flow-name').hidden = false;
@@ -112,7 +119,7 @@ function summary() {
   $('status').dataset.state = status;
   $('status').textContent = demoTimer ? '动效演示' : data.spec_wait ? 'SPEC 待用户决策' :
     data.plan_ready ? (hierarchical ? '子模块通过 · 待集成' :
-      collab ? '双方 Ready · 待继续' : dual ? '已对齐 · 待继续' : '方案已冻结 · 待继续') :
+      paired ? '双方 Ready · 待方案评审' : collab ? '双方 Ready · 待继续' : dual ? '已对齐 · 待继续' : '方案已冻结 · 待继续') :
     status === 'READY' ? '待继续' : labels[status] || status;
   $('demo').hidden = !data.demo;
   $('replay').hidden = !latest.demo || latest.status !== 'COMPLETE';
@@ -295,6 +302,8 @@ function loopName(loop) {
     return loop.edges.some(edge=>edge[1]==='2.units') ? '模块回派' : '集成修复';
   }
   if (loop.origin==='audit') return '审查返修';
+  if (loop.origin==='plan') return '方案评审返修';
+  if (loop.origin==='exit') return '出口校验返修';
   if (loop.batch_id) return '同批返修';
   if (isCollaborative(data.flow) && loop.kind === 'supplement') return '环境补跑';
   const targets = new Set(loop.edges.map(edge => edge[1]));
@@ -394,8 +403,9 @@ function graph() {
   for (const n of data.nodes) {
     let button = $('step-' + n.id);
     const branch = auditNode(data) && ['3.5.debug','3.5.audit'].includes(n.id);
+    const seat = pairedTask(n.id) && n.id.split('.').length===3;
     if (!button) {
-      button = el('button', branch ? 'node branch' : single.includes(n.id) ? 'node single' : 'node');
+      button = el('button', branch || seat ? 'node branch' : single.includes(n.id) ? 'node single' : 'node');
       button.id = 'step-' + n.id;
       button.dataset.step = n.id;
       bindTip(button);
@@ -407,7 +417,7 @@ function graph() {
     }
     const count = data.files.filter(f => f.node === n.id).length;
     const state = el('span', 'state-icon');
-    const auditFailed = n.id==='3.5.audit' && n.status==='DONE' &&
+    const auditFailed = n.progress?.verdict==='FAIL' || n.id==='3.5.audit' && n.status==='DONE' &&
       data.collab.audits?.find(a=>a.attempt===n.attempt)?.verdict==='FAIL';
     button.classList.toggle('audit-failed',!!auditFailed);
     const action = phase(n);
@@ -430,7 +440,7 @@ function graph() {
     button.dataset.state = n.status;
     button.dataset.phase = action;
     const title = branch ? (n.id==='3.5.debug' ? 'Debug' : hierarchical ? '总审查' : '独立审查') : n.title;
-    button.replaceChildren(state, el('small', '', stepLabel(n.id)), el('b', '', title));
+    button.replaceChildren(state, el('small', '', seat ? n.id.split('.').slice(0,2).join('.') : stepLabel(n.id)), el('b', '', title));
     if (action) {
       button.append(el('span', 'action', phases[action]));
     } else if (['FAIL', 'INFRA_ERROR', 'SKIPPED', 'BLOCKED', 'AWAITING_PEER'].includes(n.status)) {
@@ -545,7 +555,7 @@ function drawEdges() {
   const edges = [];
   const loop = currentLoop();
   const audited = isCollaborative(data.flow) && !!auditNode(data);
-  const base = audited ? auditedParents : collabParents;
+  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents : {})};
   const graphParents = data.flow === 'hierarchical' ? moduleGraph(base) : data.flow === 'collab' ? base :
     data.flow === 'dual' ? dualParents : hasAudit(data) ? parents : legacyParents;
   for (const [child, sources] of Object.entries(graphParents)) {
@@ -698,11 +708,14 @@ function collaborationLog() {
   const log = $('collab-log');
   log.hidden = !isCollaborative(data.flow);
   if (log.hidden) return;
-  const {messages,batches,audits=[]} = data.collab;
+  const {messages,batches,audits=[],reviews=[]} = data.collab;
   $('exchange-count').textContent = messages.length+' 轮同步 · '+batches.length+' 个返修批次'+(audits.length ? ' · '+audits.length+' 次审查' : '');
   const content = $('exchange-log');
   const scroll = content.scrollTop;
   const fragment = document.createDocumentFragment();
+  if (data.collab.reviews) {
+    fragment.append(journeyLink('#collab/reviews','双模型评审 · 已汇总 '+reviews.length+' 次'));
+  }
   for (const record of [...audits].reverse()) {
     fragment.append(journeyLink(auditRoute(record.attempt),'独立审查 · '+auditSummary(record)));
   }
@@ -715,12 +728,14 @@ function collaborationLog() {
     fragment.append(batchEntry(batch));
     for (const note of groups.get(batch.batch_id) || []) fragment.append(exchangeEntry(note));
   }
-  for (const note of groups.get(null) || []) fragment.append(exchangeEntry(note));
+  for (const note of messages.slice().reverse()) {
+    if (!batches.some(b=>b.batch_id===note.batch_id)) fragment.append(exchangeEntry(note));
+  }
   if (!messages.length && !batches.length) fragment.append(el('p','','双方首次同步后显示公开留言。'));
   content.replaceChildren(fragment);
   content.scrollTop = scroll;
   if (log.dataset.forStep !== (selected || '')) {
-    log.open = ['3.sync','3.5.debug','3.5.audit','3.5','debug','auditor'].includes(selected);
+    log.open = pairedTask(selected) || ['3.sync','3.5.debug','3.5.audit','3.5','debug','auditor'].includes(selected);
     log.dataset.forStep = selected || '';
   }
 }
@@ -733,6 +748,7 @@ function files(keepPosition = false) {
   $('collab-related').hidden = !isCollaborative(data.flow) || !selected;
   if (!$('collab-related').hidden) $('collab-related').href = collabTarget(selected);
   $('collab-related').textContent = ['planner','2.split','2.units'].includes(selected) ? '查看模块分工' :
+    pairedTask(selected) || ['gpt','gemini'].includes(selected) ? '查看双模型评审' :
     ['auditor','3.5.audit'].includes(selected) ? '查看功能点审查' : '查看协作';
   $('scope').hidden = !focus && !author;
   if (author) {
@@ -1027,7 +1043,8 @@ function playDemo(fromLoop = false) {
     .map(n => [n.id, 'thinking']));
   const firstBranch = latest.loops[0]?.origin==='audit' || (!latest.loops.length && auditNode(latest)) ?
     '3.5.audit' : latest.loops.length ? '3.5.debug' : null;
-  const rounds = collab ? [
+  const paired = latest.collab?.reviews && pairedReplay(latest);
+  const rounds = paired ? paired.rounds : collab ? [
     {'1':'thinking'},
     ...(latest.flow==='hierarchical' ? [{'2.split':'thinking'},{'2.units':'processing'}] : []),
     ...Array.from({length:Math.max(1,latest.collab.messages.filter(m=>!m.batch_id).length)},()=>
@@ -1042,9 +1059,9 @@ function playDemo(fromLoop = false) {
     {'3.3':'checking'}, {'3.4':'testing'}, {'3.5':'deciding'},
   ];
   // 合成后端的故障注入轮次。只重走实际启动过的步骤，保留未退回的另一侧。
-  const reviews = [];
+  const reviews = paired ? paired.returns : [];
   const activity = Object.assign({'3.5.audit':'thinking','3.5.debug':'thinking'}, ...rounds);
-  for (const loop of latest.loops || []) {
+  for (const loop of paired ? [] : latest.loops || []) {
     if (loop.kind !== 'repair' || !loop.closed) continue;
     const start = rounds.length;
     for (const group of loop.steps) {
@@ -1063,6 +1080,8 @@ function playDemo(fromLoop = false) {
     '2.4':'已收评审 1/3', '2.5':'已收评审 2/3', '2.6':'对照原始输入逐条核对',
     '3.1':'待提交 RTL', '3.2':'待提交验证工程', '3.3':'正在构建与自检',
     '3.sync':'双方交换留言并同步 Ready', '3.5.debug':'只读分析失败证据','3.5.audit':'逐项核对 SPEC 与证据',
+    '3.plan.gpt':'独立评审方案','3.plan.gemini':'独立评审方案','3.plan':'汇总两份报告',
+    '3.exit.gpt':'核对交付证据','3.exit.gemini':'核对交付证据','3.exit':'汇总两份报告',
     '3.4':'仿真中 · 覆盖率待采集', '3.5':collab ? '核对验收条件' : dual ? '验证侧分析执行结果' : '已收评审 2/3',
     '4':'核对冻结版本与证据',
   };
@@ -1093,7 +1112,7 @@ function playDemo(fromLoop = false) {
     }
     const returnTo = reviews.find(r => r.start === index + 1);
     const nextRepair = reviews.find(r=>r.start>index);
-    const auditFailure = collab && nextRepair?.loop.origin==='audit';
+    const auditFailure = collab && ['audit','exit'].includes(nextRepair?.loop.origin);
     if (collab && round['3.1']) ['3.1','3.2','3.sync'].forEach(id=>finished.delete(id));
     const visits = {};
     for (const frame of rounds.slice(0, index + 1)) {
@@ -1120,7 +1139,13 @@ function playDemo(fromLoop = false) {
         const record = latest.collab.audits?.[visits[n.id]-1];
         if (record) progress = {summary:auditSummary(record)};
       }
-      if (returnTo && n.id === '3.5' && sending) {
+      if (paired && done && pairedTask(n.id)) {
+        const [,stage,seat] = n.id.split('.');
+        const record = latest.collab.reviews.filter(r=>r.stage===stage)[visits[n.id]-1];
+        const verdict = seat ? record?.reports[seat].verdict : record?.verdict;
+        if (verdict) progress = {verdict,summary:auditVerdict(verdict)};
+      }
+      if (returnTo && returnTo.loop.edges.some(([source])=>source===n.id) && sending) {
         progress = {summary:'退回 ' + returnTo.loop.edges.map(e => e[1]).join(' / ') + ' · ' + loopName(returnTo.loop)};
       }
       if (active && loops.length && ['3.1','3.2'].includes(n.id)) {
@@ -1147,6 +1172,8 @@ function playDemo(fromLoop = false) {
     }, sending ? 1000 : 2200);
     render({...latest, loops, nodes, visits, status:'RUNNING', acceptance:null,
       collab:collab ? {...latest.collab, batches:latest.collab.batches.slice(0,loops.length),
+        reviews:latest.collab.reviews?.slice(0,(visits['3.plan'] || 0)+(visits['3.exit'] || 0)-
+          Number(!!round['3.plan'] || !!round['3.exit'])),
         audits:latest.collab.audits?.slice(0,(visits['3.5.audit'] || 0)-Number(!!round['3.5.audit'])),
         messages:latest.collab.messages.slice(0,(visits['3.sync'] || 0)-Number(!!round['3.sync']))} : undefined,
       files:latest.files.filter(f => finished.has(f.node) && !obsolete.has(f.node))}, index !== begin || sending);

@@ -21,6 +21,8 @@ class CollabFlow(unittest.TestCase):
         self.edit = None
         self.s = self.controller()
         self.s.initialize('example')
+        workflow = self.block/'config/workflow.yaml'
+        a.write_config(workflow, dict(a.read_config(workflow), paired_reviews=False))
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
         cfg = self.block/'config/project.yaml'
         a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=100, max_storage_bytes=100_000_000))
@@ -44,6 +46,9 @@ class CollabFlow(unittest.TestCase):
         workflow = self.block/'config/workflow.yaml'
         config = a.read_config(workflow)
         steps = a.read_config(F/'flows.yaml')['collab']
+        body = steps[1]['loop']
+        body.remove({'parallel': 'plan_pair'})
+        body.remove({'parallel': 'exit_pair'})
         steps[1]['loop'][0] = 'authors'
         a.write_config(workflow, dict(config, sequence=steps))
         self.s.run(1)
@@ -59,7 +64,9 @@ class CollabFlow(unittest.TestCase):
 
     def test_default_direct_pass_and_fourth_stage(self):
         self.assertEqual(self.s.selected_flow(), 'collab')
-        self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4'})
+        self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4',
+                                                  '3.plan', '3.plan.gpt', '3.plan.gemini',
+                                                  '3.exit', '3.exit.gpt', '3.exit.gemini'})
         self.assertIn('2.3.confirm', definitions('dual'))
         self.assertIn('2.6', definitions('classic'))
         result = self.s.run(100, until_stage='2')

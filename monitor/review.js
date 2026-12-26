@@ -7,6 +7,7 @@ function isCollaborative(flow) {
 const DUAL_ACTOR_NAMES = {
   input_check:'输入检查', design:'设计 Agent', verification:'验证 Agent', debug:'Debug Agent', auditor:'独立审查 Agent',
   eda:'EDA 工具', scheduler:'调度器', planner:'拆分 Agent',
+  gpt:'GPT', gemini:'Gemini',
 };
 const dualTimingTasks = {
   '2.1':'方案与首版 RTL', '2.2':'方案与首版 TB', '2.3.request':'提出观测需求',
@@ -15,6 +16,8 @@ const dualTimingTasks = {
   '3.5.check':'结果归因', '3.5':'验收门槛与裁决', '4':'验收交付',
 };
 const collabTimingTasks = {...dualTimingTasks,'3.1':'方案与 RTL','3.2':'方案与 TB',
+  '3.plan.gpt':'方案评审','3.plan.gemini':'方案评审','3.plan':'方案评审汇总',
+  '3.exit.gpt':'出口一致性校验','3.exit.gemini':'出口一致性校验','3.exit':'出口校验汇总',
   '3.sync':'同步 Ready','3.5.debug':'只读查因','3.5.audit':'功能点核对','3.5':'结果裁决'};
 const integrationTitles = {'3.1':'集成设计','3.2':'黑盒验证','3.5.audit':'顶层总审查'};
 const hierarchyTimingTasks = {...collabTimingTasks,'2.split':'模块拆分','2.units':'子模块协作',...integrationTitles};
@@ -55,6 +58,7 @@ function reviewTasks(report) {
     if (report.flow==='dual' || isCollaborative(report.flow)) {
       if (!['design','verification'].includes(row.actor) &&
           !(isCollaborative(report.flow) && ['debug','auditor'].includes(row.actor)) &&
+          !(report.flow==='collab' && ['gpt','gemini'].includes(row.actor)) &&
           !(report.flow==='hierarchical' && row.actor==='planner')) continue;
       identity = {actor:row.actor, stage:row.task === '3.5.check' ? 'diagnosis' : row.actor};
     } else {
@@ -307,6 +311,9 @@ function createReviewTimeline() {
     if (report.flow==='hierarchical') collabNames = {planner:'拆分',design:'集成设计',verification:'黑盒验证',debug:'Debug'};
     if (collab && report.stages.some(s=>s.steps.some(step=>step.id==='3.5.audit'))) {
       collabNames.auditor = report.flow==='hierarchical' ? '总审查' : '独立审查';
+    }
+    if (report.flow==='collab' && report.stages.some(s=>s.steps.some(step=>step.id==='3.plan'))) {
+      Object.assign(collabNames,{gpt:'GPT',gemini:'Gemini'});
     }
     if (!tasks.some(t=>inTimingScope(t,scope))) scope='all';
     render();

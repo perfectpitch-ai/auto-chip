@@ -85,7 +85,8 @@ class Controller:
 
     def _compile(self, flow, cfg):
         config = cfg['workflow']
-        return Workflow(flow, config.get('sequence'), framework=self.framework, handoffs=config.get('handoffs'))
+        return Workflow(flow, config.get('sequence'), framework=self.framework, handoffs=config.get('handoffs'),
+                        paired_reviews=not self.owner and config.get('paired_reviews', True))
 
     @property
     def flow(self):
@@ -136,9 +137,10 @@ class Controller:
         flow = self.selected_flow(flow, cfg)
         if self.state:
             return
-        if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
-            raise a.NeedsHuman('严格模式需在 config/cli.yaml 配置三种获准的 reviewer_models')
+        agent_runner.check_review_models(cfg, flow)
         self.program = self._compile(flow, cfg)
+        if self.program.paired_reviews and cfg['workflow'].get('max_parallel_agents', 1) < 2:
+            raise a.HarnessError('双审要求 max_parallel_agents 至少为 2')
         if cfg['project']['framework_version'] != VERSION:
             raise a.HarnessError('Block 固定的框架版本不匹配')
         baseline = a.snapshot(self.block, cfg, flow=flow)
@@ -263,7 +265,11 @@ class Controller:
     def next_batch(self, remaining):
         """两组评审共用并发额度，小额度时轮流派席；本地决定不占模型并发。"""
         limit = self.state['baseline']['configs']['workflow'].get('max_parallel_agents', 1)
-        return self.program.batch(self.ready(), min(remaining, limit))
+        ready = self.ready()
+        # A pair starts together even when the CLI advances one scheduling step.
+        if ready and self.program.groups[ready[0]['id']] in ('plan_pair', 'exit_pair'):
+            return self.program.batch(ready, 2)
+        return self.program.batch(ready, min(remaining, limit))
 
     def begin(self, task):
         # Recheck restored RUNNING tasks as well. Delivery checks its frozen copy.
@@ -323,7 +329,7 @@ class Controller:
                 task['challenge'] = dict(challenge, attempt=task['attempt']+1)
             task['status'] = 'PENDING'
             task['attempt'] += 1
-            for field in ('record', 'submission_hash', 'basis_hash', 'output_map', 'completed_order', 'result', 'outcome', 'error', 'frozen','plan_package'):
+            for field in ('record', 'submission_hash', 'basis_hash', 'output_map', 'completed_order', 'result', 'outcome', 'error', 'frozen','plan_package','verdict'):
                 task.pop(field, None)
         # Keep the previously accepted local implementation as a repair input even
         # while the new attempt is pending. It is never accepted without new checks.
@@ -487,6 +493,8 @@ class Controller:
             return self.summary()
         remaining = min(max_steps, self.state['baseline']['configs']['workflow']['max_auto_steps'])
         alignment = self.program.checkpoint
+        agent_runner.check_review_models(self.state['baseline']['configs'], self.flow,
+                                          paired_reviews=self.program.paired_reviews and self.agent_backend is None)
         while remaining > 0:
             if until_stage and self.state['tasks'][{'1':'1','2':alignment}[until_stage]]['status']=='DONE':
                 break
@@ -596,9 +604,9 @@ class Controller:
             if any(not p['resolved'] and ('target' not in p or 'group' not in p)
                    for p in self.state['issues'].values()):
                 raise a.NeedsHuman('旧版未决问题缺少逐项复核信息，请保留原运行并在新 Block 重新执行')
-            if cfg['project'].get('assurance',{}).get('multi_model') and not cfg['agents'].get('reviewer_models'):
-                raise a.NeedsHuman('本项目要求三种评审模型，不得静默降级')
             program = self._compile(self.flow, cfg)
+            agent_runner.check_review_models(cfg, self.flow,
+                                              paired_reviews=program.paired_reviews and self.agent_backend is None)
             # New evidence is mandatory after any baseline change. Retain approved seed
             # requests, unless the new owner-approved matrix explicitly incorporates them.
             self.state.pop('seed_extension',None)

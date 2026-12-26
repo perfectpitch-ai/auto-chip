@@ -558,11 +558,12 @@ def prepare(block, framework, state, task):
     store = Store(block)
     sources = allowed_sources(state, task)
     from . import plan_history
+    from workflow.authorization import PAIRED_SEATS
     for name, sha in sources.items():
         target = safe_file(input_dir, name, must_exist=False)
         store.materialize(sha, target)
         target.chmod(0o400)
-        if name.startswith('engineering/') and task['id'] not in ('3.5.debug', '3.5.audit'):
+        if name.startswith('engineering/') and task['id'] not in ('3.5.debug', '3.5.audit') and task['id'] not in PAIRED_SEATS:
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
         elif state.get('flow') in ('collab', 'hierarchical') and task['id'] in ('3.1','3.2') and name in task['outputs']:
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
@@ -572,7 +573,8 @@ def prepare(block, framework, state, task):
                 store.materialize(sha, safe_file(base/'work',draft,must_exist=False))
     role = task["role_type"]
     role_file = ("roles/" + role + ".md" if role in ("plan_judge", "plan_auditor", "module_planner", "verification_check",
-                                                    "collab_design", "collab_verification", "collab_debug", "collab_audit")
+                                                    "collab_design", "collab_verification", "collab_debug", "collab_audit",
+                                                    "collab_plan_review", "collab_exit_review")
                  else state["baseline"]["configs"]["agents"]["role_files"][role])
     instructions = (Path(framework) / "AGENTS.md").read_text()
     if state.get("flow") in ("collab", "hierarchical") and task["id"] in ("3.1","3.2"):
@@ -623,6 +625,8 @@ def prepare(block, framework, state, task):
         schemas.append("debug-batch")
     if role == "collab_audit":
         schemas.append("spec-audit")
+    if task["id"] in PAIRED_SEATS:
+        schemas.append("collab-review")
     if role in ("plan_judge", "plan_auditor"):
         schemas.append("plan-check")
     if task['id'] == '2.3.confirm':

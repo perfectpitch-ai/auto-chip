@@ -246,7 +246,7 @@ def _review(state):
         counted = role in valid
         vote = valid[role] if counted else (task.get("record", {}).get("packet", {}).get("review") or {})
         audit = metrics._audit(task)
-        model = metrics._model(audit.get("actual_model"))
+        model = collab.model_name(audit.get("actual_model"))
         if (audit.get("source") not in metrics.GATEWAYS or audit.get("status") != "confirmed" or
                 model != audit.get("expected_model") or audit.get("error")):
             model = None

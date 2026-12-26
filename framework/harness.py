@@ -26,13 +26,18 @@ def doctor(block, flow=None):
     problems=[]
     flow=Controller(block,FRAMEWORK).selected_flow(flow, cfg)
     program=Workflow(flow, cfg['workflow'].get('sequence'), framework=FRAMEWORK,
-                     handoffs=cfg['workflow'].get('handoffs'))
+                     handoffs=cfg['workflow'].get('handoffs'),
+                     paired_reviews=cfg['workflow'].get('paired_reviews', True))
+    if program.paired_reviews and cfg['workflow'].get('max_parallel_agents', 1) < 2:
+        problems.append('双审要求 max_parallel_agents 至少为 2')
+    try:
+        agent_runner.check_review_models(cfg, flow, paired_reviews=program.paired_reviews)
+    except HarnessError as exc:
+        problems.append(str(exc))
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
-                                                           check_reviewers=flow=='classic')]
+                                                           check_reviewers=flow=='classic' or program.paired_reviews)]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
     options=cfg['project'].get('assurance',{})
-    if options.get('multi_model') and not cfg['agents'].get('reviewer_models'):
-        problems.append('需提供三个不同的 reviewer_models')
     if options.get('isolation') or cfg['agents'].get('reviewer_models'):
         try:
             agent_runner.require_probe(block,FRAMEWORK,cfg['agents'])

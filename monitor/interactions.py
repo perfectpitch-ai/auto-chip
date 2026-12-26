@@ -114,15 +114,19 @@ def _feedback(read, sha):
         return "受控反馈"
 
 
-def _decision(entry, dual=False):
+def _decision(entry, dual=False, paired=False):
     action = entry["action"]
+    if entry.get("stage") in collab.REVIEW_GATES and action == "advance":
+        return "双方通过，进入构建" if entry["stage"] == "3.plan" else "双方通过，进入验收交付"
+    if paired and entry.get("stage") == "3.5" and action == "advance":
+        return "执行检查达标，进入出口一致性校验"
     if entry.get("stage") in collab.UNIT_STEPS and action == "advance":
         return "拆分完成，进入子模块协作" if entry["stage"] == "2.split" else "子模块通过，进入顶层集成"
     if entry.get("stage") == "3.sync":
         if action == "discuss":
             return "双方交换意见，继续协作"
         if action == "advance":
-            return "双方 Ready，进入构建"
+            return "双方 Ready，进入方案评审" if paired else "双方 Ready，进入构建"
     if action == "repair" and collab.identifier(entry.get("batch_id")):
         return f"批次 {entry['batch_id']} 已发给双方"
     if entry.get("stage") in CHECKS:
@@ -166,7 +170,9 @@ def _handoffs(state, task, step):
     elif step in ("3.1", "3.2"):
         labels = {"2.6": "终检通过，方案已冻结", "2.3.confirm": "双方已对齐", "2.units": "各子模块已验收"}
     elif state.get("flow") in collab.FLOWS and step == "3.3":
-        labels = {"3.sync": "双方 Ready，工程已锁定"}
+        labels = {"3.sync": "双方 Ready，工程已锁定", "3.plan": "方案评审双方通过"}
+    elif step in collab.REVIEW_SEATS:
+        labels = {"3.sync": "双方 Ready，工程已锁定", "3.5": "执行检查达标"}
     elif state.get("flow") in collab.FLOWS and step in ("3.5.debug", "3.5.audit"):
         labels = {"3.3": "构建与自检证据", "3.4": "仿真与回归证据"}
     for dep in task.get("deps", []):
@@ -201,7 +207,7 @@ class Interactions:
         materials = list(_handoffs(state, task, step)) if modern else []
         goal = GOALS.get(key, GOALS.get(step))
         if collaborative:
-            goal = collab.GOALS.get(key, goal)
+            goal = collab.goal(state, key, goal)
             if state["flow"] == "hierarchical":
                 goal = hierarchy.GOALS.get(key, goal)
         elif dual:
@@ -211,7 +217,7 @@ class Interactions:
         expected = list(EXPECTED.get(step, []))
         run = state["run_id"]
         extra = {}
-        if collaborative and key in (*collab.AUTHORS, "3.sync", "3.5.audit"):
+        if collaborative and key in (*collab.AUTHORS, *collab.REVIEW_STEPS, "3.sync", "3.5.audit"):
             book = state.get("collab", {})
             extra["round"] = book.get("round", 1)
             extra["_epoch"] = state.get("epoch")
@@ -234,9 +240,15 @@ class Interactions:
                     extra["batch_id"] = active
                     materials.append(dict(source="3.5", feedback=True, name=f"批次 {active} · 回派子模块"))
             elif key == "3.sync":
-                expected = ["双方 Ready 状态", "进入构建或继续协作"]
+                expected = ["双方 Ready 状态", "进入方案评审或继续协作" if collab.paired(state) else "进入构建或继续协作"]
                 for peer in collab.AUTHORS:
                     materials.append(dict(source=peer, name="本轮留言与 Ready 状态", signal=True))
+            elif key in collab.REVIEW_GATES:
+                expected = ["双方结论与全部问题", "通过或返修"]
+                for name in collab.REVIEWERS:
+                    peer = key + "." + name
+                    if state["tasks"].get(peer, {}).get("status") == "DONE":
+                        materials.append(dict(source=peer, name=collab.REVIEW_STEPS[peer] + "报告", signal=True))
             else:
                 expected = ["协作与根因分析报告", "调度裁决"]
                 for peer, label in (("3.3", "自检结果"), ("3.4", "仿真结果"), ("3.5.debug", "根因分析"),
@@ -258,7 +270,7 @@ class Interactions:
         elif kind == "acceptance":
             frozen = state.get("approved_snapshot") or {}
             if frozen:
-                materials.append(dict(name="获批冻结版本", source="3.5"))
+                materials.append(dict(name="获批冻结版本", source="3.exit" if collab.paired(state) else "3.5"))
             for name, entry in frozen.get("artifacts", {}).items():
                 if name in ("docs/验证结果评分与归因报告.md", "docs/验证结果归因报告.md",
                             "docs/执行结果报告.md", "docs/覆盖率报告.md", "docs/协作与根因分析报告.md",
@@ -290,6 +302,18 @@ class Interactions:
                 if collaborative and name.startswith("feedback/"):
                     if key == "3.5.audit" and name == "feedback/audit-points.json":
                         materials.append(dict(source="3.5", name="上次审查功能点清单", signal=True))
+                    if key in collab.AUTHORS and name == "feedback/paired-review.json":
+                        kind = "feedback"
+                        failed = next((r for r in reversed(collab.reviews(state)) if r["verdict"] == "FAIL"), None)
+                        source = "3." + failed["stage"] if failed else "system"
+                        label = "双模型评审反馈"
+                        if failed:
+                            label = f'{collab.REVIEW_GATES[source]} · 收到 {len(failed["issues"])} 项问题'
+                            decision = next((d for d in reversed(state.get("decisions", []))
+                                             if d.get("stage") == source and d.get("action") == "repair"), None)
+                            if decision and collab.identifier(decision.get("batch_id")):
+                                extra["batch_id"] = decision["batch_id"]
+                        materials.append(dict(source=source, name=label, feedback=True))
                     continue  # 只列受控批次与公开留言，不读取原始处理意见。
                 if name.startswith("sources/") and name[8:] in ORIGINALS:
                     materials.append(dict(name=name[8:], source="inputs"))
@@ -373,11 +397,13 @@ class Interactions:
         dual = state.get("flow") == "dual"
         stages = REVIEWS | CHECKS if dual or "2.3.judge" in state.get("tasks", {}) else REVIEWS
         if collaborative:
-            stages = {"3.sync", "3.5", *collab.UNIT_STEPS}
+            stages = {"3.sync", "3.5", *collab.UNIT_STEPS, *collab.REVIEW_GATES}
         module_batches = {r["batch_id"] for r in state.get("hierarchy", {}).get("routes", [])
                           if r.get("route") == "module" and collab.identifier(r.get("batch_id"))}
         messages = {note["round"]: note for note in state.get("collab", {}).get("messages", [])}
         audits = {(r["round"], r["attempt"]): collab.audit_result(r) for r in collab.audits(state)}
+        reviews = {(r["round"], f'3.{r["stage"]}.{name}', t["attempt"]): t
+                   for r in collab.reviews(state) for name, t in r["reports"].items()} if collab.paired(state) else {}
         decisions = [d for d in state.get("decisions", []) if d["stage"] in stages]
         wait = state.get("wait") or {}
         rows, missing, preparing = [], 0, False
@@ -408,6 +434,10 @@ class Interactions:
                 result = audits.get((row.get("round"), attempt))
                 if result:
                     item["result"] = result
+            if same_epoch and key in collab.REVIEW_SEATS:
+                report = reviews.get((row.get("round"), key, attempt))
+                if report:
+                    item["result"] = " · ".join(filter(None, (report["verdict"], report["model"])))
             for source in row["materials"]:
                 m = {k: v for k, v in source.items() if k not in ("sha", "path")}
                 sender = source["source"]
@@ -422,10 +452,10 @@ class Interactions:
                                  and d["action"] != "reuse"
                                  and (index not in next_start or d["at"] < next_start[index])), None)
                 if decision:
-                    item["result"] = _decision(decision, dual or collaborative)
+                    item["result"] = _decision(decision, dual or collaborative, collab.paired(state))
                     if collaborative and same_epoch and key == "3.sync" and row.get("round") in messages:
                         item["exchange"] = collab.exchange(messages[row["round"]])
-                    if collaborative and key == "3.5" and collab.identifier(decision.get("batch_id")):
+                    if collaborative and key in ("3.5", *collab.REVIEW_GATES) and collab.identifier(decision.get("batch_id")):
                         item["batch_id"] = decision["batch_id"]
                         if item["batch_id"] in module_batches:
                             item["result"] = f"批次 {item['batch_id']} 先回派子模块，再重新集成"

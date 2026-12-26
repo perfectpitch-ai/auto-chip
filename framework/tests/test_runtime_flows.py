@@ -35,6 +35,8 @@ class BaseFlowTests(unittest.TestCase):
 
     def setup_block(self, block, flow):
         Controller(block, F).initialize('demo', flow=flow)
+        config = block/'config/workflow.yaml'
+        a.write_config(config, dict(a.read_config(config), paired_reviews=False))
         (block/'inputs/BlockSPEC.md').write_text(SPEC if flow == 'hierarchical' else 'SPEC-001 合成规格。')
         path = block/'config/project.yaml'
         a.write_config(path, dict(a.read_config(path), max_agent_calls=120, max_storage_bytes=150_000_000))

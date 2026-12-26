@@ -206,6 +206,7 @@ function createStats() {
     $('timing-note').textContent = (m.timing_incomplete ? '部分任务缺少时间边界，耗时可能不完整。' : '') +
       (m.flow === 'dual' ? '蓝色表示设计 Agent，橙色表示验证 Agent。展开 2.3 查看对齐分工，展开 3.5 查看验证归因和程序裁决。' : '') +
       (m.flow === 'hierarchical' ? '仅统计主流程任务。子模块协作由调度器汇总，调用次数见模块分工。' : '') +
+      (data.collab?.reviews ? '方案评审和出口一致性校验分别统计 GPT 与 Gemini 的调用。' : '') +
       (isCollaborative(m.flow) ? (auditNode(data) ?
         '蓝色为设计，橙色为验证，紫色为 Debug，绿色为独立审查。仿真达标后审查，未达标时查因。' :
         '蓝色为设计，橙色为验证，紫色为 Debug。双方同步后继续协商或进入构建。仿真通过时本轮跳过 Debug。') : '') +

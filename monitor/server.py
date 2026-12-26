@@ -98,7 +98,7 @@ def members(step, flow="classic"):
 
 TASK_STEP = {key: step for step in STEPS for key in members(step)}
 TASK_STEP["3.5.check"] = "3.5"
-TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS)})
+TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS, *collab.REVIEW_STEPS)})
 
 
 def cli_activity(stream):
@@ -183,6 +183,8 @@ def node_info(step, tasks, workflow, flow="classic"):
         status = "PENDING"
     if step in collab.UNIT_STEPS:
         title = collab.UNIT_STEPS[step]
+    elif step in collab.REVIEW_STEPS:
+        title = collab.REVIEW_STEPS[step]
     elif flow in collab.FLOWS:
         title = collab.STEPS[step]
     elif flow == "dual":
@@ -416,12 +418,14 @@ def load_state(block):
     try:
         stream = open_file(block, "state/state.json")
     except FileNotFoundError:
-        state = dict(status="NOT_STARTED", run_id=None, tasks={}, artifacts={}, flow="collab")
+        state = dict(status="NOT_STARTED", run_id=None, tasks={}, artifacts={}, flow="collab", paired_reviews=True)
         # 运行前展示初始化选择。启动后只看锁定的状态，避免新配置改写历史流程。
         try:
             try:
                 with open_file(block, "config/workflow.yaml") as stream:
-                    flow = yaml.safe_load(stream).get("flow")
+                    config = yaml.safe_load(stream)
+                    flow = config.get("flow")
+                    state["paired_reviews"] = config.get("paired_reviews", True)
             except FileNotFoundError:
                 flow = None
             if not flow:
@@ -494,7 +498,9 @@ def snapshot(block):
                       and all(tasks.get(k, {}).get("status") == "PENDING" for k in collab.AUTHORS))
     elif collaborative:
         plan_ready = (state["status"] == "READY" and tasks.get("3.sync", {}).get("status") == "DONE"
-                      and tasks.get("3.3", {}).get("status") == "PENDING")
+                      and tasks.get("3.3", {}).get("status") == "PENDING"
+                      and (not collab.paired(state) or all(tasks["3.plan." + name]["status"] == "PENDING"
+                                                          for name in collab.REVIEWERS)))
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 flow=flow, **extra,
                 demo=(block / "DEMO_ONLY.txt").is_file(), status=state["status"],

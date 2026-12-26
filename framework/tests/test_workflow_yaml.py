@@ -39,6 +39,7 @@ class WorkflowYaml(unittest.TestCase):
         self.path.write_text("""# 仅此 Block 使用
 flow: collab
 max_auto_steps: 100
+max_parallel_agents: 2
 sequence:
   - input
   - loop:
@@ -65,6 +66,9 @@ handoffs:
         self.assertEqual(self.controller.program.limits['authors'], 1)
         data = json.loads((self.controller.run_dir / 'config.snapshot.json').read_text())
         self.assertEqual(data['workflow']['handoffs'][-1], a.configs(self.block)['workflow']['handoffs'][0])
+        body = data['workflow']['sequence'][1]['loop']
+        self.assertEqual(body[body.index('sync')+1], {'parallel': 'plan_pair'})
+        self.assertEqual(body[body.index('resolve')+1], {'parallel': 'exit_pair'})
         self.assertIn('# 串行', self.path.read_text())
 
     def test_previous_json_and_comments_leave_baseline_unchanged(self):

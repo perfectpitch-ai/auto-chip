@@ -69,14 +69,29 @@
 #collab-view[data-pane=chat] .panel:not(.cs-chat),
 #collab-view[data-pane=board] .panel:not(.cs-board),
 #collab-view[data-pane=pool] .panel:not(.cs-pool) {display:none}
-#collab-view[data-pane=audit] .cs-grid {display:none}
-#audit-entry,#audit-summary,.audit-heading {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
-#audit-entry {
+#collab-view:is([data-pane=audit],[data-pane=reviews]) .cs-grid {display:none}
+#reviews-entry,#audit-entry,#audit-summary,.audit-heading {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+#reviews-entry,#audit-entry {
   padding:11px 17px; margin-bottom:13px; background:#10252d; border:1px solid #284852;
   border-radius:10px; color:#b6dacc; font-size:13px; text-decoration:none
 }
-#audit-entry:hover {border-color:var(--mint)}
-#audit-entry strong,#audit-entry svg {color:var(--mint)}
+:is(#reviews-entry,#audit-entry):hover {border-color:var(--mint)}
+:is(#reviews-entry,#audit-entry) :is(strong,svg) {color:var(--mint)}
+#reviews-entry svg:last-child {margin-left:auto}
+#reviews-pane {padding:16px; font-size:13px; line-height:1.7; overflow-wrap:anywhere}
+#reviews-pane .cs-head {flex-wrap:wrap; color:#b7cde5}
+#reviews-pane h2 {font-size:15px; color:var(--text)}
+#reviews-pane>h2 {margin:18px 0 9px}
+#reviews-pane>.cs-head {margin-bottom:12px}
+#reviews-pane .cs-head strong {color:#e2efff}
+#reviews-pane [data-verdict=PASS] {color:var(--mint)}
+#reviews-pane [data-verdict=FAIL] {color:var(--red)}
+#reviews-pane a {font-size:12px; margin-left:auto}
+#reviews-pane p {margin-top:6px; white-space:pre-wrap}
+.pair-seats {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:10px; margin-top:9px}
+.pair-seats section {padding:12px; background:#0e1927; border-radius:8px}
+.pair-issue {border-top:1px solid #34465b; margin-top:14px; padding-top:10px}
+.pair-issue p:last-child {color:#b7cde5}
 #audit-history-count {margin-left:auto; font-size:12px}
 #audit-pane {overflow-wrap:anywhere}
 #audit-pane a {text-decoration:none}
@@ -166,7 +181,7 @@
   .cs-toolbar {flex-wrap:wrap; gap:9px}
   .cs-toolbar>h2 {font-size:16px}
   #collab-source {margin-left:auto}
-  #collab-tabs {width:100%; justify-content:space-around}
+  #collab-tabs {width:100%; justify-content:space-around; flex-wrap:wrap}
   #collab-tabs a {text-align:center; flex:1; white-space:nowrap; padding:5px}
   #collab-view:not([data-pane=all]) .cs-scroll {padding-inline:12px}
 }

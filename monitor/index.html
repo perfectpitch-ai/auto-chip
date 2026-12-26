@@ -116,6 +116,8 @@
             <button data-author="verification" aria-pressed="false"><svg><use href="#shield"/></svg>验证 Agent <small></small></button>
             <button data-author="debug" aria-pressed="false" hidden><svg><use href="#target"/></svg>Debug <small></small></button>
             <button data-author="auditor" aria-pressed="false" hidden><svg><use href="#shield"/></svg>独立审查 <small></small></button>
+            <button data-author="gpt" aria-pressed="false" hidden>GPT <small></small></button>
+            <button data-author="gemini" aria-pressed="false" hidden>Gemini <small></small></button>
           </div>
           <a id="pair-timing" class="inspect-link" href="#reviews" hidden><svg><use href="#lanes"/></svg>双 Agent 时间轴</a>
           <a class="inspect-link" href="#rtl"><svg><use href="#chip"/></svg>RTL 关系图</a>
@@ -170,6 +172,7 @@
           <a href="#collab">全部</a><a href="#collab/units" id="units-tab" hidden>子模块</a><a href="#collab/chat">聊天</a>
           <a href="#collab/board">白板</a><a href="#collab/pool">问题池</a>
           <a href="#collab/audit" id="audit-tab" hidden>独立审查</a>
+          <a href="#collab/reviews" id="reviews-tab" hidden>双模型评审</a>
         </nav>
       </div>
       <div id="collab-blocked" role="status" hidden></div>
@@ -193,6 +196,11 @@
         </div>
         <section class="panel" id="unit-dispatch" aria-label="集成修复与模块回派"></section>
       </section>
+      <a id="reviews-entry" href="#collab/reviews" hidden>
+        <svg><use href="#shield"/></svg><strong>双模型评审</strong>
+        <span id="reviews-now"></span><svg><use href="#arrow"/></svg>
+      </a>
+      <section id="reviews-pane" class="panel" aria-label="双模型评审与反馈" hidden></section>
       <a id="audit-entry" href="#collab/audit" hidden>
         <svg><use href="#shield"/></svg><strong>独立功能点审查</strong>
         <span id="audit-now"></span><span id="audit-history-count"></span><svg><use href="#arrow"/></svg>

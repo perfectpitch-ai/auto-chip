@@ -94,6 +94,7 @@ def _create(ctx, child, plan, unit):
     a.atomic_write(child.block/'inputs/BlockSPEC.md', spec)
     workflow = dict(ctx.state['baseline']['configs']['workflow'], flow=ctx.program.subflow)
     # 子模块默认使用内置流程，不能递归继承父级拆分。
+    workflow['paired_reviews'] = False
     workflow.pop('sequence', None)
     workflow.pop('handoffs', None)
     if ctx.program.child_handoffs is not None:

@@ -7,6 +7,20 @@ const context = {};
 vm.runInNewContext(fs.readFileSync(__dirname+'/review.js','utf8'),context);
 const {reviewIntervals, reviewTasks, dualCallName, inTimingScope} = context;
 
+test('只在独立协作中按 GPT 和 Gemini 分列两处评审，不计入汇总裁决',()=>{
+  const tasks = ['plan','exit'].flatMap(stage=>['gpt','gemini','scheduler'].map(actor=>({
+    task:'3.'+stage+(actor==='scheduler' ? '' : '.'+actor), actor, agent:actor!=='scheduler',
+    offset_ms:stage==='plan' ? 10 : 30, active_ms:5,
+  })));
+  const report = {flow:'collab',stages:[{steps:[{tasks}]}]};
+  const rows = reviewTasks(report);
+  assert.equal(rows.length,4);
+  assert.equal(reviewIntervals(rows).overlap,10000);
+  assert.equal(dualCallName(rows[0].row,'collab'),'GPT · 方案评审');
+  assert.equal(dualCallName(rows[3].row,'collab'),'Gemini · 出口一致性校验');
+  assert.equal(reviewTasks({...report,flow:'hierarchical'}).length,0);
+});
+
 test('协作流程按三位实际执行者分别统计，跳过 Debug 时没有虚构的任务', () => {
   const tasks = [
     ['3.1','design'],['3.2','verification'],['3.sync','scheduler'],['3.4','eda'],

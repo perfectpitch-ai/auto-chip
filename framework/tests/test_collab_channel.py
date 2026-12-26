@@ -106,6 +106,22 @@ class ChannelTests(unittest.TestCase):
         channel.recover(self.ctx)
         self.assertEqual([x['text'] for x in self.workspace['events']], ['pending'])
 
+    def test_new_live_snapshot_between_open_and_fstat(self):
+        self.prepare()
+        path = self.base() / 'input/live.json'
+        original = os.fstat
+        version = a.read_json(path)
+        version['workspace']['seq'] += 1
+        inode = path.stat().st_ino
+
+        def publish(fd):
+            if original(fd).st_ino == inode:
+                a.write_json(path, version)
+            return original(fd)
+
+        with patch.object(client.os, 'fstat', side_effect=publish):
+            self.assertEqual(client.read(path), version)
+
     def test_workspace_symlink_never_accesses_outside_directory(self):
         self.prepare()
         outside = self.block / 'outside'

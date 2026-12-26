@@ -5,7 +5,8 @@ const collabSides = {design:'设计',verification:'验证',system:'调度器',bo
 const poolStates = {open:'未认领',claimed:'已认领',pending_verification:'待复验',verified:'复验通过',reopened:'重新打开'};
 const collabOps = {put:'更新白板',confirm:'确认版本',claim:'认领',release:'释放认领',submit:'提交复验',
   verify:'复验通过',reopen:'重新打开'};
-const collabRoute = () => /^#collab(?:\/(?:chat|board|units(?:\/[A-Za-z]\w{0,95})?|pool(?:\/[\w.:-]+){0,2}|audit(?:\/[1-9]\d*(?:\/[\w.-]+)?)?))?$/.test(location.hash);
+const collabRoute = () => /^#collab(?:\/(?:chat|board|reviews|units(?:\/[A-Za-z]\w{0,95})?|pool(?:\/[\w.:-]+){0,2}|audit(?:\/[1-9]\d*(?:\/[\w.-]+)?)?))?$/.test(location.hash);
+const pairedTask = key => /^3\.(plan|exit)(?:\.(gpt|gemini))?$/.test(key);
 const poolRoute = (batch,id) => '#collab/pool'+(batch ? '/'+batch+(id ? '/'+id : '') : '');
 const auditRoute = (attempt,id) => '#collab/audit'+(attempt ? '/'+attempt+(id ? '/'+id : '') : '');
 const auditNode = snapshot => snapshot.nodes.find(n=>n.id==='3.5.audit');
@@ -49,6 +50,7 @@ function poolOwners(issue) {
 }
 
 function collabTarget(task,batch) {
+  if (pairedTask(task) || ['gpt','gemini'].includes(task)) return '#collab/reviews';
   if (['2.split','2.units','planner'].includes(task)) return '#collab/units';
   if (['auditor','3.5.audit'].includes(task)) return auditRoute();
   if (batch || ['debug','3.5.debug','3.5','3.3','3.4'].includes(task)) return poolRoute(batch);
@@ -332,6 +334,111 @@ function createAuditView() {
   };
 }
 
+const pairNames = {gpt:'GPT',gemini:'Gemini'};
+const pairTitles = {plan:'方案评审',exit:'出口一致性校验'};
+
+function currentReview(view,stage) {
+  const node = id => view.nodes.find(n=>n.id==='3.'+stage+id);
+  const verdict = node('')?.progress?.verdict;
+  if (!verdict) return;
+  return [...view.collab.reviews].reverse().find(r=>r.verdict===verdict && r.stage===stage && r.round===view.collab.round &&
+    Object.keys(pairNames).every(k=>r.reports[k]?.attempt===node('.'+k)?.attempt));
+}
+
+// 合成样例按实际轮次回放。方案未通过的那一轮不能显示已运行仿真。
+function pairedReplay(view) {
+  const rounds = [{'1':'thinking'}], returns = [];
+  const loops = view.loops.filter(loop=>loop.kind==='repair' && loop.closed);
+  function repair() {
+    const loop = loops[returns.length];
+    if (loop) returns.push({loop,start:rounds.length,end:rounds.length+loop.steps.length-1});
+  }
+  for (const {round} of view.collab.messages) {
+    rounds.push({'3.1':'writing','3.2':'tool'},{'3.sync':'deciding'});
+    const reports = view.collab.reviews.filter(r=>r.round===round);
+    const plan = reports.find(r=>r.stage==='plan');
+    if (!plan) continue;
+    rounds.push({'3.plan.gpt':'thinking','3.plan.gemini':'thinking'},{'3.plan':'deciding'});
+    if (plan.verdict==='FAIL') { repair(); continue; }
+    const audited = view.collab.audits.some(r=>r.round===round);
+    rounds.push({'3.3':'checking'},{'3.4':'testing'},
+      {[audited ? '3.5.audit' : '3.5.debug']:'thinking'},{'3.5':'deciding'});
+    const exit = reports.find(r=>r.stage==='exit');
+    if (!exit) { repair(); continue; }
+    rounds.push({'3.exit.gpt':'thinking','3.exit.gemini':'thinking'},{'3.exit':'deciding'});
+    if (exit.verdict==='FAIL') repair();
+  }
+  return {rounds,returns};
+}
+
+function pairCard(view,stage,record) {
+  const gate = '3.'+stage;
+  const node = key=>view.nodes.find(n=>n.id===key);
+  const card = el('article','cs-card');
+  const heading = el('div','cs-head');
+  const round = record?.round || view.collab.round;
+  const verdict = el('b','',record ? auditVerdict(record.verdict) : node(gate).progress.summary);
+  if (record) verdict.dataset.verdict = record.verdict;
+  heading.append(el('strong','',pairTitles[stage]),el('span','','第 '+round+' 轮'),verdict);
+  if (record?.issues.length) heading.append(el('span','',record.issues.length+' 条问题'));
+  card.append(heading);
+  const seats = el('div','pair-seats');
+  for (const [key,name] of Object.entries(pairNames)) {
+    const seat = node(gate+'.'+key);
+    const report = record?.reports[key];
+    const status = report?.verdict || seat.progress.verdict;
+    const model = report ? report.model : seat.progress.model;
+    const row = el('section','');
+    const state = el('b','',status ? auditVerdict(status) : labels[seat.status]);
+    if (status) state.dataset.verdict = status;
+    const meta = el('div','cs-head');
+    meta.append(el('strong','',name),state);
+    const attempt = report?.attempt || seat.attempt;
+    if (report || seat.parts?.[0]?.dispatch) meta.append(journeyLink('#agents/'+seat.id+'-a'+attempt,'任务 a'+attempt));
+    row.append(meta,el('p','cs-meta',model ? '实际模型 '+model : '实际模型未确认'));
+    seats.append(row);
+  }
+  card.append(seats);
+  for (const issue of record?.issues || []) {
+    const line = el('section','pair-issue');
+    const hint = issue.suggested_side==='unknown' ? '待确认' : '建议由'+collabSides[issue.suggested_side]+'处理';
+    line.append(el('div','cs-head',[pairNames[issue.reviewer],issue.requirement_id,
+        ...issue.check_ids,hint].filter(Boolean).join(' · ')),
+      el('p','',issue.problem),el('p','','建议　'+issue.action));
+    card.append(line);
+  }
+  return card;
+}
+
+function showPairs(view,pane) {
+  const records = view.collab.reviews;
+  const panel = $('reviews-pane');
+  $('reviews-tab').hidden = !records;
+  $('reviews-entry').hidden = !records || pane!=='all';
+  panel.hidden = pane!=='reviews';
+  if (!records) {
+    panel.textContent = '此运行没有双模型评审步骤。';
+    return;
+  }
+  $('reviews-now').textContent = Object.entries(pairTitles).map(([stage,title])=>
+    title+' · '+view.nodes.find(n=>n.id==='3.'+stage).progress.summary).join('　');
+  if (panel.hidden) return;
+  const title = el('div','cs-head');
+  title.append(el('h2','','双模型评审'),el('span','','GPT 和 Gemini 分别核对，双方都通过才能继续。'));
+  panel.replaceChildren(title);
+  const current = new Set();
+  for (const stage of Object.keys(pairTitles)) {
+    const record = currentReview(view,stage);
+    if (record) current.add(record);
+    panel.append(pairCard(view,stage,record));
+  }
+  const history = records.filter(r=>!current.has(r)).reverse();
+  if (history.length) {
+    panel.append(el('h2','','历史评审与反馈'));
+    for (const record of history) panel.append(pairCard(view,record.stage,record));
+  }
+}
+
 function createCollaboration() {
   const page = $('collab-view'), chat = $('collab-chat'), board = $('collab-board'), pool = $('collab-pool');
   const select = $('pool-batch'), bottom = $('chat-new');
@@ -379,6 +486,7 @@ function createCollaboration() {
     $('audit-entry').querySelector('strong').textContent = $('audit-pane').querySelector('h2').textContent = auditTitle;
     $('audit-pane').setAttribute('aria-label',auditTitle);
     audit(demoTimer ? latest : data,pane,batch,target);
+    showPairs(demoTimer ? latest : data,pane);
     for (const link of $('collab-tabs').children) {
       if (link.hash===('#collab'+(pane==='all' ? '' : '/'+pane))) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');

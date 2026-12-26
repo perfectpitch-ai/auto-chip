@@ -18,9 +18,10 @@ REPLAN = {"design": ["2.1"], "verification": ["2.2"], "both": ["2.1", "2.2"]}
 MANUAL = {**{"replan-" + k: v for k, v in REPLAN.items()},
           "replan-interface": ["2.3"], "repair-design": ["3.1"], "repair-verification": ["3.2"],
           "retest": ["3.3"]}
-REVIEWS = PANELS | {"3.5"}
-PAIRS = (AUTHORS, PANELS, {"3.1", "3.2"})
-STEPS = set(collab.STEPS).union(collab.UNIT_STEPS, CHECKS, *PAIRS)
+REVIEWS = PANELS | {"3.5", *collab.REVIEW_GATES}
+PAIRS = (AUTHORS, PANELS, {"3.1", "3.2"},
+         *({gate + "." + name for name in collab.REVIEWERS} for gate in collab.REVIEW_GATES))
+STEPS = set(collab.STEPS).union(collab.UNIT_STEPS, collab.REVIEW_GATES, CHECKS, *PAIRS)
 
 
 def _step(task):
@@ -58,6 +59,8 @@ def _append(steps, step):
 
 def _review_targets(source, entry, blocked):
     action = entry["action"]
+    if source in collab.REVIEW_GATES and action == "repair":
+        return action, list(collab.AUTHORS)
     if source in CHECKS and action == "revise":
         # 早期对齐和终检没有记录返修方，只在下一次对齐前按实际启动补边。
         return action, REPLAN.get(entry.get("verdict") or "both", [])
@@ -90,7 +93,9 @@ class _Loop:
 
     def add(self, source, targets, origin):
         self.origins[source] = origin
-        if source == "3.5" and collab.identifier(origin.get("batch_id")):
+        if source in collab.REVIEW_GATES:
+            self.row["origin"] = source.split(".")[1]
+        if source in ("3.5", *collab.REVIEW_GATES) and collab.identifier(origin.get("batch_id")):
             self.row["batch_id"] = origin["batch_id"]
         self.gates.add(source)
         if source in AUTHORS and set(targets) == AUTHORS:
@@ -149,7 +154,8 @@ def traces(state, read=None):
             for loop in opened:
                 loop.decision(source, entry)
             opened = [loop for loop in opened if loop.gates]
-            if source in REVIEWS | CHECKS and (not collaborative or source == "3.5"):
+            if source in REVIEWS | CHECKS and (not collaborative or source == "3.5" or
+                                             (source in collab.REVIEW_GATES and collab.paired(state))):
                 kind, targets = _review_targets(source, entry, blocked)
                 if state.get("flow") == "hierarchical" and source == "3.5" and kind == "repair":
                     # 同一批也会供集成双方查阅。以首次真正启动的修复步骤判断是否先回派子线。

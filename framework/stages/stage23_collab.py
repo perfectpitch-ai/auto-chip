@@ -2,7 +2,7 @@
 import json
 
 from core import artifacts as a, agent_runner, collab_audit, collab_channel, collab_debug, collab_workspace, eda_runner
-from . import ORIGINALS, task
+from . import ORIGINALS, task, paired
 from .stage2_plan import DP, VP, ACC
 from . import stage3_verify as verify
 
@@ -14,7 +14,7 @@ AUDIT_REPORT = collab_audit.REPORT
 BATCH = 'contracts/debug-batch.json'
 GATE = 'feedback/gate.json'
 DRAFTS = {DP, VP, ACC, 'contracts/integration-tests.json'}
-WAIT_POINTS = set(AUTHORS) | {SYNC, DEBUG, AUDIT, '3.5'}
+WAIT_POINTS = set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
 
 AUTHOR_RULES = """
 当前流程为 collab。每次开始、改接口和提交前，执行 python3 /input/collab.py show 看最新的 seq、
@@ -43,6 +43,8 @@ behavior 和引用逐项核查本侧，补齐实现、方案、激励与有效�
 对 issues 中每个 issue_id 各写一条 actions，说明理由。fix 最终认领并修复本侧，no_change
 放弃本侧认领并保持本侧工程，discuss 继续讨论且必须 ready=false。未被任何人认领的问题会阻止
 整批复验。有必要时通过消息协商分工。首次无批次时 actions 为空。
+若有 /input/feedback/paired-review.json，逐项处理两席汇总的方案或出口缺口，核实原文后独立修正本侧，
+并在同步消息中说明每项处置和理由。不要把双审反馈编号填入 actions，它和调试批次分开。
 首次共同 Ready 后保持验收矩阵不变。不得靠放宽检查、改期望迎合 RTL 或隐藏失败取得通过。
 """
 
@@ -124,6 +126,9 @@ def _ledger_ids(batch):
 
 def validate_submission(block, framework, state, item, entries):
     key = item['id']
+    if key in paired.PAIRED_SEATS:
+        paired.read_report(block, state, item, entries)
+        return item['outputs']
     if key == AUDIT:
         if AUDIT_REPORT not in entries:
             raise a.HarnessError('缺少独立功能点审查报告')
@@ -190,10 +195,13 @@ def preflight(ctx, item):
         data = ctx.state['collab']
         if not data['messages'] or data['messages'][-1]['round'] != data['round']:
             collab_channel.recover(ctx)
-    elif item['id'] in ('3.3', '3.4', DEBUG, AUDIT, '3.5'):
+    elif (item['id'] in ('3.3', '3.4', DEBUG, AUDIT, '3.5')
+          or item['id'] in paired.PAIRED_SEATS or item['id'] in paired.DECISIONS):
         if ctx.state['tasks'][SYNC].get('frozen') != eda_runner.source_fingerprint(ctx.state):
             raise a.HarnessError('工程与双方 Ready 时版本不一致')
         _check_sources(ctx)
+        if item['id'] == '3.3' and ctx.program.paired_reviews:
+            paired.require_pass(ctx, ctx.state, 'plan')
         if item['id'] == AUDIT and not _read(ctx, GATE)['passed']:
             raise a.HarnessError('执行门槛尚未通过，不能审查')
 
@@ -352,7 +360,10 @@ def _decide(ctx, item):
             integration.report(ctx, item)
         _decision(ctx, item, 'advance', '执行及独立审查通过，全部功能点与问题已复核')
         _report(ctx, item, gate)
-        verify.freeze_delivery(ctx, item)
+        if ctx.program.paired_reviews:
+            ctx.complete(item)
+        else:
+            verify.freeze_delivery(ctx, item)
     else:
         collab = state['collab']
         if ctx.program.subflow:
@@ -380,6 +391,8 @@ def _decide(ctx, item):
 def execute(ctx, item, remaining=1):
     if item['kind'] == 'agent':
         finish_agent(ctx, item, agent_runner.execute_task(ctx, item))
+    elif item['id'] in paired.DECISIONS:
+        paired.resolve(ctx, item)
     elif item['id'] == SYNC:
         _sync(ctx, item)
     elif item['kind'] == 'eda':
@@ -395,6 +408,11 @@ def finish_agent(ctx, item, record):
         ctx.wait(item, reason, 'spec' if reason.lstrip().startswith('SPEC') else 'execution')
         return
     ctx.complete(item, record['sha256'])
+    if item['id'] in paired.PAIRED_SEATS:
+        report = _read(ctx, item['outputs'][0])
+        item['verdict'] = report['verdict']
+        _decision(ctx, item, 'advance', '独立报告已锁定，等待两席汇总')
+        return
     reason = {DEBUG: '根因批次已提交，等待复算', AUDIT: '独立审查已提交，等待裁决'}.get(
         item['id'], '本侧提交完成，等待双方同步')
     _decision(ctx, item, 'advance', reason)

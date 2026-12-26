@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core import artifacts as a
 from .handoffs import Handoffs
-from stages import (hierarchical, stage1_input as inputs, stage2_plan as plan,
+from stages import (paired, hierarchical, stage1_input as inputs, stage2_plan as plan,
                     stage23_collab as collab, stage23_dual as dual,
                     stage3_verify as verify, stage4_delivery as delivery)
 
@@ -42,12 +42,14 @@ COMPONENTS = {
     'diagnosis': (verify, dual.diagnosis),
     'modules': (hierarchical, hierarchical.module_tasks),
     'authors': (collab, collab.author_tasks),
+    'plan_pair': (collab, lambda: paired.tasks('plan')),
+    'exit_pair': (collab, lambda: paired.tasks('exit')),
     'sync': (collab, collab.sync_tasks),
     'gate': (collab, collab.gate_tasks),
     'resolve': (collab, collab.decision_tasks),
     'delivery': (delivery, delivery.definitions),
 }
-GROUPS = {'plans', 'drafts', 'plan_review', 'implement', 'finalize', 'authors', 'result_review'}
+GROUPS = {'plans', 'drafts', 'plan_review', 'implement', 'finalize', 'authors', 'result_review', 'plan_pair', 'exit_pair'}
 BRANCHES = {'debug': collab.DEBUG, 'audit': collab.AUDIT}
 
 
@@ -59,7 +61,7 @@ def require(condition, message):
 class Workflow:
     """一次展开产生独立可变任务。顺序为拓扑顺序，返修仅重开任务，不制造依赖环。"""
 
-    def __init__(self, flow, sequence=None, *, framework=RECIPES.parent, handoffs=None):
+    def __init__(self, flow, sequence=None, *, framework=RECIPES.parent, handoffs=None, paired_reviews=True):
         flow = select_flow(flow)
         self.framework = framework
         recipes = a.read_config(framework / RECIPES.name)
@@ -71,6 +73,22 @@ class Workflow:
         loop = sequence[-2]
         require(isinstance(loop, dict) and list(loop) == ['loop'] and
                 isinstance(loop['loop'], list) and loop['loop'], '交付前需要一个非空的 loop')
+        self.paired_reviews = flow == 'collab' and paired_reviews
+        if flow == 'collab':
+            # Old custom sequences have neither pair. Insert both at fixed boundaries.
+            body = list(loop['loop'])
+            for anchor, group in (('sync', 'plan_pair'), ('resolve', 'exit_pair')):
+                step = {'parallel': group}
+                if self.paired_reviews:
+                    require(anchor in body, '双审缺少前置步骤 ' + anchor)
+                    if step not in body:
+                        body.insert(body.index(anchor) + 1, step)
+                    require(body[body.index(anchor)+1:body.index(anchor)+2] == [step],
+                            group + ' 必须紧随 ' + anchor)
+                elif step in body:
+                    body.remove(step)
+            loop = {'loop': body}
+            sequence = [*sequence[:-2], loop, 'delivery']
         self.sequence = sequence
         self.tasks, self.handlers, self.groups, self.limits = {}, {}, {}, {}
         self.branches, self.subflow, self.child_sequence = {}, None, None
@@ -101,6 +119,8 @@ class Workflow:
         for rule in recipes.get('handoffs', []):
             require(isinstance(rule, dict) and isinstance(rule.get('flows'), list) and rule['flows']
                     and all(name in FLOWS for name in rule['flows']), '交接规则需要指定适用的 flows')
+            if not self.paired_reviews and rule.get('to') in paired.DECISIONS:
+                continue
             if flow in rule['flows']:
                 required.append({k:v for k,v in rule.items() if k != 'flows'})
         require(handoffs is None or isinstance(handoffs, list), 'handoffs 需要数组')
@@ -127,22 +147,30 @@ class Workflow:
             if 'handoffs' in step:
                 require(isinstance(step['handoffs'], list), '子流程 handoffs 必须是数组')
             self.child_sequence, self.child_handoffs = step.get('sequence'), step.get('handoffs')
-            Workflow(self.subflow, self.child_sequence, framework=self.framework, handoffs=self.child_handoffs)
+            Workflow(self.subflow, self.child_sequence, framework=self.framework, handoffs=self.child_handoffs, paired_reviews=False)
         elif step == {'switch': {'FAIL': 'debug', 'PASS': 'audit'}}:
             name = 'gate'
             self.branches = {status: BRANCHES[target] for status, target in step['switch'].items()}
         else:
             raise a.HarnessError('工作流配置错误，未知控制流或不安全的分支 ' + str(step))
 
+        if name in ('plan_pair', 'exit_pair'):
+            require(self.paired_reviews and step == {'parallel': name}, '仅独立 collab 支持双席并行评审')
+            limit = 2
         if name == 'eda':
             # 严格/双作者从两份实现汇合，协作流程必须先完成同轮同步。
             deps = [collab.SYNC] if 'authors' in self.groups.values() else ['3.1', '3.2']
             handler = collab if collab.SYNC in deps else verify
-            items = verify.eda_tasks(deps)
+            items = verify.eda_tasks(['3.plan'] if self.paired_reviews else deps)
         else:
             require(name in COMPONENTS, '未知组件 ' + name)
             handler, build = COMPONENTS[name]
             items = build()
+            if self.paired_reviews and name == 'delivery':
+                items[0]['deps'] = ['3.exit']
+            if self.paired_reviews and name == 'authors':
+                for author in items:
+                    author['sources'].append('?' + paired.FEEDBACK)
             if name == 'align' and 'drafts' in self.groups.values():
                 dual.paired(items)
             if self.subflow and handler is collab:

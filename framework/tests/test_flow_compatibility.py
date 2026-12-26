@@ -14,7 +14,7 @@ class FlowCompatibility(unittest.TestCase):
         for flow, start, build in (
             ('classic', '2.6', ['3.1', '3.2']),
             ('dual', '2.3.confirm', ['3.1', '3.2']),
-            ('collab', '1', ['3.sync']),
+            ('collab', '1', ['3.plan']),
             ('hierarchical', '2.units', ['3.sync']),
         ):
             with self.subTest(flow=flow):
@@ -29,7 +29,7 @@ class FlowCompatibility(unittest.TestCase):
                 self.assertNotIn('input:verification_constraints', sources)
                 self.assertEqual(tasks['3.3']['deps'], build)
                 self.assertEqual(tasks['3.4']['deps'], ['3.3'])
-                self.assertEqual(tasks['4']['deps'], ['3.5'])
+                self.assertEqual(tasks['4']['deps'], ['3.exit' if flow == 'collab' else '3.5'])
 
     def test_result_review_and_integration_access(self):
         classic = definitions('classic')

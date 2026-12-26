@@ -9,6 +9,8 @@
 .rv-panel [data-stage="diagnosis"] {--seat-color:var(--mint)}
 .rv-panel [data-stage="debug"],#statistics [data-actor="debug"] {--seat-color:#c5a3ff}
 .rv-panel [data-stage="auditor"],#statistics [data-actor="auditor"] {--seat-color:var(--mint)}
+.rv-panel [data-stage="gpt"],#statistics [data-actor="gpt"] {--seat-color:#5fddd1}
+.rv-panel [data-stage="gemini"],#statistics [data-actor="gemini"] {--seat-color:#fba4d2}
 .audited .rv-panel {--rv-label:115px}
 @media (max-width:600px) {
   .audited .rv-panel {--rv-label:73px}

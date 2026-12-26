@@ -27,6 +27,7 @@ class HandoffIntegration(unittest.TestCase):
         cfg = self.block/'config/project.yaml'
         a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=100, max_storage_bytes=100_000_000))
         self.workflow = self.block/'config/workflow.yaml'
+        a.write_config(self.workflow, dict(a.read_config(self.workflow), paired_reviews=False))
 
     def configure(self, to='3.3'):
         rule = {'from': '3.2', 'to': to,

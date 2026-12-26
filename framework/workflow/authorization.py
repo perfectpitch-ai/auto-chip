@@ -5,19 +5,27 @@ from core import plan_history
 from core.artifacts import NeedsHuman, safe_file, task_workspace
 
 
+PAIRED_SEATS = {f"3.{phase}.{family}": family
+                for phase in ("plan", "exit") for family in ("gpt", "gemini")}
+
+
 def independent(task):
     """双 Agent 的 3.5.check 复用结果提交格式和锁定机制，由验证作者本人承担。"""
     return (task.get("kind") == "review" and task["id"] != "3.5.check"
-            or task["id"] in ("3.5.audit", "2.split") or task["id"] in plan_history.INDEPENDENT)
+            or task["id"] in PAIRED_SEATS or task["id"] in ("3.5.audit", "2.split") or task["id"] in plan_history.INDEPENDENT)
 
 
 def check_workspace(block, state, task):
     """角色身份来自阶段定义。不得将其他角色或旧尝试的路径替换为本次挂载。"""
     from .engine import Workflow
     sequence = state['baseline']['configs'].get('workflow', {}).get('sequence')
-    original = Workflow(state.get("flow", "classic"), sequence).tasks.get(task["id"])
+    program = Workflow(state.get("flow", "classic"), sequence,
+                       paired_reviews="3.plan.gpt" in state["tasks"])
+    original = program.tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
+    if task["id"] in PAIRED_SEATS and task.get("outputs") != original["outputs"]:
+        raise NeedsHuman("双审席位只能交付自身的报告")
     expected = original["role_base"] + "-e" + str(state["epoch"])
     if independent(task):
         expected += "-a" + str(task["attempt"])

@@ -27,6 +27,8 @@ class MonitorTests(unittest.TestCase):
         self.backend = backend = SyntheticBackend()
         self.controller = Controller(self.block, FRAMEWORK, backend.agent, backend.eda)
         self.controller.initialize('monitor_test', flow='classic')
+        workflow = self.block / 'config/workflow.yaml'
+        write_config(workflow, dict(read_config(workflow), paired_reviews=False))
         (self.block / 'inputs/BlockSPEC.md').write_text('# SPEC-001 合成测试')
         self.config = self.block / 'config/project.yaml'
         write_config(self.config, dict(read_config(self.config), max_agent_calls=200,
@@ -196,6 +198,67 @@ class MonitorTests(unittest.TestCase):
         self.assertTrue(all(not part['starts'] and 'dispatch' not in part
                             for node in self.get()['nodes'] for part in node['parts']))
         self.assertFalse(self.controller.state_path.exists())
+
+    def test_paired_collab_agents_feedback_and_exit(self):
+        workflow = self.block / 'config/workflow.yaml'
+        write_config(workflow, dict(read_config(workflow), paired_reviews=True, max_parallel_agents=2))
+
+        def agent(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            key = task['id']
+            if key in server.collab.REVIEW_SEATS:
+                family = server.collab.REVIEW_SEATS[key]
+                model = family + '-fixture'
+                task['model_audit'] = dict(status='confirmed', source='gateway_https_responses',
+                                           expected_model=model, actual_model=model, requests=1, completed=1,
+                                           input_tokens=11, output_tokens=8, probe='私有')
+                if (key, state['collab']['round']) in {('3.plan.gpt', 1), ('3.plan.gemini', 1), ('3.exit.gemini', 2)}:
+                    path = outbox / task['outputs'][0]
+                    issue = dict(requirement_id='SPEC-001', check_ids=['CHK-001'], suggested_side='both',
+                                 problem='缺少保持场景', action='补充断言',
+                                 evidence_refs=['sources/BlockSPEC.md#L1', 'engineering/verification/dut.sv#L4'])
+                    write_json(path, dict(read_json(path), summary='私有', verdict='FAIL', issues=[issue]))
+            return packet, outbox
+
+        self.controller.agent_backend = agent
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        nodes = {n['id']: n for n in view['nodes']}
+        self.assertEqual(list(nodes), ['1', '3.1', '3.2', '3.sync', '3.plan.gpt', '3.plan.gemini',
+                                       '3.plan', '3.3', '3.4', '3.5.debug', '3.5.audit', '3.5',
+                                       '3.exit.gpt', '3.exit.gemini', '3.exit', '4'])
+        reviews = view['collab']['reviews']
+        self.assertEqual([(r['stage'], r['verdict']) for r in reviews],
+                         [('plan','FAIL'), ('plan','PASS'), ('exit','FAIL'), ('plan','PASS'), ('exit','PASS')])
+        self.assertEqual([i['reviewer'] for i in reviews[0]['issues']], ['gpt','gemini'])
+        self.assertEqual(reviews[2]['reports']['gpt']['verdict'], 'PASS')
+        self.assertEqual(reviews[2]['reports']['gpt']['model'], 'gpt-fixture')
+        self.assertEqual(nodes['3.exit.gemini']['progress']['model'], 'gemini-fixture')
+        self.assertEqual(reviews[2]['issues'][0]['action'], '补充断言')
+        self.assertEqual(view['collab']['batches'], [])
+        for key in server.collab.REVIEW_STEPS:
+            self.assertEqual(nodes[key]['progress']['verdict'], 'PASS')
+        for secret in ('私有', 'basis_hash', 'evidence_refs', 'paired-reviews.json'):
+            self.assertNotIn(secret, json.dumps(reviews, ensure_ascii=False))
+        self.assertFalse(any('3.plan' in f['path'] or '3.exit' in f['path'] for f in view['files']))
+        self.assertEqual([loop['origin'] for loop in view['loops']], ['plan','exit'])
+        self.assertIn(['3.plan.gpt', '3.plan.gemini'], view['loops'][0]['steps'])
+        self.assertTrue(all(loop['closed'] for loop in view['loops']))
+        calls = self.get('/api/interactions')['items']
+        self.assertIn('方案评审', next(r['result'] for r in calls if r['task'] == '3.sync'))
+        self.assertEqual([r['task'] for r in calls if r['kind'] == 'feedback'], ['3.1','3.2','3.1','3.2'])
+        for loop in view['loops']:
+            batch = [r['task'] for r in calls if r.get('batch_id') == loop['batch_id']]
+            self.assertEqual(batch, ['3.' + loop['origin'], '3.1', '3.2'])
+        self.assertIn('3.exit', [m['source'] for m in calls[-1]['materials']])
+        actors = {r['actor']: r['usage']['jobs'] for r in self.get('/api/metrics')['actors']}
+        self.assertEqual((actors['gpt'], actors['gemini']), (5, 5))
+        self.assertEqual(self.get('/api/quality')['review']['votes'], [])
+        first, second = self.get('/api/comparisons')['items']
+        self.assertIn('方案评审', first['reason'])
+        self.assertIn('出口一致性', second['reason'])
+        self.assertNotIn('通过票', json.dumps(second, ensure_ascii=False))
 
     def test_collab_discussion_and_clean_pass(self):
         def agent(block, framework, state, task):

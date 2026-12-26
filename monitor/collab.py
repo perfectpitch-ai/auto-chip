@@ -11,6 +11,12 @@ STEPS = {
     "3.5.audit": "独立功能点审查", "3.5": "结果裁决", "4": "验收交付",
 }
 AUTHORS = {"3.1": "design", "3.2": "verification"}
+REVIEWERS = {"gpt": "GPT", "gemini": "Gemini"}
+REVIEW_GATES = {"3.plan": "方案评审", "3.exit": "出口一致性校验"}
+REVIEW_SEATS = {f"{gate}.{name}": name for gate in REVIEW_GATES for name in REVIEWERS}
+REVIEW_STEPS = {key: REVIEWERS[name] + (" 评审" if key.startswith("3.plan.") else " 校验")
+                for key, name in REVIEW_SEATS.items()}
+REVIEW_STEPS.update(REVIEW_GATES)
 GOALS = {
     "2.split": "依据 SPEC 拆分子模块，明确接口、各模块的需求和顶层集成场景。",
     "2.units": "并行调度各子模块的设计、验证和审查，全部通过后交给顶层集成。",
@@ -20,6 +26,10 @@ GOALS = {
     "3.5.debug": "独立只读分析失败证据，归纳根因和建议处理侧，提交一批待修复问题。",
     "3.5.audit": "仿真达标后，独立对照 SPEC 逐项核查设计方案、RTL、验证方案、TB 和执行证据。",
     "3.5": "调度器核对验收条件。通过后冻结本轮版本，否则把同一批问题发给两位作者。",
+    **{key: ("独立对照 SPEC，检查设计与验证方案是否一致、完整。" if key.startswith("3.plan.")
+             else "独立检查功能实现与验证证据是否一致，判断是否满足交付条件。") for key in REVIEW_SEATS},
+    **{key: f"汇总 GPT 和 Gemini 的{title}意见，保留全部问题。双方都通过才能继续。"
+       for key, title in REVIEW_GATES.items()},
 }
 OUTPUTS = {"contracts/module-plan.json": "模块拆分方案",
            "contracts/integration-tests.json": "集成场景与检查映射",
@@ -27,7 +37,8 @@ OUTPUTS = {"contracts/module-plan.json": "模块拆分方案",
            "contracts/design-sync.json": "设计侧留言与 Ready 状态",
            "contracts/verification-sync.json": "验证侧留言与 Ready 状态",
            "contracts/debug-batch.json": "根因分析与问题批次",
-           "contracts/spec-audit.json": "独立功能点审查结论"}
+           "contracts/spec-audit.json": "独立功能点审查结论",
+           **{f"contracts/{key}.json": REVIEW_STEPS[key] + "报告" for key in REVIEW_SEATS}}
 LIVE_LIMIT = 4 * 1024 * 1024
 OPERATIONS = {"send", "put", "confirm", "claim", "release", "submit", "verify", "reopen"}
 POOL_STATES = {"open", "claimed", "pending_verification", "verified", "reopened"}
@@ -43,11 +54,32 @@ AUDIT_REFS = {
 }
 
 
+def paired(state):
+    if state.get("flow") != "collab":
+        return False
+    if state.get("tasks") or state.get("run_id"):
+        return REVIEW_STEPS.keys() <= state.get("tasks", {}).keys()
+    return state.get("paired_reviews") is True
+
+
+def goal(state, key, default=None):
+    if paired(state):
+        if key == "3.sync":
+            return "交换双方留言。双方均 Ready 后进入方案评审，否则继续协作。"
+        if key == "3.5":
+            return "核对仿真结果与功能点审查。达标后交给 GPT 和 Gemini 进行出口一致性校验。"
+    return GOALS.get(key, default)
+
+
 def steps(state):
     # 未启动时显示新版流程。历史检查点只展示当时实际存在的分支。
     keys = list(STEPS)
     if state.get("flow") == "hierarchical":
         keys[1:1] = UNIT_STEPS
+    if paired(state):
+        for gate, before in (("3.plan", "3.3"), ("3.exit", "4")):
+            pos = keys.index(before)
+            keys[pos:pos] = [*(f"{gate}.{name}" for name in REVIEWERS), gate]
     if (state.get("run_id") or state.get("tasks")) and "3.5.audit" not in state.get("tasks", {}):
         keys.remove("3.5.audit")
     return keys
@@ -77,6 +109,81 @@ def _ids(value):
 def _audit_id(value):
     if identifier(value) and ":" not in value:
         return value
+
+
+def model_name(value):
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,191}", value):
+        return value
+
+
+def reviews(state):
+    """仅展示汇总后可反馈的内容。原始证据、输入指纹和模型审计明细不出检查点。"""
+    records = []
+    for row in state.get("collab", {}).get("reviews", []):
+        if not isinstance(row, dict) or row.get("stage") not in ("plan", "exit"):
+            continue
+        rnd, reports, models = _number(row.get("round")), row.get("reports"), row.get("models")
+        if not rnd or not isinstance(reports, dict) or not isinstance(row.get("issues"), list):
+            continue
+        public, issues = {}, []
+        for name in REVIEWERS:
+            report = reports.get(name)
+            if (not isinstance(report, dict) or report.get("task_id") != f'3.{row["stage"]}.{name}'
+                    or not _number(report.get("attempt")) or report.get("verdict") not in ("PASS", "FAIL")):
+                break
+            public[name] = dict(attempt=report["attempt"], verdict=report["verdict"],
+                                model=model_name(models.get(name)) if isinstance(models, dict) else None)
+        if len(public) != len(REVIEWERS):
+            continue
+        for item in row["issues"]:
+            if not isinstance(item, dict) or item.get("reviewer") not in ("gpt", "gemini"):
+                continue
+            hint = item.get("suggested_side")
+            issues.append(dict(reviewer=item["reviewer"], requirement_id=_audit_id(item.get("requirement_id")),
+                               check_ids=_ids(item.get("check_ids")), problem=_text(item.get("problem"), 1200),
+                               action=_text(item.get("action"), 800),
+                               suggested_side=hint if hint in ("design", "verification", "both") else "unknown"))
+        passed = (row.get("verdict") == "PASS" and not row["issues"] and
+                  all(r["verdict"] == "PASS" and not reports[k].get("issues") for k, r in public.items()))
+        records.append(dict(stage=row["stage"], round=rnd, verdict="PASS" if passed else "FAIL",
+                            reports=public, issues=issues))
+    return records
+
+
+def review_progress(state, key, status):
+    task = state["tasks"].get(key, {})
+    verdict = model = None
+    if key in REVIEW_SEATS:
+        text = {"DONE": "已提交", "READY": "待执行", "RUNNING": "独立核对中"}.get(status, "待核对")
+        if status in ("DONE", "FAIL"):
+            if task.get("verdict") in ("PASS", "FAIL"):
+                verdict = task["verdict"]
+                text = "通过" if verdict == "PASS" else "未通过"
+            audit = (task.get("record") or {}).get("model_audit") or {}
+            if (isinstance(audit, dict) and audit.get("status") == "confirmed"
+                    and audit.get("source") in ("gateway_https_responses", "gateway_https_chat_completions")
+                    and not audit.get("error") and _number(audit.get("requests"))
+                    and audit["requests"] == _number(audit.get("completed"))
+                    and audit.get("actual_model") == audit.get("expected_model")):
+                model = model_name(audit.get("actual_model"))
+    else:
+        seats = {name: state["tasks"].get(f"{key}.{name}", {}) for name in REVIEWERS}
+        count = sum(t.get("status") == "DONE" for t in seats.values())
+        text = f"已收报告 {count}/2"
+        if status in ("DONE", "FAIL", "WAITING"):
+            current = next((r for r in reversed(reviews(state)) if key == "3." + r["stage"]
+                            and r["round"] == state["collab"].get("round", 1)
+                            and all(r["reports"][k]["attempt"] == t.get("attempt") for k, t in seats.items())), None)
+            if current:
+                if current["verdict"] == "FAIL":
+                    verdict, text = "FAIL", f'未通过 · {len(current["issues"])} 项问题'
+                elif status == "DONE" and task.get("verdict") == "PASS" and all(
+                        t.get("status") == "DONE" and t.get("verdict") == "PASS" for t in seats.values()):
+                    verdict, text = "PASS", "双方通过"
+    if status == "WAITING":
+        text = "等待人工处理"
+    return dict(summary=text, detail=GOALS[key] + (f" 实际模型 {model}" if model else ""),
+                verdict=verdict, model=model)
 
 
 def _reference(field, value):
@@ -255,7 +362,8 @@ def summary(state, read=None):
         if batch.get("origin") == "audit":
             batches[-1]["origin"] = "audit"
     return dict(round=book.get("round", 1), messages=messages, batches=batches,
-                audits=audits(state), workspace=workspace(state, read))
+                audits=audits(state), workspace=workspace(state, read),
+                **({"reviews": reviews(state)} if paired(state) else {}))
 
 
 def progress(state, key, status, space=None):
@@ -264,7 +372,9 @@ def progress(state, key, status, space=None):
     last = messages[-1] if messages else {}
     current = book.get("round", 1)
     task = state["tasks"].get(key, {})
-    detail = GOALS[key]
+    if key in REVIEW_STEPS:
+        return review_progress(state, key, status)
+    detail = goal(state, key)
     if status == "WAITING":
         text = "等待人工处理"
     elif key in AUTHORS:
@@ -293,7 +403,7 @@ def progress(state, key, status, space=None):
         text = f"第 {current} 轮 · {label}"
     elif key == "3.sync":
         if status == "DONE":
-            text = f"第 {current} 轮已同步 · 进入构建"
+            text = f"第 {current} 轮已同步 · " + ("进入方案评审" if paired(state) else "进入构建")
         elif status == "RUNNING":
             text = "正在核对双方 Ready"
         else:
@@ -312,4 +422,6 @@ def progress(state, key, status, space=None):
     else:
         text = {"DONE": "验收门槛已满足", "RUNNING": "核对结果与证据", "READY": "待程序裁决"}.get(
             status, "通过交付，失败按批返修")
+        if paired(state):
+            text = {"DONE": "达标 · 进入出口校验", "PENDING": "达标后进入出口校验"}.get(status, text)
     return dict(summary=text, detail=detail)

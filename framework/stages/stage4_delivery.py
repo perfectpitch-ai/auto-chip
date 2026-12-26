@@ -35,6 +35,13 @@ def finish(ctx,item,extra=None):
     except (a.HarnessError,OSError,ValueError) as exc:
         gate={'passed':False,'failures':[str(exc)],'measures':{}}
     if ctx.program.collaborative:
+        if ctx.program.paired_reviews:
+            from . import paired
+            try:
+                gate.setdefault('assurance', {})['paired_reviews'] = {
+                    phase: paired.require_pass(ctx, expected, phase) for phase in ('plan', 'exit')}
+            except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
+                problems.append('invalid_paired_review:' + str(exc))
         try:
             audit = collab_audit.current(ctx.block, expected)
             if ctx.program.subflow:

@@ -8,6 +8,60 @@ const context = {document:{activeElement:null},location:{hash:'#collab'}};
 vm.runInNewContext(fs.readFileSync(__dirname+'/collab.js','utf8'),context);
 const {poolIssue,poolOwners,collabTarget,updateCollabList} = context;
 
+test('方案与出口校验共享汇总页，按两席实际版本区分本轮和历史',()=>{
+  for (const key of ['3.plan','3.exit.gpt','3.exit.gemini','3.exit','gpt','gemini']) {
+    assert.equal(collabTarget(key),'#collab/reviews');
+  }
+  context.location.hash='#collab/reviews';
+  assert.equal(vm.runInContext('collabRoute()',context),true);
+  const record={stage:'plan',round:1,verdict:'PASS',reports:{gpt:{attempt:1},gemini:{attempt:2}}};
+  const view={collab:{reviews:[record],round:1},nodes:[
+    {id:'3.plan',progress:{verdict:'PASS'}},{id:'3.plan.gpt',attempt:1},{id:'3.plan.gemini',attempt:2},
+  ]};
+  assert.equal(context.currentReview(view,'plan'),record);
+  assert.equal(context.currentReview(view,'exit'),undefined);
+  view.nodes[2].attempt=3;
+  assert.equal(context.currentReview(view,'plan'),undefined);
+  view.nodes[2].attempt=2;
+  view.collab.round++;
+  assert.equal(context.currentReview(view,'plan'),undefined);
+});
+
+test('双审回放在方案失败时停在构建前，出口失败时重新评审并重新仿真',()=>{
+  const view={collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:2},{round:3}],reviews:[
+    {stage:'plan',round:1,verdict:'FAIL'},
+    {stage:'plan',round:2,verdict:'PASS'},{stage:'exit',round:2,verdict:'FAIL'},
+    {stage:'plan',round:3,verdict:'PASS'},{stage:'exit',round:3,verdict:'PASS'},
+  ]},loops:[4,10].map(length=>({kind:'repair',closed:true,steps:Array(length)}))};
+  const {rounds,returns}=context.pairedReplay(view);
+  assert.equal(rounds.filter(r=>r['3.plan.gemini'] && r['3.plan.gpt']).length,3);
+  assert.equal(rounds.filter(r=>r['3.exit.gemini'] && r['3.exit.gpt']).length,2);
+  assert.equal(rounds.filter(r=>r['3.4']).length,2);
+  assert.equal(rounds[returns[0].start-1]['3.plan'],'deciding');
+  assert.equal(rounds[returns[1].start-1]['3.exit'],'deciding');
+  assert.equal(rounds[returns[1].end]['3.exit'],'deciding');
+});
+
+test('双审卡片显示两席各自的模型、任务和同一条款的两条反馈',()=>{
+  const el = (tag,cls,text='')=>({
+    tag,cls,text,dataset:{},children:[],append(...items){this.children.push(...items);},
+  });
+  const dom = {el,journeyLink:(url,text)=>({...el('a','',text),url})};
+  vm.runInNewContext(fs.readFileSync(__dirname+'/collab.js','utf8'),dom);
+  const record={round:1,stage:'exit',verdict:'FAIL',reports:{
+    gpt:{attempt:4,verdict:'FAIL',model:'actual-gpt'},gemini:{attempt:2,verdict:'FAIL',model:'actual-gemini'},
+  },issues:['gpt','gemini'].map(reviewer=>({
+    reviewer,requirement_id:'SPEC-001',check_ids:['CHK-001'],suggested_side:'both',
+    problem:reviewer+' 的问题',action:'补充断言',
+  }))};
+  const view={nodes:[{id:'3.exit.gpt'},{id:'3.exit.gemini'}]};
+  const card = dom.pairCard(view,'exit',record);
+  assert.equal(card.children.filter(c=>c.cls==='pair-issue').length,2);
+  const rendered=JSON.stringify(card);
+  for (const part of ['actual-gpt','actual-gemini','#agents/3.exit.gpt-a4','#agents/3.exit.gemini-a2',
+    'SPEC-001','CHK-001','gpt 的问题','gemini 的问题','补充断言','未通过']) assert.ok(rendered.includes(part));
+});
+
 test('领取信息按批次和账本编号关联，不能把建议侧或收件方当作负责人',()=>{
   const base = {issue_id:'I1',ledger_ids:['I1','I2'],suggested_side:'design'};
   const pool = [

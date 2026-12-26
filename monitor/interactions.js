@@ -16,10 +16,10 @@ function createInbox() {
     '3.1':'2.6', '3.2':'2.6', '3.3':'3.1', '3.4':'3.1', '3.5.debug':'3.4', '3.5.audit':'3.4', '3.5':'3.4', '4':'3.5',
   };
   let feed, pending = false, chosen = null, type = 'all', version = '', error = '';
-  const step = key => ['2.3.judge','3.5.debug','3.5.audit'].includes(key) ? key : key.split('.').slice(0, 2).join('.');
+  const step = key => pairedTask(key) || ['2.3.judge','3.5.debug','3.5.audit'].includes(key) ? key : key.split('.').slice(0, 2).join('.');
   const title = key => names[key] || data.nodes.find(n => n.id === step(key))?.title || key;
   const role = key => key === 'system' || key === 'inputs' ? title(key) : stepLabel(step(key)) + ' ' + title(key);
-  const isReview = row => isCollaborative(data.flow) ? ['3.5.debug','3.5.audit'].includes(row.task) :
+  const isReview = row => isCollaborative(data.flow) ? pairedTask(row.task) || ['3.5.debug','3.5.audit'].includes(row.task) :
     ['review','decision','reuse'].includes(row.kind) || ['2.3.judge','2.6'].includes(row.step);
   const time = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
 
@@ -108,12 +108,14 @@ function createInbox() {
     if (isCollaborative(data.flow) && row.kind === 'decision') {
       if (row.task === '2.units') return [role(src.includes('3.5') ? '3.5' : '2.split'),role(row.task),Math.max(0,src.length-1)];
       if (row.task === '3.sync') return ['设计与验证双方',role(row.task),0];
+      if (pairedTask(row.task)) return ['GPT 与 Gemini',role(row.task),0];
       const source = ['3.5.audit','3.5.debug','3.4','3.3'].find(key=>src.includes(key)) || 'system';
       return [role(source),role(row.task),Math.max(0,src.length-1)];
     }
     if (row.kind === 'decision') return [role(data.flow === 'dual' ? '3.5.check' : row.step), '调度器', 0];
     const match = src.find(key => step(key) === filter.value && filter.value !== row.step);
-    const primary = isCollaborative(data.flow) && row.task === '3.3' ? '3.sync' :
+    const primary = isCollaborative(data.flow) && row.task === '3.3' ? (src.includes('3.plan') ? '3.plan' : '3.sync') :
+      pairedTask(row.task) ? (row.task.startsWith('3.plan') ? '3.sync' : '3.5') :
       isCollaborative(data.flow) && ['3.1','3.2'].includes(row.task) ?
       (src.includes('3.sync') ? '3.sync' : data.flow==='hierarchical' ? '2.units' : 'inputs') :
       data.flow === 'dual' && ['3.1','3.2'].includes(row.task) ? '2.3.confirm' :
@@ -152,6 +154,7 @@ function createInbox() {
       if (row.task === '2.split') return '拆分模块并分配需求与集成场景';
       if (row.task === '2.units') return '并行调度子模块协作与审查';
       if (row.task === '3.sync') return '第 '+row.round+' 轮同步';
+      if (pairedTask(row.task)) return '第 '+row.round+' 轮'+pairTitles[row.task.split('.')[1]];
       if (row.task === '3.5') return '核对验收条件';
       if (row.task === '3.5.debug') return '独立只读分析失败证据';
       if (row.task === '3.5.audit') return '对照 SPEC 核查设计与验证';
@@ -240,7 +243,9 @@ function createInbox() {
     if (row.result) detail.append(el('p','verdict','处理结果　' + row.result));
     else if (row.expected.length) detail.append(el('p','expected','需提交　' + row.expected.join('、')));
     if (row.exchange) detail.append(exchangeEntry(row.exchange));
-    if (row.task==='3.5.audit') {
+    if (pairedTask(row.task) || row.materials.some(m=>m.feedback && pairedTask(m.source))) {
+      detail.append(journeyLink('#collab/reviews','查看双模型评审与反馈'));
+    } else if (row.task==='3.5.audit') {
       const record = data.collab.audits?.find(a=>a.attempt===row.attempt && a.round===row.round);
       if (record) detail.append(journeyLink(auditRoute(record.attempt),'查看本次功能点审查与证据'));
     } else if (['2.split','2.units'].includes(row.task)) {

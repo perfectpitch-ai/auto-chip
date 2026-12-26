@@ -91,7 +91,9 @@ def request(data):
     if fmt["type"] == "json_schema":
         schema = fmt.get("schema")
         _require(isinstance(schema, dict) and schema)
-        instructions += ("\n你是独立评审。仅用提供的工具只读检查 /input 授权材料，不改写文件。"
+        instructions += ("\n你是独立评审。仅用提供的工具只读检查 /input 授权材料，不改写工程或输入。"
+                         "若 /input/task.json 的 outputs 为空，严禁写文件。若指定交付报告，"
+                         "用 exec_command 将报告写入 /outbox 下指定路径，并在 artifacts 列出。"
                          "工具调用结束后，最终回复只输出符合以下 Schema 的 JSON 对象，"
                          "不加 Markdown 围栏、前后说明或思维过程。\n"
                          + json.dumps(schema, ensure_ascii=False, separators=(",", ":"), allow_nan=False))

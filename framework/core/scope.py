@@ -132,7 +132,7 @@ def view(baseline, task):
     if baseline.get('flow') in ('dual','collab','hierarchical'):
         if task['id'] in ('3.1','2.split'):
             return {'scope/design.json':baseline['design_scope_sha']}
-        if task['id'] in ('3.2','3.5.debug','3.5.audit'):
+        if task['id'] in ('3.2','3.5.debug','3.5.audit') or task.get('role_type') in ('collab_plan_review','collab_exit_review'):
             return {'scope/approved.json':baseline['scope_sha']}
     if task['id'] in ('2.1','2.3.offer') or group=='2.4':
         return {'scope/design.json':baseline['design_scope_sha']}

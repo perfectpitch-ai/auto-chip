@@ -32,8 +32,7 @@ def _agent(block, owner, state, task, payload, manifest):
         agent_runner.require_probe(owner, FRAMEWORK, baseline)
         agent_runner._check_workspace(block, state, task)
     config = agent_runner.task_config(baseline, task)
-    reviewer = (agent_runner.independent(task) and task["kind"] == "review"
-                and "reviewer_models" in config)
+    reviewer = agent_runner.strict_reviewer(config, task)
     key = agent_auth.credential(baseline, block=owner, reviewer_model=config["model"] if reviewer else None)
     if key is None:
         # The worker runs from framework/, but legacy auth files may be relative to the CLI.

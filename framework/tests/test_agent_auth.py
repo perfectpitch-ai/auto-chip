@@ -34,6 +34,9 @@ class AgentAuthTests(unittest.TestCase):
         Controller(self.block, FRAMEWORK).initialize("auth-test")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 合成测试。")
         directory = self.block / "config"
+        # These fixtures exercise a single-model local Docker deployment.
+        workflow = directory / "workflow.yaml"
+        write_config(workflow, dict(read_config(workflow), paired_reviews=False))
         project = read_config(directory / "project.yaml")
         project.update(max_agent_calls=50, max_storage_bytes=100_000_000)
         write_config(directory / "project.yaml", project)

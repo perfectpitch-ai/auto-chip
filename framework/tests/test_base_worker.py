@@ -114,6 +114,8 @@ class WorkerTest(unittest.TestCase):
         invoke("init", "--name", "synthetic", "--flow", "collab")
         (self.block/"inputs/BlockSPEC.md").write_text("SPEC-001 合成控制测试。")
         config = self.block/"config"
+        workflow = config/"workflow.yaml"
+        a.write_config(workflow, dict(a.read_config(workflow), paired_reviews=False))
         project = a.read_config(config/"project.yaml")
         a.write_config(config/"project.yaml", dict(project, max_agent_calls=20, max_storage_bytes=100_000_000))
         image = "fixture@sha256:" + "a"*64

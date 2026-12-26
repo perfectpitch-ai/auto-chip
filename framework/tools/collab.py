@@ -31,13 +31,23 @@ def _unique(pairs):
 
 def read(path, limit=MAX_LIVE):
     """通过同一描述符验证与限量读取。不能让 FIFO 等特殊文件挂住调度器。"""
-    folder = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    # 中继可能在 open 和 fstat 之间原子替换 live.json。旧描述符的链接数
+    # 此时为零，重新打开新版本。其他文件及多链接文件仍按原规则拒绝。
+    for attempt in range(3):
+        folder = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+        finally:
+            os.close(folder)
+        try:
+            info = os.fstat(fd)
+        except OSError:
+            os.close(fd)
+            raise
+        if info.st_nlink or path.name != 'live.json' or attempt == 2:
+            break
+        os.close(fd)
     try:
-        fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
-    finally:
-        os.close(folder)
-    try:
-        info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
             raise ValueError('需要未链接且大小合规的普通文件')
         with os.fdopen(fd, 'rb', closefd=False) as stream:

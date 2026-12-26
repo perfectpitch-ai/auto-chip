@@ -19,6 +19,9 @@ RECORD = re.compile(r"documents/(?:设计|验证)(?:修复记录|实现问题清
 
 def _reason(loop, dual=False):
     kind = loop.row["kind"]
+    if loop.row.get("origin") in ("plan", "exit"):
+        title = collab.REVIEW_GATES["3." + loop.row["origin"]]
+        return f"{title}未通过，双方收到合并反馈"
     if "batch_id" in loop.row:
         issues = {key for ids in loop.origins["3.5"]["batches"].values() for key in ids}
         label = "审查批次" if loop.row.get("origin") == "audit" else "批次"
@@ -58,7 +61,7 @@ def _verdict(entries, dual=False):
         else:
             title = interactions._decision(entry, dual) or ("进入验证侧归因" if dual else "进入评审")
         counts = entry.get("counts") or {}
-        if not dual and counts and source in loops.REVIEWS:
+        if not dual and counts and source in loops.REVIEWS and source not in collab.REVIEW_GATES:
             passed = counts.get("ready" if source == "3.5" else "approve", 0)
             title += f" · 通过票 {passed}/{sum(counts.values())}"
         parts.append((source + " " if len(entries) > 1 else "") + title)
@@ -215,7 +218,7 @@ class Comparisons:
         # 限定在本轮起点和同组返回裁决。全局账本变化只说明开闭，不能决定归属。
         links = {}
         batch = loop.row.get("batch_id")
-        if batch:
+        if batch and "3.5" in loop.origins:
             # 账本 dispatches 存批次号。实际接收任务以各次启动快照中的批次号和问题号为准。
             label = "功能点审查问题" if loop.row.get("origin") == "audit" else "批次问题"
             for ids in loop.origins["3.5"]["batches"].values():

@@ -128,6 +128,15 @@ class SyntheticBackend:
                 content=json.dumps(dict(issues=[issue], deferred=[]))
             elif collab and name=='contracts/spec-audit.json':
                 content=json.dumps(self._spec_audit(base/'input'))
+            elif task['role_type'] in ('collab_plan_review', 'collab_exit_review'):
+                matrix=read_json(base/'input/contracts/acceptance.json')
+                refs=['docs/详细设计方案.md#L5','docs/验证方案.md#L5',
+                      'engineering/design/dut.sv#L3','engineering/verification/dut.sv#L4']
+                if task['role_type']=='collab_exit_review':
+                    refs+=['contracts/spec-audit.json#L1','evidence/regression.json#L1']
+                content=json.dumps(dict(task_id=task['id'],attempt=task['attempt'],basis_hash=task['basis_hash'],
+                                        verdict='PASS',summary='合成核查，仅测试流程',issues=[],evidence_refs=refs,
+                                        coverage={r['id']:r['checks'] for r in matrix['requirements']}))
             elif name.startswith('docs/'):
                 headings=read_json(F/'templates/sections.json')[Path(name).stem]
                 cited = reference if collab else 'REQ-001'

@@ -14,6 +14,34 @@ import server
 
 
 class CollabTests(unittest.TestCase):
+    def test_paired_history_and_incomplete_or_unconfirmed_receipts(self):
+        tasks = {key: dict(status="DONE", verdict="PASS", attempt=2) for key in collab.REVIEW_STEPS}
+        reports = {name: dict(task_id="3.plan." + name, attempt=2, verdict="PASS", issues=[])
+                   for name in collab.REVIEWERS}
+        row = dict(stage="plan", round=3, verdict="PASS", reports=reports, issues=[])
+        state = dict(flow="collab", tasks=tasks, collab=dict(round=3, reviews=[row]))
+        self.assertEqual(collab.progress(state, "3.plan", "DONE")["verdict"], "PASS")
+        reports["gemini"]["verdict"] = "FAIL"
+        self.assertEqual(collab.progress(state, "3.plan", "DONE")["verdict"], "FAIL")
+        reports["gemini"].update(attempt=3, verdict="PASS")
+        self.assertIsNone(collab.progress(state, "3.plan", "DONE")["verdict"])
+        tasks["3.plan.gemini"].update(attempt=3, status="PENDING")
+        self.assertIsNone(collab.progress(state, "3.plan", "DONE")["verdict"])
+        tasks["3.plan.gemini"].update(status="DONE")
+        state["collab"]["round"] += 1
+        self.assertIsNone(collab.progress(state, "3.plan", "DONE")["verdict"])
+        for change in (dict(status="unverified"), dict(completed=0), dict(actual_model="other"),
+                       dict(source="self_report"), dict(error="timeout")):
+            audit = dict(source="gateway_https_responses", requests=1, completed=1, status="confirmed",
+                         expected_model="gpt-fixture", actual_model="gpt-fixture")
+            tasks["3.plan.gpt"]["record"] = dict(model_audit=dict(audit, **change))
+            self.assertIsNone(collab.progress(state, "3.plan.gpt", "DONE")["model"])
+        del reports["gpt"]
+        self.assertEqual(collab.summary(state)["reviews"], [])
+        for legacy in (dict(state, flow="hierarchical"), dict(state, tasks={"3.sync": {}})):
+            self.assertNotIn("reviews", collab.summary(legacy))
+            self.assertNotIn("3.plan", collab.steps(legacy))
+
     def test_live_only_for_current_author_round_and_nondecreasing_sequence(self):
         saved = dict(round=2, batch_id="B1", seq=5, events=[], pool=[], board={}, blocked=[])
         state = dict(flow="collab", status="RUNNING", run_id="test", epoch=1,
@@ -98,6 +126,10 @@ class CollabTests(unittest.TestCase):
             project.write_text("{}")
             view = server.snapshot(block)
             self.assertEqual(view["flow"], "collab")
+            self.assertIn("3.plan", [n["id"] for n in view["nodes"]])
+            workflow = block / "config/workflow.yaml"
+            workflow.write_text("paired_reviews: false\n")
+            view = server.snapshot(block)
             self.assertEqual([n["id"] for n in view["nodes"]], list(collab.STEPS))
             self.assertFalse((block / "state").exists())
             project.write_text('{"assurance":{"multi_model":true}}')

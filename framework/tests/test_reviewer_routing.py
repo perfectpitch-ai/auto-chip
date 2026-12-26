@@ -89,6 +89,18 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual(effective["model"], "author")
         self.assertEqual(count, 9)
 
+    def test_classic_rejects_two_models_before_dispatch_or_rebase(self):
+        self.controller.start()
+        baseline = self.controller.state["baseline"]["hash"]
+        write_config(self.cli, dict(self.private, reviewer_models=["gpt-a", "gemini-b"]))
+        with self.assertRaisesRegex(NeedsHuman, "reviewer_models"):
+            self.controller.resume(accept_changes=True)
+        self.assertEqual(self.controller.state["baseline"]["hash"], baseline)
+        config = configs(self.block)["agents"]
+        for seat in ("2.4.r1", "2.5.r2", "3.5.r3"):
+            with self.subTest(seat=seat), self.assertRaisesRegex(NeedsHuman, "reviewer_models"):
+                agent_runner.task_config(config, self.state["tasks"][seat])
+
     def personal_home(self):
         env = patch.dict(os.environ, HOME=str(self.block.parent), clear=True)
         env.start()
@@ -433,10 +445,10 @@ class RoutingTests(unittest.TestCase):
         atomic_write(helper, "helper 1")
         schema = framework / "schemas/spec-audit.schema.json"
         atomic_write(schema, "schema 1")
-        for name in ("module-plan", "integration-tests", "integration-routing"):
+        for name in ("module-plan", "integration-tests", "integration-routing", "collab-review"):
             atomic_write(framework / ("schemas/" + name + ".schema.json"), "schema 1")
         builtins = ("plan_judge", "plan_auditor", "verification_check",
-                    "collab_design", "collab_verification", "collab_debug", "collab_audit", "module_planner")
+                    "collab_design", "collab_verification", "collab_debug", "collab_audit", "collab_plan_review", "collab_exit_review", "module_planner")
         for name in builtins:
             atomic_write(framework / ("roles/" + name + ".md"), name)
         config = dict(self.config, role_files={"design_plan": "roles/design.md"})

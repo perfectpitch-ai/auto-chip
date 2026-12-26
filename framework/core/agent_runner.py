@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import time
-from workflow.authorization import check_workspace as _check_workspace, independent
+from workflow.authorization import PAIRED_SEATS, check_workspace as _check_workspace, independent
 from . import agent_auth, agent_probe, plan_history
 from .agent_probe import require_probe
 from .artifacts import prepare, task_workspace, task_basis, task_key, collect, safe_file
@@ -66,25 +66,88 @@ def cli_command(config, session=None):
 def _isolated(state):
     cfg = state["baseline"]["configs"]
     policy = cfg["project"].get("assurance", {})
-    if policy.get("multi_model") and not cfg["agents"].get("reviewer_models"):
-        raise NeedsHuman("严格模式需在 config/cli.yaml 配置三种获准的 reviewer_models")
+    check_review_models(cfg, state.get("flow", "classic"))
     return "reviewer_models" in cfg["agents"] or policy.get("isolation", False)
+
+
+def _require_three(config):
+    names = config.get("reviewer_models")
+    if not isinstance(names, list) or len(names) != 3:
+        raise NeedsHuman("classic 独立多模型评审需要在 config/cli.yaml 配置三个不同的 reviewer_models")
+
+
+def check_review_models(cfg, flow, *, paired_reviews=False):
+    """按实际选中的流程检查席位数，命令行可覆盖 workflow.yaml 中的 flow。"""
+    config = cfg["agents"]
+    if cfg["project"].get("assurance", {}).get("multi_model") or (flow == "classic" and "reviewer_models" in config):
+        _require_three(config)
+    if paired_reviews:
+        paired_models(config)
+
+
+def paired_models(config):
+    """协作双审按模型系列选席，不依赖三席模板中的 Gemini 序号。"""
+    try:
+        pair = agent_auth.reviewer_pair(config.get("reviewer_models"))
+    except ValueError as exc:
+        raise HarnessError("双审需要在 config/cli.yaml 配置 reviewer_models，" + str(exc)) from exc
+    if not pair:
+        raise HarnessError("双审需要 reviewer_models 中至少一个 GPT 和唯一一个 Gemini，禁止用默认模型代替")
+    return pair
+
+
+def strict_reviewer(config, task):
+    """直接执行及宿主 worker 使用同一条凭据和身份核对规则。"""
+    return (task["id"] in PAIRED_SEATS or
+            (task.get("kind") == "review" and independent(task) and "reviewer_models" in config))
 
 
 def task_config(config, task):
     """先在完整基线上核对凭据，再仅为本次评审选择模型，绝不改动基线。"""
-    if "reviewer_models" not in config or task["id"] == "3.5.check":
-        return config
-    match = re.fullmatch(r"(2\.4|2\.5|3\.5)\.r([123])", task["id"])
-    if not match and task.get("kind") != "review":
-        return config
-    if not match or task.get("kind") != "review" or task.get("review_group") != match[1]:
-        raise NeedsHuman("未能确定独立评审位，拒绝改用默认模型")
-    selected = dict(config, model=config["reviewer_models"][int(match[2])-1])
+    family = PAIRED_SEATS.get(task["id"])
+    if family:
+        if task.get("kind") != "agent":
+            raise NeedsHuman("双审任务类型不匹配")
+        model = paired_models(config)[family]
+    else:
+        if "reviewer_models" not in config or task["id"] == "3.5.check":
+            return config
+        match = re.fullmatch(r"(2\.4|2\.5|3\.5)\.r([123])", task["id"])
+        if not match and task.get("kind") != "review":
+            return config
+        if not match or task.get("kind") != "review" or task.get("review_group") != match[1]:
+            raise NeedsHuman("未能确定独立评审位，拒绝改用默认模型")
+        _require_three(config)
+        model = config["reviewer_models"][int(match[2])-1]
+    selected = dict(config, model=model)
     # 仅在已核对的评审路由上转换协议，不改变其他角色或重试时自动切换。
     if (config.get("api_base_url"), selected["model"]) == ("https://ppaibb.space/v1", "gemini-4-neon"):
         selected["reviewer_wire_api"] = "chat_completions"
     return selected
+
+
+def _confirmed(config, audit):
+    return (config.get("runtime") == "singularity"
+            and audit.get("source") == "gateway_https_" + config.get("reviewer_wire_api", "responses")
+            and not audit.get("error")
+            and audit.get("requested_model") == config["model"]
+            and audit.get("actual_model") == agent_auth.expected_model(config)
+            and type(audit.get("requests")) is int and audit["requests"] > 0
+            and type(audit.get("completed")) is int and audit["requests"] == audit["completed"])
+
+
+def check_paired_identity(state, task):
+    """汇总和交付时从锁定的收据复核身份，不能仅信任报告自述。"""
+    baseline = state["baseline"]["configs"]["agents"]
+    if task["id"] not in PAIRED_SEATS:
+        raise HarnessError("不是已授权的协作双审任务")
+    config = task_config(baseline, task)
+    audit = (task.get("record") or {}).get("model_audit") or {}
+    if (not isinstance(audit, dict) or audit.get("strict") is not True
+            or audit.get("status") != "confirmed" or not isinstance(audit.get("probe"), str)
+            or not re.fullmatch("[0-9a-f]{64}", audit["probe"])
+            or not _confirmed(config, audit)):
+        raise HarnessError("双审缺少已确认的模型身份或隔离记录 " + task["id"])
 
 
 def _audit_job(state, task, config, record):
@@ -102,16 +165,11 @@ def _audit_job(state, task, config, record):
     if record["exit_code"]:
         audit["error"] = audit.get("error") or "agent_exit_" + str(record["exit_code"])
         raise NeedsHuman("Agent 执行失败，请核对私有作业日志及模型调用记录")
-    expected_source = "gateway_https_" + config.get("reviewer_wire_api", "responses")
-    confirmed = (audit.get("source") == expected_source and not audit.get("error")
-                 and reported.get("requested_model") == config["model"]
-                 and audit.get("actual_model") == agent_auth.expected_model(config)
-                 and type(audit.get("requests")) is int and audit["requests"] > 0
-                 and type(audit.get("completed")) is int and audit["requests"] == audit["completed"])
-    if audit["strict"]:
-        if not confirmed:
-            audit["error"] = audit.get("error") or "missing_gateway_identity"
-            raise NeedsHuman("评审模型身份缺失或不一致，暂停评审，不使用替代模型")
+    confirmed = reported.get("requested_model") == config["model"] and _confirmed(config, audit)
+    if audit["strict"] and not confirmed:
+        audit["error"] = audit.get("error") or "missing_gateway_identity"
+        raise NeedsHuman("评审模型身份缺失或不一致，暂停评审，不使用替代模型")
+    if audit["strict"] and task["kind"] == "review":
         for other in state["tasks"].values():
             if (other["id"] != task["id"] and other.get("kind") == "review"
                     and other.get("review_group") == task["review_group"] and other.get("status") == "DONE"):
@@ -180,8 +238,7 @@ def execute_prepared(state, config, key, record_path, base, outbox, scope):
 def run(block, framework, state, task, *, owner=None):
     baseline = state["baseline"]["configs"]["agents"]
     config = task_config(baseline, task)
-    standalone = independent(task)
-    strict = standalone and task.get("kind") == "review" and "reviewer_models" in config
+    strict = strict_reviewer(config, task)
     task["model_audit"] = dict(requested_model=config.get("model"), actual_model=None,
                                expected_model=agent_auth.expected_model(config) if config.get("model") else None,
                                strict=strict, status="unavailable")
@@ -281,7 +338,7 @@ def _preflight(config, agent, *, block=None, reviewer_model=None):
         errors.append("需确认专用网络的出口限制，不能直接开放宿主网络")
     if agent:
         if "reviewer_models" in config and runtime != "singularity":
-            errors.append("三模型评审需要可核验响应身份的 Fastone 宿主代理，直连模式不可用")
+            errors.append("多模型评审需要可核验响应身份的 Fastone 宿主代理，直连模式不可用")
         if network == "none":
             errors.append("Codex 需要已审查的模型服务网络")
         if not config.get("model") and config.get("auth_mode") != "config":
@@ -545,6 +602,13 @@ def execute_parallel(ctx, tasks, refill=None):
     def reserve(batch):
         failures = []
         reserved = []
+        if len(batch) == 2 and all(t['id'] in PAIRED_SEATS for t in batch):
+            # Do not spend the last call on half a pair. Recovery of an already
+            # charged job remains possible without a second reservation.
+            budget = ctx.state['baseline']['configs']['project']['max_agent_calls']
+            need = sum(t.get('charged_attempt') != t['attempt'] for t in batch)
+            if need and (budget is None or ctx.state['counters']['agent_calls'] + need > budget):
+                return [], [(t, None, 'Agent 调用预算不足以同时运行两位评审') for t in batch]
         for task in batch:
             try:
                 _reserve(ctx, task, checked_groups=checked_groups)

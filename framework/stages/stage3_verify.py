@@ -182,7 +182,7 @@ def repair_batches(ctx, batches, gate, manual_feedback=None):
     return True
 
 
-def freeze_delivery(ctx,item):
+def freeze_delivery(ctx,item, *, submission_hash=None):
     # Freeze the actual container tool entry and configured adapter sources
     # along with engineering, so delivery does not point to a mutable host script.
     ctx.artifact('replay/tool_driver.py',(ctx.framework/'tools/tool_driver.py').read_bytes(),item)
@@ -195,7 +195,7 @@ def freeze_delivery(ctx,item):
         '只读挂载本目录到 /harness-tools、adapters/ 到 /adapters，冻结工程到 /source，\n'
         '对应 evidence/raw/ 中的 job.json 到 /job/job.json；创建新可写 /work。\n'
         '镜像、网络和资源配置见 replay.json。工具重放生成新结果，不改本交付验收结论。\n',item)
-    ctx.complete(item)
+    ctx.complete(item, submission_hash)
     ctx.state['approved_snapshot']=a.freeze_manifest(ctx.block,ctx.state)
 
 

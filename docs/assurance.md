@@ -1,6 +1,6 @@
 # 严格验收与独立评估
 
-用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时 `--flow collab`、`--flow hierarchical`、`--flow dual` 均会被拒绝。普通新 Block 默认使用 `collab`，通过执行门槛后另有一次独立功能点审查。该审查采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
+用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时 `--flow collab`、`--flow hierarchical`、`--flow dual` 均会被拒绝。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 与 Gemini 双审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
 
 ## 启用
 

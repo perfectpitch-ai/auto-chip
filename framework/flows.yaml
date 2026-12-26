@@ -25,11 +25,13 @@ collab:
   - loop:
       - parallel: authors
       - sync
+      - parallel: plan_pair
       - eda
       - switch:
           FAIL: debug
           PASS: audit
       - resolve
+      - parallel: exit_pair
   - delivery
 
 hierarchical:
@@ -250,3 +252,35 @@ handoffs:
       contracts/spec-audit.json:
         format: json
         schema: spec-audit
+
+  - flows: [collab]
+    from: "3.plan.gpt"
+    to: "3.plan"
+    files:
+      contracts/3.plan.gpt.json:
+        format: json
+        schema: collab-review
+
+  - flows: [collab]
+    from: "3.plan.gemini"
+    to: "3.plan"
+    files:
+      contracts/3.plan.gemini.json:
+        format: json
+        schema: collab-review
+
+  - flows: [collab]
+    from: "3.exit.gpt"
+    to: "3.exit"
+    files:
+      contracts/3.exit.gpt.json:
+        format: json
+        schema: collab-review
+
+  - flows: [collab]
+    from: "3.exit.gemini"
+    to: "3.exit"
+    files:
+      contracts/3.exit.gemini.json:
+        format: json
+        schema: collab-review
