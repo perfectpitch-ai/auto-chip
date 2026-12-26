@@ -15,6 +15,8 @@ def fingerprint(config, framework):
     root = Path(framework)
     files = ["AGENTS.md", "flows.yaml", RTL_GUIDE, "roles/plan_judge.md", "roles/plan_auditor.md", "roles/verification_check.md",
              "roles/collab_design.md", "roles/collab_verification.md", "roles/collab_debug.md",
+             "roles/collab_criteria.md", "roles/collab_mutants.md", "schemas/criteria.schema.json",
+             "schemas/mutants.schema.json", "schemas/scenario-map.schema.json",
              "roles/collab_plan_review.md", "roles/collab_exit_review.md", "schemas/collab-review.schema.json",
              "roles/collab_audit.md", "schemas/spec-audit.schema.json", "tools/collab.py",
              "roles/module_planner.md", "schemas/module-plan.schema.json",

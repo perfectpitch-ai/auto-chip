@@ -13,6 +13,12 @@ PLANS = {'docs/详细设计方案.md', 'docs/验证方案.md'}
 CODE = {'.sv', '.svh', '.v', '.vh', '.vhd', '.vhdl', '.py', '.cc', '.cpp', '.c', '.h'}
 MATRIX = 'contracts/acceptance.json'
 REGRESSION = 'evidence/regression.json'
+SEVERITY = {'spec_conflict': 'P0', 'missing_function': 'P0', 'missing_check': 'P1',
+            'unexecutable': 'P1', 'empirical': 'P1', 'enhancement': 'P2'}
+
+
+def blocking(issue):
+    return issue['category'] not in ('enhancement', 'empirical')
 
 
 def _lines(store, available, report):
@@ -76,7 +82,7 @@ def validate(block, state, task, value):
     if (value['task_id'] != task['id'] or value['attempt'] != task['attempt']
             or value['basis_hash'] != task['basis_hash'] or value['basis_hash'] != a.task_basis(state, task)):
         raise a.HarnessError('评审任务、尝试或材料版本不匹配')
-    if not value['summary'].strip() or (value['verdict'] == 'PASS') != (not value['issues']):
+    if not value['summary'].strip() or (value['verdict'] == 'FAIL') != any(map(blocking, value['issues'])):
         raise a.HarnessError('评审缺少结论说明或结论与问题清单不一致')
 
     store = a.Store(block)
@@ -106,7 +112,20 @@ def validate(block, state, task, value):
 
     anchors = ({r['id']: r['lines'] for r in read('scope/approved.json')['requirements']
                 if r['kind'] == 'required'} if 'scope/approved.json' in available else {})
+    scenarios = {s['id']: s['requirement_id'] for s in read('contracts/criteria.json')['scenarios']}
+    mapped = {s['id']: s['check_id'] for s in read('contracts/scenario-map.json')['scenarios']}
+    if task['id'].startswith('3.exit.'):
+        if not read('evidence/scenarios.json')['passed'] or any(
+                r['status'] != 'KILLED' for r in read('evidence/mutation.json')['results']):
+            raise a.HarnessError('出口前必测场景和变异必须完成')
     for issue in value['issues']:
+        category, sid = issue['category'], issue['scenario_id']
+        if (issue['severity'] != SEVERITY[category]
+                or category == 'empirical' and not task['id'].startswith('3.plan.')):
+            raise a.HarnessError('评审级别与分类不符，出口不得留下待实测疑点')
+        if ((not sid and not blocking(issue)) or sid and
+                (scenarios.get(sid) != issue['requirement_id'] or mapped.get(sid) not in issue['check_ids'])):
+            raise a.HarnessError('评审须关联对应的冻结场景与检查')
         req, checks = issue['requirement_id'], issue['check_ids']
         if (req not in matrix or len(set(checks)) != len(checks)
                 or not set(checks).issubset(matrix[req]['checks'])):

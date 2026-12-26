@@ -222,14 +222,25 @@ def stimulus_digest(lines, config, seed):
 
 
 def check_results(log, expected, profile=None):
+    return check_events(markers(log, "simulate"), expected, profile)
+
+
+def check_events(events, expected, profile=None, *, partial=False):
+    """同一标记协议用于完整回归与变异时由首个失败检查终止的仿真。"""
     results = {}
     witnesses = set()
-    events = markers(log, "simulate")
+    scenarios = set()
     if profile is not None:
         profile["stimulus_sha256"] = stimulus_digest(events, profile["config"], profile["seed"])
         profile["stimulus_log"] = "vcs/simulate.log"
     for line in events:
         if profile is not None and line.startswith(("HARNESS_RUN ", "HARNESS_STIMULUS ")):
+            continue
+        scenario = re.fullmatch(rf"HARNESS_SCENARIO (SC-[0-9]{{3,6}}) ({ID}) [1-9][0-9]{{0,18}}", line)
+        if scenario:
+            if scenario[2] not in expected or scenario[1] in scenarios:
+                raise Failure("unknown checker or duplicate HARNESS_SCENARIO", "INVALID_EVIDENCE")
+            scenarios.add(scenario[1])
             continue
         witness = re.fullmatch(rf"HARNESS_WITNESS ({ID}) ({ID}) [1-9][0-9]{{0,18}}", line)
         if witness:
@@ -241,7 +252,7 @@ def check_results(log, expected, profile=None):
         if not match or match[1] in results:
             raise Failure("unexpected or duplicate regression marker", "INVALID_EVIDENCE")
         results[match[1]] = match[2]
-    if not expected or set(results) != set(expected):
+    if not expected or set(results) - set(expected) or (not partial and set(results) != set(expected)):
         raise Failure("regression checker IDs do not match required_checks", "INSUFFICIENT_EVIDENCE")
     return results
 
@@ -472,6 +483,11 @@ class Adapter:
             status = "FAIL" if isinstance(exc, Failure) and kind != "LICENSE_ERROR" else "INFRA_ERROR"
             self.result.update(status=status, reason=str(exc), error_kind=kind)
             self.result["checks"].append(dict(id="VCS-ADAPTER-ERROR", status="FAIL", evidence=list(self.evidence)))
+            # A fail-fast TB does not produce completed.json. Bind the negative
+            # result to the staged mutant and its logs without claiming coverage.
+            if kind == "BEHAVIOR_FAILURE" and self.tool == "simulate" and job.get("mutation_id"):
+                self.result["checks"][-1]["evidence"].append("vcs/mutation.json")
+                save(self.run_dir / "mutation.json", self.receipt(self.run_dir, None, self.commands, self.result))
         save(self.run_dir / "commands.json", self.commands)
         return self.result
 

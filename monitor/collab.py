@@ -5,6 +5,7 @@ import re
 
 FLOWS = ("collab", "hierarchical")
 UNIT_STEPS = {"2.split": "模块拆分", "2.units": "子模块协作"}
+ASSURANCE_STEPS = {"2.criteria": "必测场景", "3.mutants": "变异方案", "3.mutation": "变异测试"}
 STEPS = {
     "1": "统一输入检查", "3.1": "设计 Agent", "3.2": "验证 Agent", "3.sync": "双方 Ready",
     "3.3": "构建与自检", "3.4": "仿真与回归", "3.5.debug": "Debug Agent",
@@ -18,6 +19,9 @@ REVIEW_STEPS = {key: REVIEWERS[name] + (" 评审" if key.startswith("3.plan.") e
                 for key, name in REVIEW_SEATS.items()}
 REVIEW_STEPS.update(REVIEW_GATES)
 GOALS = {
+    "2.criteria": "按批准的原文范围冻结必测场景，明确激励、判据和高风险变异目标。",
+    "3.mutants": "对照本轮场景与验证映射，选择可独立复现的 RTL 变异，覆盖评审要求的实测反例。",
+    "3.mutation": "逐项对变异版 RTL 重跑验证，核对对应检查器是否检出错误。",
     "2.split": "依据 SPEC 拆分子模块，明确接口、各模块的需求和顶层集成场景。",
     "2.units": "并行调度各子模块的设计、验证和审查，全部通过后交给顶层集成。",
     "3.1": "根据 SPEC 和双方留言编写或修订设计方案与 RTL，说明本轮进展并提交 Ready 状态。",
@@ -32,6 +36,9 @@ GOALS = {
        for key, title in REVIEW_GATES.items()},
 }
 OUTPUTS = {"contracts/module-plan.json": "模块拆分方案",
+           "contracts/criteria.json": "必测场景清单",
+           "contracts/scenario-map.json": "场景与检查映射",
+           "contracts/mutants.json": "变异测试方案",
            "contracts/integration-tests.json": "集成场景与检查映射",
            "integration/routing.json": "集成问题修复去向",
            "contracts/design-sync.json": "设计侧留言与 Ready 状态",
@@ -62,6 +69,12 @@ def paired(state):
     return state.get("paired_reviews") is True
 
 
+def assured(state):
+    if state.get("run_id") or state.get("tasks"):
+        return state.get("flow") == "collab" and ASSURANCE_STEPS.keys() <= state.get("tasks", {}).keys()
+    return paired(state)
+
+
 def goal(state, key, default=None):
     if paired(state):
         if key == "3.sync":
@@ -80,6 +93,10 @@ def steps(state):
         for gate, before in (("3.plan", "3.3"), ("3.exit", "4")):
             pos = keys.index(before)
             keys[pos:pos] = [*(f"{gate}.{name}" for name in REVIEWERS), gate]
+    if assured(state):
+        keys.insert(1, "2.criteria")
+        pos = keys.index("3.4") + 1
+        keys[pos:pos] = ["3.mutants", "3.mutation"]
     if (state.get("run_id") or state.get("tasks")) and "3.5.audit" not in state.get("tasks", {}):
         keys.remove("3.5.audit")
     return keys
@@ -116,6 +133,25 @@ def model_name(value):
         return value
 
 
+def _nonblocking(item, stage):
+    if not isinstance(item, dict) or not re.fullmatch(r"SC-[0-9]{3,6}", _text(item.get("scenario_id"))):
+        return False
+    classification = item.get("severity"), item.get("category")
+    return classification == ("P2", "enhancement") or (stage == "plan" and classification == ("P1", "empirical"))
+
+
+def _classification(item):
+    result = {}
+    if item.get("severity") in ("P0", "P1", "P2"):
+        result["severity"] = item["severity"]
+    if item.get("category") in ("spec_conflict", "missing_function", "missing_check",
+                                "unexecutable", "empirical", "enhancement"):
+        result["category"] = item["category"]
+    if re.fullmatch(r"SC-[0-9]{3,6}", _text(item.get("scenario_id"))):
+        result["scenario_id"] = item["scenario_id"]
+    return result
+
+
 def reviews(state):
     """仅展示汇总后可反馈的内容。原始证据、输入指纹和模型审计明细不出检查点。"""
     records = []
@@ -141,13 +177,49 @@ def reviews(state):
             hint = item.get("suggested_side")
             issues.append(dict(reviewer=item["reviewer"], requirement_id=_audit_id(item.get("requirement_id")),
                                check_ids=_ids(item.get("check_ids")), problem=_text(item.get("problem"), 1200),
-                               action=_text(item.get("action"), 800),
+                               action=_text(item.get("action"), 800), **_classification(item),
                                suggested_side=hint if hint in ("design", "verification", "both") else "unknown"))
-        passed = (row.get("verdict") == "PASS" and not row["issues"] and
-                  all(r["verdict"] == "PASS" and not reports[k].get("issues") for k, r in public.items()))
+        # 旧记录没有分级，任何问题都阻塞。新记录仍须同版两席通过。
+        passed = (row.get("verdict") == "PASS" and len(issues) == len(row["issues"])
+                  and all(_nonblocking(i, row["stage"]) for i in issues)
+                  and all(r["verdict"] == "PASS" and isinstance(reports[k].get("issues", []), list)
+                          and all(_nonblocking(i, row["stage"]) for i in reports[k].get("issues", []))
+                          for k, r in public.items()))
         records.append(dict(stage=row["stage"], round=rnd, verdict="PASS" if passed else "FAIL",
                             reports=public, issues=issues))
     return records
+
+
+def assurance(state):
+    """仅返回已汇总的门槛结果和问题数，不公开变异代码或原始失败日志。"""
+    return [dict(round=row["round"], stage=row["stage"], passed=row["passed"], failures=len(row["failures"]))
+            for row in state.get("collab", {}).get("assurance", [])
+            if isinstance(row, dict) and _number(row.get("round")) and row.get("stage") in ("scenarios", "mutation")
+            and type(row.get("passed")) is bool and isinstance(row.get("failures"), list)]
+
+
+def mutation_summary(state):
+    task = state.get("tasks", {}).get("3.mutation", {})
+    result = task.get("result")
+    if task.get("status") not in ("DONE", "WAITING") or not isinstance(result, dict):
+        return None
+    rows = result.get("results")
+    if not isinstance(rows, list) or not rows:
+        return None
+    counts = dict.fromkeys(("KILLED", "SURVIVED", "INVALID", "ERROR"), 0)
+    ids, missed = set(), []
+    for row in rows:
+        if not isinstance(row, dict) or not _audit_id(row.get("id")) or row["id"] in ids:
+            return None
+        status = row.get("status")
+        if status not in tuple(counts):
+            return None
+        ids.add(row["id"])
+        counts[status] += 1
+        if status == "SURVIVED":
+            missed.append(row["id"])
+    return dict(total=len(rows), detected=counts["KILLED"], missed=missed, invalid=counts["INVALID"],
+                errors=counts["ERROR"])
 
 
 def review_progress(state, key, status):
@@ -363,6 +435,7 @@ def summary(state, read=None):
             batches[-1]["origin"] = "audit"
     return dict(round=book.get("round", 1), messages=messages, batches=batches,
                 audits=audits(state), workspace=workspace(state, read),
+                **({"assurance": assurance(state)} if assured(state) else {}),
                 **({"reviews": reviews(state)} if paired(state) else {}))
 
 
@@ -377,6 +450,20 @@ def progress(state, key, status, space=None):
     detail = goal(state, key)
     if status == "WAITING":
         text = "等待人工处理"
+    elif key in ASSURANCE_STEPS:
+        text = {"2.criteria": "核对条款与判据", "3.mutants": "设计变异反例", "3.mutation": "检查错误检出能力"}[key]
+        if status == "DONE":
+            text = {"2.criteria": "已冻结必测场景", "3.mutants": "已提交变异方案", "3.mutation": "已执行"}[key]
+        elif status == "SKIPPED":
+            text = "未满足执行条件"
+        if key == "3.mutation":
+            result = mutation_summary(state)
+            if result:
+                text = f'检出 {result["detected"]}/{result["total"]}'
+                detail += (f' 漏检 {len(result["missed"])} 项，无效 {result["invalid"]} 项，'
+                           f'执行异常 {result["errors"]} 项。')
+                if result["detected"] != result["total"]:
+                    return dict(summary=text, detail=detail, verdict="FAIL")
     elif key in AUTHORS:
         label = "设计方案与 RTL" if key == "3.1" else "验证方案与 TB"
         received = task.get("pool_ids", task.get("issue_ids", []))

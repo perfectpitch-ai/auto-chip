@@ -18,6 +18,10 @@ const reviewParents = {
   '3.plan.gpt':['3.sync'], '3.plan.gemini':['3.sync'], '3.plan':['3.plan.gpt','3.plan.gemini'], '3.3':['3.plan'],
   '3.exit.gpt':['3.5'], '3.exit.gemini':['3.5'], '3.exit':['3.exit.gpt','3.exit.gemini'], '4':['3.exit'],
 };
+const assuranceParents = {
+  '2.criteria':['1'], '3.1':['2.criteria'], '3.2':['2.criteria'],
+  '3.mutants':['3.4'], '3.mutation':['3.mutants'], '3.5.audit':['3.mutation'],
+};
 const dualParents = {
   '2.1': ['1'], '2.2': ['1'], '2.3': ['2.1', '2.2'],
   '3.1': ['2.3'], '3.2': ['2.3'],
@@ -30,10 +34,11 @@ const parents = {
   ...legacyParents, '2.3.judge': ['2.3'], '2.4': ['2.3.judge'], '2.5': ['2.3.judge'],
   '2.6': ['2.4', '2.5'], '3.1': ['2.6'], '3.2': ['2.6'],
 };
-const single = ['1', '2.split', '2.units', '2.3', '2.3.judge', '2.6', '3.sync', '3.plan', '3.3', '3.4', '3.5.debug', '3.5', '3.exit', '4'];
+const single = ['1', '2.split', '2.units', '2.criteria', '2.3', '2.3.judge', '2.6', '3.sync', '3.plan',
+  '3.3', '3.4', '3.mutants', '3.mutation', '3.5.debug', '3.5', '3.exit', '4'];
 const settled = state => state === 'DONE' || state === 'REUSED';
 const hasAudit = snapshot => snapshot.nodes.some(n => n.id === '2.6');
-const authorRoles = ['planner','design','verification','debug','auditor','gpt','gemini'];
+const authorRoles = ['planner','criteria','design','verification','mutants','debug','auditor','gpt','gemini'];
 const byActor = snapshot => snapshot.flow==='dual' || isCollaborative(snapshot.flow);
 const handoffLabels = {
   '2.3.request':'验证提需', '2.3.offer':'设计回应', '2.3.confirm':'验证确认',
@@ -93,8 +98,9 @@ function summary() {
   const classes = document.documentElement.classList;
   const audited = collab && !!auditNode(data);
   const paired = !!data.collab?.reviews;
+  const assured = !!data.collab?.assurance;
   if (classes.contains('legacy') !== legacy || classes.contains('dual') !== dual ||
-      classes.contains('paired') !== paired ||
+      classes.contains('paired') !== paired || classes.contains('assured') !== assured ||
       classes.contains('collab') !== collab || classes.contains('audited') !== audited ||
       classes.contains('hierarchical') !== hierarchical) {
     classes.toggle('legacy', legacy);
@@ -103,6 +109,7 @@ function summary() {
     classes.toggle('hierarchical', hierarchical);
     classes.toggle('audited', audited);
     classes.toggle('paired', paired);
+    classes.toggle('assured', assured);
     $('graph').querySelectorAll('.node').forEach(button => button.remove());
   }
   $('flow-name').hidden = false;
@@ -389,13 +396,14 @@ function graph() {
   for (const [i, stage] of document.querySelectorAll('.stages div').entries()) {
     if (i === 1) {
       stage.firstElementChild.textContent = dual ? 'STAGE 02+03' : 'STAGE 02';
-      stage.lastChild.textContent = hierarchical ? '拆分与子模块' : dual ? '双 Agent 协作' : '方案与评审';
+      stage.lastChild.textContent = hierarchical ? '拆分与子模块' : dual ? '双 Agent 协作' :
+        data.collab?.assurance ? '必测场景' : '方案与评审';
     }
     if (i === 2) {
-      stage.firstElementChild.textContent = collab ? 'STAGE 02+03' : 'STAGE 03';
+      stage.firstElementChild.textContent = collab && !data.collab?.assurance ? 'STAGE 02+03' : 'STAGE 03';
       stage.lastChild.textContent = hierarchical ? '顶层集成' : collab ? '协作与仿真' : '实现与验证';
     }
-    stage.hidden = (dual && i === 2) || (collab && i === 1);
+    stage.hidden = (dual && i === 2) || (collab && !data.collab?.assurance && i === 1);
     stage.classList.toggle('current', data.nodes.some(n =>
       (Number(n.id[0]) === i + 1 || (dual && i === 1 && n.id[0] === '3')) &&
       ['RUNNING', 'WAITING'].includes(n.status)));
@@ -521,8 +529,8 @@ function drawCollab(bounds, edges) {
     const left = from.left-bounds.left+12, x = bounds.width/2;
     const end = to.left-bounds.left+to.width/2;
     const y = from.bottom-bounds.top, bottom = to.top-bounds.top;
-    const path = skipped('3.4') ?
-      'M'+left+' '+y+' v6 H10 V'+(rect('3.4').bottom-bounds.top+6)+' H'+end+' V'+bottom :
+    const path = skipped('3.4') || data.collab?.assurance ?
+      'M'+left+' '+y+' v6 H10 V'+(bottom-8)+' H'+end+' V'+bottom :
       'M'+x+' '+y+' V'+bottom;
     const line = svgPart('path','bypass',{d:path});
     line.dataset.source = source;
@@ -555,7 +563,8 @@ function drawEdges() {
   const edges = [];
   const loop = currentLoop();
   const audited = isCollaborative(data.flow) && !!auditNode(data);
-  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents : {})};
+  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents : {}),
+    ...(data.collab?.assurance ? assuranceParents : {})};
   const graphParents = data.flow === 'hierarchical' ? moduleGraph(base) : data.flow === 'collab' ? base :
     data.flow === 'dual' ? dualParents : hasAudit(data) ? parents : legacyParents;
   for (const [child, sources] of Object.entries(graphParents)) {
@@ -570,7 +579,9 @@ function drawEdges() {
       const line = document.createElementNS(svgNS, 'path');
       line.dataset.source = source;
       line.dataset.target = child;
-      line.setAttribute('d', Math.abs(end - x) < 1 ? `M${x} ${y}V${bottom}` :
+      const debugPath = data.collab?.assurance && child==='3.5.debug';
+      line.setAttribute('d', debugPath ? `M${x} ${y} v6 H10 V${bottom-8} H${end} V${bottom}` :
+        Math.abs(end - x) < 1 ? `M${x} ${y}V${bottom}` :
         `M${x} ${y} Q${x} ${mid} ${x+r} ${mid} H${end-r} Q${end} ${mid} ${end} ${bottom}`);
       const followed = settled(from.dataset.state) ||
         (audited && from.dataset.state==='FAIL' && (child==='3.5.debug' || child==='3.5'));
@@ -748,6 +759,7 @@ function files(keepPosition = false) {
   $('collab-related').hidden = !isCollaborative(data.flow) || !selected;
   if (!$('collab-related').hidden) $('collab-related').href = collabTarget(selected);
   $('collab-related').textContent = ['planner','2.split','2.units'].includes(selected) ? '查看模块分工' :
+    assuranceTask(selected) ? '查看场景与变异结果' :
     pairedTask(selected) || ['gpt','gemini'].includes(selected) ? '查看双模型评审' :
     ['auditor','3.5.audit'].includes(selected) ? '查看功能点审查' : '查看协作';
   $('scope').hidden = !focus && !author;
@@ -1073,6 +1085,7 @@ function playDemo(fromLoop = false) {
   const begin = fromLoop && reviews.length ? reviews[0].start - 1 : 0;
   const finished = new Set(rounds.slice(0, begin).flatMap(Object.keys));
   const sample = {
+    '2.criteria':'核对原文并冻结必测场景', '3.mutants':'设计变异反例', '3.mutation':'执行变异测试',
     '2.split':'分配模块边界与需求', '2.units':'并行执行子模块协作与审查',
     '1':'核对原始输入', '2.1':dual ? '编写方案与首版 RTL' : '编写设计方案',
     '2.2':dual ? '编写方案与首版 TB' : '整理验收矩阵',
@@ -1112,12 +1125,14 @@ function playDemo(fromLoop = false) {
     }
     const returnTo = reviews.find(r => r.start === index + 1);
     const nextRepair = reviews.find(r=>r.start>index);
-    const auditFailure = collab && ['audit','exit'].includes(nextRepair?.loop.origin);
+    const auditFailure = collab && ['audit','exit','scenarios','mutation'].includes(nextRepair?.loop.origin);
     if (collab && round['3.1']) ['3.1','3.2','3.sync'].forEach(id=>finished.delete(id));
     const visits = {};
     for (const frame of rounds.slice(0, index + 1)) {
       for (const id of Object.keys(frame)) visits[id] = (visits[id] || 0) + 1;
     }
+    const assurance = latest.collab?.assurance?.filter(check=>check.round < visits['3.sync'] ||
+      (check.round === visits['3.sync'] && finished.has(check.stage==='scenarios' ? '3.4' : '3.mutation')));
     if (finished.has('2.3.judge')) {
       for (const n of latest.nodes) if (n.status === 'REUSED') finished.add(n.id);
     }
@@ -1145,6 +1160,12 @@ function playDemo(fromLoop = false) {
         const verdict = seat ? record?.reports[seat].verdict : record?.verdict;
         if (verdict) progress = {verdict,summary:auditVerdict(verdict)};
       }
+      if (done && assurance && ['3.4','3.mutation'].includes(n.id)) {
+        const stage = n.id==='3.4' ? 'scenarios' : 'mutation';
+        const result = assurance.find(r=>r.round===visits['3.sync'] && r.stage===stage);
+        if (result && !result.passed) progress = {verdict:'FAIL',summary:stage==='scenarios' ?
+          '必测场景未通过' : '变异测试未通过'};
+      }
       if (returnTo && returnTo.loop.edges.some(([source])=>source===n.id) && sending) {
         progress = {summary:'退回 ' + returnTo.loop.edges.map(e => e[1]).join(' / ') + ' · ' + loopName(returnTo.loop)};
       }
@@ -1171,7 +1192,7 @@ function playDemo(fromLoop = false) {
       } else play(index, true);
     }, sending ? 1000 : 2200);
     render({...latest, loops, nodes, visits, status:'RUNNING', acceptance:null,
-      collab:collab ? {...latest.collab, batches:latest.collab.batches.slice(0,loops.length),
+      collab:collab ? {...latest.collab, assurance, batches:latest.collab.batches.slice(0,loops.length),
         reviews:latest.collab.reviews?.slice(0,(visits['3.plan'] || 0)+(visits['3.exit'] || 0)-
           Number(!!round['3.plan'] || !!round['3.exit'])),
         audits:latest.collab.audits?.slice(0,(visits['3.5.audit'] || 0)-Number(!!round['3.5.audit'])),

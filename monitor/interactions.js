@@ -10,7 +10,7 @@ function createInbox() {
     '3.3':'构建与自检', '3.4':'验证与回归', '3.5.check':'验证侧归因',
   };
   const priority = {
-    '2.split':'1','2.units':'2.split',
+    '2.split':'1','2.units':'2.split','2.criteria':'1','3.mutants':'3.4','3.mutation':'3.mutants',
     '2.3.request':'2.2', '2.3.offer':'2.3.request', '2.3.confirm':'2.3.offer',
     '2.3.judge':'2.3.confirm', '2.4':'2.3.judge', '2.5':'2.3.judge', '2.6':'2.4',
     '3.1':'2.6', '3.2':'2.6', '3.3':'3.1', '3.4':'3.1', '3.5.debug':'3.4', '3.5.audit':'3.4', '3.5':'3.4', '4':'3.5',
@@ -117,7 +117,8 @@ function createInbox() {
     const primary = isCollaborative(data.flow) && row.task === '3.3' ? (src.includes('3.plan') ? '3.plan' : '3.sync') :
       pairedTask(row.task) ? (row.task.startsWith('3.plan') ? '3.sync' : '3.5') :
       isCollaborative(data.flow) && ['3.1','3.2'].includes(row.task) ?
-      (src.includes('3.sync') ? '3.sync' : data.flow==='hierarchical' ? '2.units' : 'inputs') :
+      (src.includes('3.sync') ? '3.sync' : data.flow==='hierarchical' ? '2.units' :
+        src.includes('2.criteria') ? '2.criteria' : 'inputs') :
       data.flow === 'dual' && ['3.1','3.2'].includes(row.task) ? '2.3.confirm' :
       priority[row.task] || priority[row.step];
     const first = row.materials.find(m => m.feedback)?.source || (src.includes(primary) ? primary : null);
@@ -153,6 +154,9 @@ function createInbox() {
     if (isCollaborative(data.flow)) {
       if (row.task === '2.split') return '拆分模块并分配需求与集成场景';
       if (row.task === '2.units') return '并行调度子模块协作与审查';
+      if (row.task === '2.criteria') return '按原文冻结必测场景';
+      if (row.task === '3.mutants') return '为高风险场景与评审反例设计变异';
+      if (row.task === '3.mutation') return '逐项实测检查器能否检出错误';
       if (row.task === '3.sync') return '第 '+row.round+' 轮同步';
       if (pairedTask(row.task)) return '第 '+row.round+' 轮'+pairTitles[row.task.split('.')[1]];
       if (row.task === '3.5') return '核对验收条件';
@@ -180,6 +184,7 @@ function createInbox() {
     meta.append(el('time','',time(row.at)));
     const label = {feedback:'反馈', decision:'裁决', review:'评审', reuse:'复用', agent:'派发', eda:'执行', acceptance:'交付'};
     const action = {'2.split':'拆分','2.units':'调度','2.3.judge':'判断', '2.6':'终检', '3.5.check':'归因',
+      '2.criteria':'场景','3.mutants':'变异方案','3.mutation':'变异测试',
       '3.sync':'同步','3.5.debug':'查因','3.5.audit':'审查'}[row.task] || label[row.kind];
     meta.append(el('small','',row.status === 'RUNNING' ? '处理中' : action));
     const text = el('div','communication');

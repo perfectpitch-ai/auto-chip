@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core import artifacts as a
 from .handoffs import Handoffs
-from stages import (paired, hierarchical, stage1_input as inputs, stage2_plan as plan,
+from stages import (assurance, paired, hierarchical, stage1_input as inputs, stage2_plan as plan,
                     stage23_collab as collab, stage23_dual as dual,
                     stage3_verify as verify, stage4_delivery as delivery)
 
@@ -41,6 +41,9 @@ COMPONENTS = {
     'result_review': (verify, verify.result_reviews),
     'diagnosis': (verify, dual.diagnosis),
     'modules': (hierarchical, hierarchical.module_tasks),
+    'criteria': (collab, assurance.criteria_tasks),
+    'mutants': (collab, assurance.plan_tasks),
+    'mutation': (collab, assurance.run_tasks),
     'authors': (collab, collab.author_tasks),
     'plan_pair': (collab, lambda: paired.tasks('plan')),
     'exit_pair': (collab, lambda: paired.tasks('exit')),
@@ -87,8 +90,19 @@ class Workflow:
                             group + ' 必须紧随 ' + anchor)
                 elif step in body:
                     body.remove(step)
+            prefix = list(sequence[:-2])
+            for steps, anchor, step in ((prefix, 'input', 'criteria'), (body, 'eda', 'mutants'),
+                                        (body, 'mutants', 'mutation')):
+                if self.paired_reviews:
+                    require(anchor in steps, '缺少前置步骤 ' + anchor)
+                    index = steps.index(anchor) + 1
+                    if step not in steps:
+                        steps.insert(index, step)
+                    require(steps[index] == step, step + ' 必须紧随 ' + anchor)
+                elif step in steps:
+                    steps.remove(step)
             loop = {'loop': body}
-            sequence = [*sequence[:-2], loop, 'delivery']
+            sequence = [*prefix, loop, 'delivery']
         self.sequence = sequence
         self.tasks, self.handlers, self.groups, self.limits = {}, {}, {}, {}
         self.branches, self.subflow, self.child_sequence = {}, None, None
@@ -111,7 +125,7 @@ class Workflow:
             require(key in needed, '任务没有接入交付链 ' + key)
             needed.update(task['deps'])
         self.collaborative = 'authors' in names
-        self.checkpoint = collab.SYNC if checkpoint == '1' else checkpoint
+        self.checkpoint = collab.SYNC if checkpoint in ('1', '2.criteria') else checkpoint
 
         # The Block can add requirements but never remove framework checks.
         required = []
@@ -119,7 +133,8 @@ class Workflow:
         for rule in recipes.get('handoffs', []):
             require(isinstance(rule, dict) and isinstance(rule.get('flows'), list) and rule['flows']
                     and all(name in FLOWS for name in rule['flows']), '交接规则需要指定适用的 flows')
-            if not self.paired_reviews and rule.get('to') in paired.DECISIONS:
+            if not self.paired_reviews and (rule.get('to') in paired.DECISIONS | set(paired.PAIRED_SEATS)
+                                            or rule.get('from') in assurance.TASKS or rule.get('to') in assurance.TASKS):
                 continue
             if flow in rule['flows']:
                 required.append({k:v for k,v in rule.items() if k != 'flows'})
@@ -154,6 +169,8 @@ class Workflow:
         else:
             raise a.HarnessError('工作流配置错误，未知控制流或不安全的分支 ' + str(step))
 
+        if name in ('criteria', 'mutants', 'mutation'):
+            require(self.paired_reviews, '仅独立 collab 支持场景与变异验收')
         if name in ('plan_pair', 'exit_pair'):
             require(self.paired_reviews and step == {'parallel': name}, '仅独立 collab 支持双席并行评审')
             limit = 2
@@ -170,7 +187,15 @@ class Workflow:
                 items[0]['deps'] = ['3.exit']
             if self.paired_reviews and name == 'authors':
                 for author in items:
+                    author['deps'] = ['2.criteria']
                     author['sources'].append('?' + paired.FEEDBACK)
+                    if author['id'] == '3.2':
+                        author['sources'] += [assurance.CRITERIA, '?' + assurance.MAPPING, '?' + assurance.REPAIR]
+                        author['outputs'].append(assurance.MAPPING)
+            if self.paired_reviews and name == 'gate':
+                audit = next(t for t in items if t['id'] == collab.AUDIT)
+                audit['deps'].append('3.mutation')
+                audit['sources'] += assurance.PROOFS + [assurance.RAW]
             if name == 'align' and 'drafts' in self.groups.values():
                 dual.paired(items)
             if self.subflow and handler is collab:

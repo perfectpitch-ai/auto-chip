@@ -22,11 +22,14 @@ dual:
 
 collab:
   - input
+  - criteria
   - loop:
       - parallel: authors
       - sync
       - parallel: plan_pair
       - eda
+      - mutants
+      - mutation
       - switch:
           FAIL: debug
           PASS: audit
@@ -170,6 +173,63 @@ handoffs:
       docs/验证方案.md:
         format: markdown
         sections: [场景与检查器, 验收条件]
+
+  # 独立 collab 的冻结场景与变异。允许讨论稿仅交同步文件。
+  - flows: [collab]
+    from: "2.criteria"
+    to: "3.2"
+    files:
+      contracts/criteria.json:
+        format: json
+        schema: criteria
+
+  - flows: [collab]
+    from: "3.2"
+    to: "3.plan.gpt"
+    files:
+      contracts/scenario-map.json:
+        format: json
+        schema: scenario-map
+
+  - flows: [collab]
+    from: "3.2"
+    to: "3.plan.gemini"
+    files:
+      contracts/scenario-map.json:
+        format: json
+        schema: scenario-map
+
+  - flows: [collab]
+    from: "3.plan"
+    to: "3.mutants"
+    files:
+      feedback/probes.json:
+        format: json
+        required_keys: [probes]
+
+  - flows: [collab]
+    from: "3.4"
+    to: "3.mutants"
+    files:
+      evidence/scenarios.json:
+        format: json
+        required_keys: [passed, observations, failures]
+
+  - flows: [collab]
+    from: "3.mutants"
+    to: "3.mutation"
+    files:
+      contracts/mutants.json:
+        format: json
+        schema: mutants
+
+  - flows: [collab]
+    from: "3.mutation"
+    to: "3.5.audit"
+    files:
+      evidence/mutation.json:
+        format: json
+        required_keys: [results, source_fingerprint, mutants_sha256]
 
   # 协作同步
   - flows: [collab, hierarchical]

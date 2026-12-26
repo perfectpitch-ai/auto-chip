@@ -127,16 +127,19 @@ function createQuality() {
   }
 
   function benchmark(q) {
-    const b = q.benchmark;
+    const internal = !q.benchmark && q.review?.mutation;
+    const b = q.benchmark || internal;
     const panelNode = el('section','blindspot panel');
     const risk = b?.missed.length || 0;
-    panelNode.dataset.tone = risk ? 'amber' : b?.total ? 'mint' : 'muted';
+    const invalid = internal && (b.errors || b.invalid);
+    panelNode.dataset.tone = risk || invalid ? 'amber' : b?.total ? 'mint' : 'muted';
     const signal = el('div','blind-icon');
     signal.append(icon('pulse'));
     const box = el('div','blind-info');
     panelNode.append(signal,box);
     const heading = el('div','missed');
-    heading.append(el('h2','',risk ? '验证盲区 · 漏检 '+risk+' 项' : b?.total ? '选定样本全部检出' : '验证盲区 · 暂无评估'));
+    heading.append(el('h2','',risk ? '验证盲区 · 漏检 '+risk+' 项' :
+      invalid ? '变异测试 · 证据不完整' : b?.total ? '选定样本全部检出' : '验证盲区 · 暂无评估'));
     for (const id of b?.missed || []) heading.append(el('code','',id));
     box.append(heading);
     if (!b?.total) {
@@ -144,14 +147,16 @@ function createQuality() {
         b ? '没有可判定的故障样本，已排除 '+b.excluded+' 项。' : '当前版本尚无独立故障注入实验，检出能力未知。'));
       return panelNode;
     }
-    box.append(el('p','soft-note','在冻结版 RTL 副本中注入故障，检验测试台的检测能力。' +
+    box.append(el('p','soft-note',(internal ? '在本轮 RTL 副本中逐项运行指定变异。' :
+      '在冻结版 RTL 副本中注入故障，检验测试台的检测能力。') +
       (risk ? '漏检不代表原 RTL 存在缺陷。' : '结论仅适用于本次样本。') +
+      (invalid ? '无效 '+b.invalid+' 项，异常 '+b.errors+' 项，均未计为检出。' : '') +
       (b.excluded ? '另有 '+b.excluded+' 项未计入。' : '')));
     const meter = el('div','blind-meter');
     const row = el('div','q-bench');
     const score = el('strong','',fmt(b.detected));
     score.append(el('small','',' / '+fmt(b.total)));
-    row.append(el('span','','独立实验检出'),score);
+    row.append(el('span','',internal ? '本轮变异检出' : '独立实验检出'),score);
     const strip = el('div','samples');
     if (b.total <= 50) {
       for (let i = 0; i < b.total; i++) strip.append(el('i',i < b.detected ? 'found' : ''));

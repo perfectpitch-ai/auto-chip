@@ -175,6 +175,7 @@
           "enum": ["collab", "hierarchical", "dual", "classic"]
         },
         "paired_reviews": {"type": "boolean"},
+        "required_scenarios": {"type": "array", "items": {"type": "object"}},
         "max_sync_rounds": {
           "type": "integer",
           "minimum": 1

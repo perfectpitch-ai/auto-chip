@@ -7,6 +7,7 @@ const collabOps = {put:'更新白板',confirm:'确认版本',claim:'认领',rele
   verify:'复验通过',reopen:'重新打开'};
 const collabRoute = () => /^#collab(?:\/(?:chat|board|reviews|units(?:\/[A-Za-z]\w{0,95})?|pool(?:\/[\w.:-]+){0,2}|audit(?:\/[1-9]\d*(?:\/[\w.-]+)?)?))?$/.test(location.hash);
 const pairedTask = key => /^3\.(plan|exit)(?:\.(gpt|gemini))?$/.test(key);
+const assuranceTask = key => ['2.criteria','3.mutants','3.mutation','criteria','mutants'].includes(key);
 const poolRoute = (batch,id) => '#collab/pool'+(batch ? '/'+batch+(id ? '/'+id : '') : '');
 const auditRoute = (attempt,id) => '#collab/audit'+(attempt ? '/'+attempt+(id ? '/'+id : '') : '');
 const auditNode = snapshot => snapshot.nodes.find(n=>n.id==='3.5.audit');
@@ -50,7 +51,7 @@ function poolOwners(issue) {
 }
 
 function collabTarget(task,batch) {
-  if (pairedTask(task) || ['gpt','gemini'].includes(task)) return '#collab/reviews';
+  if (pairedTask(task) || assuranceTask(task) || ['gpt','gemini'].includes(task)) return '#collab/reviews';
   if (['2.split','2.units','planner'].includes(task)) return '#collab/units';
   if (['auditor','3.5.audit'].includes(task)) return auditRoute();
   if (batch || ['debug','3.5.debug','3.5','3.3','3.4'].includes(task)) return poolRoute(batch);
@@ -348,6 +349,7 @@ function currentReview(view,stage) {
 // 合成样例按实际轮次回放。方案未通过的那一轮不能显示已运行仿真。
 function pairedReplay(view) {
   const rounds = [{'1':'thinking'}], returns = [];
+  if (view.collab.assurance) rounds.push({'2.criteria':'thinking'});
   const loops = view.loops.filter(loop=>loop.kind==='repair' && loop.closed);
   function repair() {
     const loop = loops[returns.length];
@@ -361,8 +363,14 @@ function pairedReplay(view) {
     rounds.push({'3.plan.gpt':'thinking','3.plan.gemini':'thinking'},{'3.plan':'deciding'});
     if (plan.verdict==='FAIL') { repair(); continue; }
     const audited = view.collab.audits.some(r=>r.round===round);
-    rounds.push({'3.3':'checking'},{'3.4':'testing'},
-      {[audited ? '3.5.audit' : '3.5.debug']:'thinking'},{'3.5':'deciding'});
+    rounds.push({'3.3':'checking'},{'3.4':'testing'});
+    const checks = view.collab.assurance?.filter(r=>r.round===round) || [];
+    const scenarios = checks.find(r=>r.stage==='scenarios');
+    if (scenarios && !scenarios.passed) { repair(); continue; }
+    const mutations = checks.filter(r=>r.stage==='mutation');
+    for (const run of mutations) rounds.push({'3.mutants':'thinking'},{'3.mutation':'testing'});
+    if (mutations.length && !mutations[mutations.length-1].passed) { repair(); continue; }
+    rounds.push({[audited ? '3.5.audit' : '3.5.debug']:'thinking'},{'3.5':'deciding'});
     const exit = reports.find(r=>r.stage==='exit');
     if (!exit) { repair(); continue; }
     rounds.push({'3.exit.gpt':'thinking','3.exit.gemini':'thinking'},{'3.exit':'deciding'});
@@ -399,10 +407,13 @@ function pairCard(view,stage,record) {
     seats.append(row);
   }
   card.append(seats);
+  const categories = {spec_conflict:'规格冲突', missing_function:'功能缺失', missing_check:'判据缺失',
+    unexecutable:'无法执行', empirical:stage==='plan' ? '追加变异实测' : '实测未通过', enhancement:'改进建议'};
   for (const issue of record?.issues || []) {
     const line = el('section','pair-issue');
     const hint = issue.suggested_side==='unknown' ? '待确认' : '建议由'+collabSides[issue.suggested_side]+'处理';
-    line.append(el('div','cs-head',[pairNames[issue.reviewer],issue.requirement_id,
+    line.append(el('div','cs-head',[pairNames[issue.reviewer],issue.severity,categories[issue.category],
+        issue.scenario_id,issue.requirement_id,
         ...issue.check_ids,hint].filter(Boolean).join(' · ')),
       el('p','',issue.problem),el('p','','建议　'+issue.action));
     card.append(line);
@@ -426,6 +437,20 @@ function showPairs(view,pane) {
   const title = el('div','cs-head');
   title.append(el('h2','','双模型评审'),el('span','','GPT 和 Gemini 分别核对，双方都通过才能继续。'));
   panel.replaceChildren(title);
+  if (view.collab.assurance) {
+    const results = el('article','cs-card');
+    const node = view.nodes.find(n=>n.id==='3.mutation');
+    results.append(el('strong','','必测场景与变异测试'));
+    if (node) results.append(el('p','cs-meta','本轮变异测试 · '+node.progress.summary));
+    for (const check of [...view.collab.assurance].reverse()) {
+      const row = el('div','cs-head');
+      const status = el('b','',check.passed ? '通过' : '未通过 · '+check.failures+' 项问题');
+      status.dataset.verdict = check.passed ? 'PASS' : 'FAIL';
+      row.append(el('span','','第 '+check.round+' 轮 · '+(check.stage==='mutation' ? '变异测试' : '场景实测')),status);
+      results.append(row);
+    }
+    panel.append(results);
+  }
   const current = new Set();
   for (const stage of Object.keys(pairTitles)) {
     const record = currentReview(view,stage);

@@ -1,5 +1,7 @@
 flow: collab
 paired_reviews: true
+# 固定必测场景，条目格式见 schemas/criteria.schema.json
+required_scenarios: []
 handoffs: []
 max_sync_rounds: 6
 max_auto_steps: 100

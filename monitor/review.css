@@ -11,6 +11,10 @@
 .rv-panel [data-stage="auditor"],#statistics [data-actor="auditor"] {--seat-color:var(--mint)}
 .rv-panel [data-stage="gpt"],#statistics [data-actor="gpt"] {--seat-color:#5fddd1}
 .rv-panel [data-stage="gemini"],#statistics [data-actor="gemini"] {--seat-color:#fba4d2}
+.rv-panel [data-stage="criteria"],#statistics [data-actor="criteria"] {--seat-color:#9bc7ff}
+.rv-panel [data-stage="mutants"],#statistics [data-actor="mutants"] {--seat-color:#ffc174}
+.assured .rv-panel .panel-head {height:auto; min-height:var(--head); padding-block:10px; flex-wrap:wrap}
+.assured .rv-panel .tabs {flex-wrap:wrap}
 .audited .rv-panel {--rv-label:115px}
 @media (max-width:600px) {
   .audited .rv-panel {--rv-label:73px}

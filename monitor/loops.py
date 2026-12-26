@@ -19,9 +19,10 @@ MANUAL = {**{"replan-" + k: v for k, v in REPLAN.items()},
           "replan-interface": ["2.3"], "repair-design": ["3.1"], "repair-verification": ["3.2"],
           "retest": ["3.3"]}
 REVIEWS = PANELS | {"3.5", *collab.REVIEW_GATES}
+ASSURANCE_GATES = {"3.4": "scenarios", "3.mutation": "mutation"}
 PAIRS = (AUTHORS, PANELS, {"3.1", "3.2"},
          *({gate + "." + name for name in collab.REVIEWERS} for gate in collab.REVIEW_GATES))
-STEPS = set(collab.STEPS).union(collab.UNIT_STEPS, collab.REVIEW_GATES, CHECKS, *PAIRS)
+STEPS = set(collab.STEPS).union(collab.UNIT_STEPS, collab.ASSURANCE_STEPS, collab.REVIEW_GATES, CHECKS, *PAIRS)
 
 
 def _step(task):
@@ -95,6 +96,8 @@ class _Loop:
         self.origins[source] = origin
         if source in collab.REVIEW_GATES:
             self.row["origin"] = source.split(".")[1]
+        elif source in ASSURANCE_GATES and self.row["kind"] == "repair":
+            self.row["origin"] = ASSURANCE_GATES[source]
         if source in ("3.5", *collab.REVIEW_GATES) and collab.identifier(origin.get("batch_id")):
             self.row["batch_id"] = origin["batch_id"]
         self.gates.add(source)
@@ -129,6 +132,7 @@ def history(state, read=None):
 
 def traces(state, read=None):
     collaborative = state.get("flow") in collab.FLOWS
+    assured = collab.assured(state)
     audit_batches = {b["batch_id"] for b in state.get("collab", {}).get("batches", [])
                      if b.get("origin") == "audit" and collab.identifier(b.get("batch_id"))}
     events = [(event["at"], index, event) for index, event in enumerate(state.get("events", []), 1)
@@ -145,6 +149,11 @@ def traces(state, read=None):
             if source == "2.3.confirm":
                 source = "2.3"
             action = entry["action"]
+            if assured and source in ASSURANCE_GATES:
+                # 3.4 的普通 review 记录只说明回归结束，场景门槛仍可能失败。
+                if action != "repair":
+                    continue
+                pending[source] = "repair", list(collab.AUTHORS), entry
             if source in ("3.1", "3.2"):
                 if action == "review":
                     blocked.add(source)
@@ -194,6 +203,12 @@ def traces(state, read=None):
         step = _step(event.split(":", 1)[1])
         if step not in STEPS:
             continue
+        if assured and step in ("3.mutants", "3.5.audit"):
+            # 场景与变异通过时没有单独的决策记录，只能由已放行的下一步确认。
+            source = "3.4" if step == "3.mutants" else "3.mutation"
+            for loop in opened:
+                loop.decision(source, dict(stage=source, at=entry["at"], action="advance"))
+            opened = [loop for loop in opened if loop.gates]
         # 已决定但还在等对侧或被预算拦下的任务，直到出现启动事件才画。
         for source, (kind, targets, origin) in list(pending.items()):
             if step not in targets:

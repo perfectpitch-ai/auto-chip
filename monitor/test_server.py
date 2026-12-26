@@ -13,7 +13,7 @@ import server
 
 FRAMEWORK = Path(__file__).resolve().parents[1] / 'framework'
 sys.path[:0] = [str(FRAMEWORK), str(FRAMEWORK / 'tests')]
-from core.artifacts import read_config, read_json, write_config, write_json
+from core.artifacts import Store, read_config, read_json, write_config, write_json
 from core.controller import Controller
 from test_harness import SyntheticBackend
 import test_plan_checks
@@ -215,6 +215,7 @@ class MonitorTests(unittest.TestCase):
                 if (key, state['collab']['round']) in {('3.plan.gpt', 1), ('3.plan.gemini', 1), ('3.exit.gemini', 2)}:
                     path = outbox / task['outputs'][0]
                     issue = dict(requirement_id='SPEC-001', check_ids=['CHK-001'], suggested_side='both',
+                                 severity='P1', category='missing_check', scenario_id='SC-001',
                                  problem='缺少保持场景', action='补充断言',
                                  evidence_refs=['sources/BlockSPEC.md#L1', 'engineering/verification/dut.sv#L4'])
                     write_json(path, dict(read_json(path), summary='私有', verdict='FAIL', issues=[issue]))
@@ -225,9 +226,12 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
         view = self.get()
         nodes = {n['id']: n for n in view['nodes']}
-        self.assertEqual(list(nodes), ['1', '3.1', '3.2', '3.sync', '3.plan.gpt', '3.plan.gemini',
-                                       '3.plan', '3.3', '3.4', '3.5.debug', '3.5.audit', '3.5',
+        self.assertEqual(list(nodes), ['1', '2.criteria', '3.1', '3.2', '3.sync', '3.plan.gpt', '3.plan.gemini',
+                                       '3.plan', '3.3', '3.4', '3.mutants', '3.mutation', '3.5.debug', '3.5.audit', '3.5',
                                        '3.exit.gpt', '3.exit.gemini', '3.exit', '4'])
+        self.assertEqual([(r['round'], r['stage'], r['passed']) for r in view['collab']['assurance']],
+                         [(rnd, stage, True) for rnd in (2, 3) for stage in ('scenarios', 'mutation')])
+        self.assertIn('检出', nodes['3.mutation']['progress']['summary'])
         reviews = view['collab']['reviews']
         self.assertEqual([(r['stage'], r['verdict']) for r in reviews],
                          [('plan','FAIL'), ('plan','PASS'), ('exit','FAIL'), ('plan','PASS'), ('exit','PASS')])
@@ -236,6 +240,8 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(reviews[2]['reports']['gpt']['model'], 'gpt-fixture')
         self.assertEqual(nodes['3.exit.gemini']['progress']['model'], 'gemini-fixture')
         self.assertEqual(reviews[2]['issues'][0]['action'], '补充断言')
+        self.assertEqual(reviews[2]['issues'][0]['severity'], 'P1')
+        self.assertEqual(reviews[2]['issues'][0]['scenario_id'], 'SC-001')
         self.assertEqual(view['collab']['batches'], [])
         for key in server.collab.REVIEW_STEPS:
             self.assertEqual(nodes[key]['progress']['verdict'], 'PASS')
@@ -246,6 +252,8 @@ class MonitorTests(unittest.TestCase):
         self.assertIn(['3.plan.gpt', '3.plan.gemini'], view['loops'][0]['steps'])
         self.assertTrue(all(loop['closed'] for loop in view['loops']))
         calls = self.get('/api/interactions')['items']
+        self.assertEqual([r['task'] for r in calls if r['task'] in server.collab.ASSURANCE_STEPS],
+                         ['2.criteria', '3.mutants', '3.mutation', '3.mutants', '3.mutation'])
         self.assertIn('方案评审', next(r['result'] for r in calls if r['task'] == '3.sync'))
         self.assertEqual([r['task'] for r in calls if r['kind'] == 'feedback'], ['3.1','3.2','3.1','3.2'])
         for loop in view['loops']:
@@ -254,11 +262,41 @@ class MonitorTests(unittest.TestCase):
         self.assertIn('3.exit', [m['source'] for m in calls[-1]['materials']])
         actors = {r['actor']: r['usage']['jobs'] for r in self.get('/api/metrics')['actors']}
         self.assertEqual((actors['gpt'], actors['gemini']), (5, 5))
+        self.assertEqual((actors['criteria'], actors['mutants']), (1, 2))
         self.assertEqual(self.get('/api/quality')['review']['votes'], [])
         first, second = self.get('/api/comparisons')['items']
         self.assertIn('方案评审', first['reason'])
         self.assertIn('出口一致性', second['reason'])
         self.assertNotIn('通过票', json.dumps(second, ensure_ascii=False))
+
+    def test_scenario_and_mutation_gaps_have_distinct_repair_paths(self):
+        workflow = self.block / 'config/workflow.yaml'
+        write_config(workflow, dict(read_config(workflow), paired_reviews=True, max_parallel_agents=2))
+
+        def eda(block, framework, state, task):
+            report, entries = self.backend.eda(block, framework, state, task)
+            rnd = state['collab']['round']
+            if task['id'] == '3.4' and rnd == 1:
+                log = report['reports'][0]['evidence_prefix'] + 'vcs/simulate.log'
+                entries[log]['sha256'] = Store(block).put('HARNESS_CHECK CHK-001 PASS\nHARNESS_DONE simulate\n')
+            if task['id'] == '3.mutation' and rnd == 2:
+                report['results'][0].update(status='SURVIVED', detected_by=[])
+            return report, entries
+
+        self.controller.eda_backend = eda
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        self.assertEqual([lp['origin'] for lp in view['loops'] if lp['closed']], ['scenarios', 'mutation'])
+        self.assertEqual([lp['steps'][-1] for lp in view['loops']], [['3.4'], ['3.mutation']])
+        self.assertEqual([r['passed'] for r in view['collab']['assurance']], [False, True, False, True, True])
+        comparisons = self.get('/api/comparisons')['items']
+        self.assertIn('必测场景', comparisons[0]['reason'])
+        self.assertIn('变异', comparisons[1]['reason'])
+        final = self.get('/api/quality')['review']['mutation']
+        self.assertEqual(final['detected'], final['total'])
+        calls = self.get('/api/interactions')['items']
+        self.assertEqual([r['task'] for r in calls if r['kind'] == 'feedback'], ['3.2', '3.2'])
 
     def test_collab_discussion_and_clean_pass(self):
         def agent(block, framework, state, task):

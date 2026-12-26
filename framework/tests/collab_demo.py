@@ -14,6 +14,20 @@ class DemoBackend(SyntheticBackend):
 
     def agent(self, block, framework, state, task):
         packet, out = super().agent(block, framework, state, task)
+        if task['id'] in ('2.criteria', '3.mutants'):
+            path = out/task['outputs'][0]
+            value = read_json(path)
+            if task['id'] == '2.criteria':
+                value['scenarios'][0].update(stimulus='连续握手 256 次', expected='逐次递增且 255 后回卷')
+            else:
+                value['mutants'][0].update(line=7, before='count +', after='count -', fault='握手后误减一')
+            write_json(path, value)
+        if task['id'] == '3.2' and '2.criteria' in state['tasks']:
+            path = out/'contracts/scenario-map.json'
+            value = read_json(path)
+            value['scenarios'][0].update(stimulus_ref='engineering/verification/dut.sv#L9',
+                                         checker_ref='engineering/verification/dut.sv#L16')
+            write_json(path, value)
         if task['id'] == '3.5.debug':
             path = out/'contracts/debug-batch.json'
             batch = read_json(path)

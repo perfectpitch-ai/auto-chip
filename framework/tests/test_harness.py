@@ -71,6 +71,7 @@ class SyntheticBackend:
         """根据授权矩阵与当前材料生成合成审查，检查点身份跨轮保持不变。"""
         matrix = read_json(inputs/'contracts/acceptance.json')
         points = []
+        log = next((inputs/'evidence/raw').glob('3.4-*/simulate/vcs/simulate.log'), None)
         for row in matrix['requirements']:
             source = 'sources/' + INPUTS[row['source']]
             lines = (inputs/source).read_text().splitlines()
@@ -85,7 +86,7 @@ class SyntheticBackend:
                                verification_ref='docs/验证方案.md#L5',
                                stimulus_ref='engineering/verification/dut.sv#L4',
                                tb_ref='engineering/verification/dut.sv#L5',
-                               evidence_ref='evidence/regression.json#L1', verdict='PASS',
+                               evidence_ref=(str(log.relative_to(inputs))+'#L1' if log else 'evidence/regression.json#L1'), verdict='PASS',
                                reason='合成案例已关联当前两侧方案、代码和执行记录。', suggested_side='unknown'))
         return dict(verdict='PASS', points=points)
 
@@ -122,6 +123,32 @@ class SyntheticBackend:
                     content='// synthetic fixture only\n// task '+task['id']+' attempt '+str(task['attempt'])+'\nmodule dut; endmodule\n'
             elif collab and name in ('contracts/design-sync.json','contracts/verification-sync.json'):
                 content=json.dumps(dict(ready=True, message='按 SPEC 对齐', actions=actions))
+            elif name=='contracts/criteria.json':
+                rows = acceptance_spec(state['baseline']['inputs'])['requirements']
+                scenarios = [dict(id='SC-%03d'%i, requirement_id=row['id'], mutation=i==1,
+                                  source_ref='sources/'+INPUTS[row['source']]+'#L1',
+                                  stimulus='a=1 '+row['id'], expected='y=1') for i,row in enumerate(rows,1)]
+                for item in scenarios:
+                    source = item['source_ref'].split('#')[0]
+                    lines = (base/'input'/source).read_text().splitlines()
+                    item['source_ref'] = source+'#L'+str(next(i for i,line in enumerate(lines,1)
+                                                              if item['requirement_id'] in IDENT.findall(line)))
+                content=json.dumps(dict(task_id=task['id'],attempt=task['attempt'],basis_hash=task['basis_hash'],
+                                        scenarios=scenarios))
+            elif name=='contracts/scenario-map.json':
+                scenarios = read_json(base/'input/contracts/criteria.json')['scenarios']
+                content=json.dumps(dict(scenarios=[dict(id=r['id'],check_id='CHK-001',
+                    stimulus_ref='engineering/verification/dut.sv#L4',
+                    checker_ref='engineering/verification/dut.sv#L5') for r in scenarios]))
+            elif name=='contracts/mutants.json':
+                scenario = read_json(base/'input/contracts/criteria.json')['scenarios'][0]
+                rows = [dict(id='M001',scenario_id=scenario['id'],requirement_id=scenario['requirement_id'],
+                             check_id='CHK-001',path='engineering/design/dut.sv',line=3,
+                             before='y = a',after='y = ~a',fault='输入被反相',probe_id=None)]
+                for i,probe in enumerate(read_json(base/'input/feedback/probes.json')['probes'],2):
+                    rows.append(dict(rows[0],id='M%03d'%i,probe_id=probe['id'],after="y = 1'b0",fault='恒零'))
+                content=json.dumps(dict(task_id=task['id'],attempt=task['attempt'],basis_hash=task['basis_hash'],
+                                        mutants=rows))
             elif collab and name=='contracts/debug-batch.json':
                 issue=dict(root_cause='复位后首拍输出滞后一拍', check_ids=['CHK-001'],
                            evidence_refs=['evidence/regression.json'], suggested_side='design')
@@ -133,7 +160,8 @@ class SyntheticBackend:
                 refs=['docs/详细设计方案.md#L5','docs/验证方案.md#L5',
                       'engineering/design/dut.sv#L3','engineering/verification/dut.sv#L4']
                 if task['role_type']=='collab_exit_review':
-                    refs+=['contracts/spec-audit.json#L1','evidence/regression.json#L1']
+                    log=next((base/'input/evidence/raw').glob('3.4-*/simulate/vcs/simulate.log'))
+                    refs+=['contracts/spec-audit.json#L1',str(log.relative_to(base/'input'))+'#L1']
                 content=json.dumps(dict(task_id=task['id'],attempt=task['attempt'],basis_hash=task['basis_hash'],
                                         verdict='PASS',summary='合成核查，仅测试流程',issues=[],evidence_refs=refs,
                                         coverage={r['id']:r['checks'] for r in matrix['requirements']}))
@@ -165,6 +193,14 @@ class SyntheticBackend:
 
     def eda(self,block,framework,state,task):
         store=Store(block)
+        if task['id']=='3.mutation':
+            sha=state['artifacts']['contracts/mutants.json']['sha256']
+            results, entries=[], {}
+            for m in json.loads(store.get(sha))['mutants']:
+                log='evidence/raw/3.mutation-a%d/mutation-%s/vcs/simulate.log'%(task['attempt'],m['id'])
+                entries[log]=dict(name=log,sha256=store.put('HARNESS_CHECK CHK-001 FAIL'),task_id=task['id'],attempt=task['attempt'])
+                results.append(dict(id=m['id'],status='KILLED',detected_by=['CHK-001'],reason='fixture',evidence_refs=[log]))
+            return dict(results=results,mutants_sha256=sha,source_fingerprint=source_fingerprint(state)),entries
         if task['id']=='3.4':self.regressions+=1
         failed=task['id']=='3.4' and self.regressions<=self.fail_rounds
         code=self.coverage_steps[min(self.regressions-1,len(self.coverage_steps)-1)] if self.coverage_steps and task['id']=='3.4' else self.coverage
@@ -184,6 +220,10 @@ class SyntheticBackend:
                              {'id':'COV-FUNC','kind':'functional','config':'default','value':100,'evidence':['coverage.log']}]
             reports=[{'tool':'simulate','result':result},{'tool':'coverage','result':cov}]
         for entry in reports: entry['evidence_prefix']='evidence/fixture/'
+        paired_log = task['id']=='3.4' and '2.criteria' in state['tasks']
+        if paired_log:
+            reports[0]['evidence_prefix']='evidence/raw/3.4-a%d/simulate/'%task['attempt']
+            result['checks'][0]['evidence']=['vcs/simulate.log']
         aggregate={'task_id':task['id'],'basis_hash':task['basis_hash'],'source_fingerprint':source_fingerprint(state),
                    'reports':reports,'status':'FAIL' if failed else 'PASS'}
         name='evidence/integration.json' if task['id']=='3.3' else 'evidence/regression.json'
@@ -191,6 +231,16 @@ class SyntheticBackend:
         for proof in ('tool.log','coverage.log'):
             key='evidence/fixture/'+proof
             entries[key]={'name':key,'sha256':store.put('synthetic evidence only'),'task_id':task['id'],'attempt':task['attempt']}
+        if paired_log:
+            key=reports[0]['evidence_prefix']+'vcs/simulate.log'
+            job=dict(tool='simulate', source_fingerprint=source_fingerprint(state),
+                     acceptance=json.loads(store.get(state['artifacts']['contracts/acceptance.json']['sha256'])))
+            for filename, payload in [('job.json',job), ('result.json',result)]:
+                path=reports[0]['evidence_prefix']+filename
+                entries[path]=dict(name=path,sha256=store.put(json.dumps(payload)),task_id='3.4',attempt=task['attempt'])
+            rows=json.loads(store.get(state['artifacts']['contracts/criteria.json']['sha256']))['scenarios']
+            proof='HARNESS_CHECK CHK-001 PASS\n'+''.join('HARNESS_SCENARIO '+r['id']+' CHK-001 1\n' for r in rows)
+            entries[key]=dict(name=key,sha256=store.put(proof+'HARNESS_DONE simulate\n'),task_id='3.4',attempt=task['attempt'])
         return aggregate,entries
 
 

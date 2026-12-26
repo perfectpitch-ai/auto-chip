@@ -142,3 +142,23 @@ python3 -B framework/benchmark.py --block blocks/run_a --block blocks/run_b --bl
 先跑未改动的对照组。只有完整运行且预期检查器报错才算 `DETECTED`。另列 `SURVIVED`、`WRONG_CHECKER`、`INCONCLUSIVE`。人工识别的等价变异需填写 `equivalent_reason`，标记 `EQUIVALENT` 并从有效样本扣除。编译和执行异常不计检出。查看 `assessment-*/report.json` 及各副本的作业记录。少量变异检出率无法代表全体缺陷的检出概率。
 
 第二条命令需要同一组输入、附图、确认范围、观测事件和采样语义、工具配置下独立生成的三份真实工程，运行号和冻结摘要必须不同。三个 RTL 分别配三套 TB，共九对。生成过程独立性需审计运行来源。分歧须按 SPEC、合法延迟和独立参考分析，不能凭交叉通过数量判责。
+
+<a id="collab-scenarios"></a>
+## 独立 collab 的验收场景和变异
+
+启用双审时，`2.criteria` 在作者开始前为每个必验条款至少定义一个场景。项目可以在 `config/workflow.yaml` 指定必须原样保留的场景。以下示例假定输入的第 12 行确实规定了这一行为。
+
+```yaml
+required_scenarios:
+  - id: SC-901
+    requirement_id: SPEC-001
+    source_ref: sources/BlockSPEC.md#L12
+    stimulus: 预置非零计数，在清除和有效增量同拍到来后读取
+    expected: 完成沿后立即读零，下一次有效增量从零开始
+    mutation: true
+```
+
+- 场景清单 `contracts/criteria.json` 随基线冻结。验证作者首次 Ready 时提交 `contracts/scenario-map.json`，一一绑定场景和检查、激励行与判定行。修复可更新源码行号，不能换掉检查。正常回归每份 `vcs/simulate.log` 在结束前按场景输出一次 `HARNESS_SCENARIO SC-901 CHK-001 1`。最后一项是真正执行比较的次数，必须为正。条款见证 `HARNESS_WITNESS` 仍按原配置执行。
+- 两席分别按 P0、P1、P2 分级。方案中绑定具体场景的 P1 实测疑点保存在 `feedback/probes.json`，返修时继续保留。冻结清单指定 1 到 5 项变异，另加每个实测疑点。独立角色在 `contracts/mutants.json` 只提交单行 RTL 受限表达式替换。调度器使用相同 TB 和首个通过的配置与种子。正常回归仍按全部组合核查场景。无回归矩阵时只绑定命令与种子，报告标记为 `command_seed_only`。
+- `evidence/scenarios.json` 记录逐项实测位置，`evidence/mutation.json` 记录各故障的证据和检出检查。只有有效比较失败计为 `KILLED`。全过表示该变异存活（`SURVIVED`），须加强验证或核查等价性。返修保留仍能应用的有效变异，重新执行正常回归和变异。编译错误（`INVALID`）允许重新出题一次，工具异常或证据不全（`ERROR`）暂停核对。失败批次保存在 `batches/`。
+- 当前变异执行需要内置 VCS 适配器。退出前须逐点独审和双席确认检出的确是目标故障。实测标记与有限数量的变异不能证明不存在其他漏测。阶段 4 重算冻结证据，报告中查 `assurance.scenarios_and_mutations`。

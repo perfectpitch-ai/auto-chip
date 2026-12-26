@@ -1,8 +1,9 @@
 """两侧共同就绪后执行。失败由 Debug 查因，通过后由独立审查员逐点核验。"""
 import json
+from contracts import loads
 
 from core import artifacts as a, agent_runner, collab_audit, collab_channel, collab_debug, collab_workspace, eda_runner
-from . import ORIGINALS, task, paired
+from . import ORIGINALS, task, paired, assurance
 from .stage2_plan import DP, VP, ACC
 from . import stage3_verify as verify
 
@@ -13,8 +14,8 @@ AUDIT = collab_audit.TASK
 AUDIT_REPORT = collab_audit.REPORT
 BATCH = 'contracts/debug-batch.json'
 GATE = 'feedback/gate.json'
-DRAFTS = {DP, VP, ACC, 'contracts/integration-tests.json'}
-WAIT_POINTS = set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
+DRAFTS = {DP, VP, ACC, assurance.MAPPING, 'contracts/integration-tests.json'}
+WAIT_POINTS = assurance.TASKS | {'3.4'} | set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
 
 AUTHOR_RULES = """
 当前流程为 collab。每次开始、改接口和提交前，执行 python3 /input/collab.py show 看最新的 seq、
@@ -126,6 +127,14 @@ def _ledger_ids(batch):
 
 def validate_submission(block, framework, state, item, entries):
     key = item['id']
+    if key in ('2.criteria', '3.mutants'):
+        name = item['outputs'][0]
+        if name not in entries:
+            raise a.HarnessError('缺少独立报告 ' + name)
+        from core import collab_criteria, mutant_plan
+        module = collab_criteria if key == '2.criteria' else mutant_plan
+        module.validate(block, state, item, loads(a.Store(block).get(entries[name]['sha256'])))
+        return item['outputs']
     if key in paired.PAIRED_SEATS:
         paired.read_report(block, state, item, entries)
         return item['outputs']
@@ -154,6 +163,8 @@ def validate_submission(block, framework, state, item, entries):
         raise a.HarnessError('回复的问题编号重复或不属于当前批次')
     if not value['ready']:
         return [name]
+    if key == '3.2' and '2.criteria' in state['tasks']:
+        assurance.check_mapping(block, state, entries)
     if set(ids) != expected or any(row['action'] == 'discuss' for row in actions):
         raise a.HarnessError('Ready 需要逐项回应本批全部问题并结束讨论')
     if actions and all(row['action'] == 'no_change' for row in actions):
@@ -176,7 +187,7 @@ def _read(ctx, name):
 
 def _check_sources(ctx):
     for name, entry in ctx.state['artifacts'].items():
-        if name in DRAFTS or name.startswith('engineering/') or name.endswith('-sync.json'):
+        if name in DRAFTS or name == assurance.CRITERIA or name.startswith('engineering/') or name.endswith('-sync.json'):
             path = a.artifact_path(ctx.run_dir, name)
             if not path.is_file() or a.digest(path.read_bytes()) != entry['sha256']:
                 raise a.HarnessError('协作产物与提交不一致 ' + name)
@@ -195,13 +206,15 @@ def preflight(ctx, item):
         data = ctx.state['collab']
         if not data['messages'] or data['messages'][-1]['round'] != data['round']:
             collab_channel.recover(ctx)
-    elif (item['id'] in ('3.3', '3.4', DEBUG, AUDIT, '3.5')
+    elif (item['id'] in ('3.3', '3.4', '3.mutants', '3.mutation', DEBUG, AUDIT, '3.5')
           or item['id'] in paired.PAIRED_SEATS or item['id'] in paired.DECISIONS):
         if ctx.state['tasks'][SYNC].get('frozen') != eda_runner.source_fingerprint(ctx.state):
             raise a.HarnessError('工程与双方 Ready 时版本不一致')
         _check_sources(ctx)
         if item['id'] == '3.3' and ctx.program.paired_reviews:
             paired.require_pass(ctx, ctx.state, 'plan')
+        if item['id'] == AUDIT and ctx.program.paired_reviews:
+            assurance.current(ctx, ctx.state)
         if item['id'] == AUDIT and not _read(ctx, GATE)['passed']:
             raise a.HarnessError('执行门槛尚未通过，不能审查')
 
@@ -257,6 +270,9 @@ def _sync(ctx, item):
     elif state.get('unit_context', {}).get('patch'):
         from core import hierarchy_integration as integration
         integration.apply_patch(ctx, item)
+    if ctx.program.paired_reviews:
+        _, mapping = assurance.check_mapping(ctx.block, state, state['artifacts'])
+        collab['scenario_checks'] = {r['id']: r['check_id'] for r in mapping['scenarios']}
     collab['matrix_sha'] = a.require_artifact(state, ACC)['sha256']
     item['frozen'] = eda_runner.source_fingerprint(state)
     _decision(ctx, item, 'advance', '双方 Ready，锁定同轮设计与验证工程', snapshot=item['frozen'])
@@ -276,6 +292,12 @@ def _after_execution(ctx, item):
     for key in ctx.program.branches.values():
         if key != selected:
             ctx.state['tasks'][key].update(status='SKIPPED', outcome='NOT_RUN')
+    if ctx.program.paired_reviews:
+        if selected != AUDIT:
+            for key in ('3.mutants', '3.mutation'):
+                ctx.state['tasks'][key].update(status='SKIPPED', outcome='NOT_RUN')
+        else:
+            assurance.after_regression(ctx, item)
     if selected == AUDIT:
         data = ctx.state['collab']
         points = (collab_audit.catalog(data['audits'][-1]['points']) if data['audits']
@@ -395,6 +417,8 @@ def execute(ctx, item, remaining=1):
         paired.resolve(ctx, item)
     elif item['id'] == SYNC:
         _sync(ctx, item)
+    elif item['id'] == '3.mutation':
+        assurance.execute(ctx, item)
     elif item['kind'] == 'eda':
         verify.execute(ctx, item)
         _after_execution(ctx, item)
@@ -413,13 +437,16 @@ def finish_agent(ctx, item, record):
         item['verdict'] = report['verdict']
         _decision(ctx, item, 'advance', '独立报告已锁定，等待两席汇总')
         return
-    reason = {DEBUG: '根因批次已提交，等待复算', AUDIT: '独立审查已提交，等待裁决'}.get(
+    reason = {'2.criteria': '必测场景已冻结', '3.mutants': '变异计划已锁定，等待隔离执行',
+              DEBUG: '根因批次已提交，等待复算', AUDIT: '独立审查已提交，等待裁决'}.get(
         item['id'], '本侧提交完成，等待双方同步')
     _decision(ctx, item, 'advance', reason)
 
 
 def on_error(ctx, item, reason):
-    if item['kind'] == 'eda':
+    if item['id'] == '3.mutation':
+        ctx.wait(item, reason, 'execution')
+    elif item['kind'] == 'eda':
         if item.get('status') != 'DONE':
             verify.on_error(ctx, item, reason)
             _after_execution(ctx, item)

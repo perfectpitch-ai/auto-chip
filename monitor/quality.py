@@ -208,6 +208,8 @@ def _review(state):
             action = "human"
         review = dict(action=action if action in ("advance", "repair", "human") else None, verdict=None,
                       approved=None, valid=None, votes=[], diagnosis=diagnosis)
+        if collab.assured(state):
+            review["mutation"] = collab.mutation_summary(state)
         if "3.5.audit" in collab.steps(state):
             record = collab.current_audit(state)
             review["audit"] = dict(**_branch(state, "3.5.audit"),

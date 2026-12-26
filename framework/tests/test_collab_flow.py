@@ -46,7 +46,10 @@ class CollabFlow(unittest.TestCase):
         workflow = self.block/'config/workflow.yaml'
         config = a.read_config(workflow)
         steps = a.read_config(F/'flows.yaml')['collab']
+        steps.remove('criteria')
         body = steps[1]['loop']
+        body.remove('mutants')
+        body.remove('mutation')
         body.remove({'parallel': 'plan_pair'})
         body.remove({'parallel': 'exit_pair'})
         steps[1]['loop'][0] = 'authors'
@@ -65,6 +68,7 @@ class CollabFlow(unittest.TestCase):
     def test_default_direct_pass_and_fourth_stage(self):
         self.assertEqual(self.s.selected_flow(), 'collab')
         self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4',
+                                                  '2.criteria', '3.mutants', '3.mutation',
                                                   '3.plan', '3.plan.gpt', '3.plan.gemini',
                                                   '3.exit', '3.exit.gpt', '3.exit.gemini'})
         self.assertIn('2.3.confirm', definitions('dual'))

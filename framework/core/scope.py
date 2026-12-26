@@ -132,7 +132,8 @@ def view(baseline, task):
     if baseline.get('flow') in ('dual','collab','hierarchical'):
         if task['id'] in ('3.1','2.split'):
             return {'scope/design.json':baseline['design_scope_sha']}
-        if task['id'] in ('3.2','3.5.debug','3.5.audit') or task.get('role_type') in ('collab_plan_review','collab_exit_review'):
+        if (task['id'] in ('2.criteria','3.2','3.mutants','3.5.debug','3.5.audit')
+                or task.get('role_type') in ('collab_plan_review','collab_exit_review')):
             return {'scope/approved.json':baseline['scope_sha']}
     if task['id'] in ('2.1','2.3.offer') or group=='2.4':
         return {'scope/design.json':baseline['design_scope_sha']}
@@ -146,30 +147,35 @@ def approved(block,state):
     return json.loads(a.Store(block).get(key)) if key else None
 
 
+def declared_spec(text):
+    """未批准 scope 时，只强制覆盖显式声明的 SPEC 条款及门槛。"""
+    declared = set()
+    rules = []
+    in_code = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(('~~~', '\x60\x60\x60')):
+            in_code = not in_code
+            continue
+        if in_code or line.lstrip().startswith(('>', '<!--')):
+            continue
+        match = DECLARED.match(line)
+        body = line[match.end():] if match else line
+        if re.match(r'[\s：:*-]*(?:示例|例子|引用|参考|Example\b)', body, re.I):
+            continue
+        if match:
+            declared.add(match[1])
+        rules.extend(LIMIT.findall(body))
+    return declared, rules
+
+
 def check_matrix(block,state,spec):
     scope=approved(block,state)
     needed=set(policy(state).get('rtl_checks',[]))
     if not needed.issubset(spec['required_tools']):
         raise a.HarnessError('遗漏项目指定的 RTL 工具 '+str(sorted(needed-set(spec['required_tools']))))
     if not scope:
-        # Narrow fallback for legacy plain-text SPECs. Never promote every regex hit.
         text=a.Store(block).get(state['baseline']['inputs']['spec']).decode()
-        declared=set()
-        rules=[]
-        in_code=False
-        for line in text.splitlines():
-            if line.lstrip().startswith(('~~~','\x60\x60\x60')):
-                in_code=not in_code
-                continue
-            if in_code or line.lstrip().startswith(('>', '<!--')):
-                continue
-            match=DECLARED.match(line)
-            body=line[match.end():] if match else line
-            if re.match(r'[\s：:*-]*(?:示例|例子|引用|参考|Example\b)',body,re.I):
-                continue
-            if match:
-                declared.add(match[1])
-            rules.extend(LIMIT.findall(body))
+        declared,rules=declared_spec(text)
         missing=declared-{x['id'] for x in spec['requirements'] if x['source']=='spec'}
         if missing:
             raise a.HarnessError('遗漏显式 SPEC 条款 '+str(sorted(missing))+'，引用或示例请用确认基线区分')
@@ -215,7 +221,9 @@ def check_plan(block,state,name,text):
 def instructions(state,task):
     additions=[]
     files=view(state['baseline'],task)
-    if files:
+    if files and task['id'] in ('2.criteria','3.mutants'):
+        additions.append('按 /input/scope/approved.json 核对必验条款和原文位置。不得删项、扩大范围或调整门槛。')
+    elif files:
         additions.append('读取 /input/'+next(iter(files))+'。方案逐项写明本侧必验条款的完整编号、实施位置或可执行检查与判据。不得删项、改变范围或调整覆盖门槛。')
     opts=policy(state)
     if (opts.get('requirements') or state.get('unit_context', {}).get('witnesses')) and (task.get('role_type') in ('verification_plan','verification_impl','verification_check','result_reviewer','collab_verification') or task.get('review_group')=='2.5'):

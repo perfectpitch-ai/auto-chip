@@ -72,6 +72,7 @@ DUAL_GOALS = {
     "3.5": "调度器核对验证侧归因、未决问题及验收门槛，决定下一步去向。",
 }
 EXPECTED = {"3.3": ["构建与接口检查记录", "验证环境自检记录"],
+            "3.mutation": ["逐项变异检出结果"],
             "3.4": ["执行结果报告", "覆盖率报告"], "4": ["Block 验收报告", "交付清单"]}
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
@@ -165,16 +166,24 @@ def _handoffs(state, task, step):
         labels = {"2.4": "设计评审", "2.5": "验证评审"}
     elif step == "2.split":
         labels = {"1": "顶层输入已核对"}
+    elif step == "2.criteria":
+        labels = {"1": "原始输入已核对"}
     elif step == "2.units":
         labels = {"2.split": "模块拆分方案"}
     elif step in ("3.1", "3.2"):
         labels = {"2.6": "终检通过，方案已冻结", "2.3.confirm": "双方已对齐", "2.units": "各子模块已验收"}
+        if step == "3.1":
+            labels["2.criteria"] = "必测场景已冻结"
+    elif step == "3.mutants":
+        labels = {"3.4": "本轮场景实测已通过"}
+    elif step == "3.mutation":
+        labels = {"3.mutants": "变异方案已核对"}
     elif state.get("flow") in collab.FLOWS and step == "3.3":
         labels = {"3.sync": "双方 Ready，工程已锁定", "3.plan": "方案评审双方通过"}
     elif step in collab.REVIEW_SEATS:
         labels = {"3.sync": "双方 Ready，工程已锁定", "3.5": "执行检查达标"}
     elif state.get("flow") in collab.FLOWS and step in ("3.5.debug", "3.5.audit"):
-        labels = {"3.3": "构建与自检证据", "3.4": "仿真与回归证据"}
+        labels = {"3.3": "构建与自检证据", "3.4": "仿真与回归证据", "3.mutation": "变异测试结果"}
     for dep in task.get("deps", []):
         peer = state["tasks"].get(dep, {})
         if dep in labels and peer.get("status") == "DONE":
@@ -217,7 +226,7 @@ class Interactions:
         expected = list(EXPECTED.get(step, []))
         run = state["run_id"]
         extra = {}
-        if collaborative and key in (*collab.AUTHORS, *collab.REVIEW_STEPS, "3.sync", "3.5.audit"):
+        if collaborative and key in (*collab.AUTHORS, *collab.REVIEW_STEPS, "3.mutants", "3.mutation", "3.sync", "3.5.audit"):
             book = state.get("collab", {})
             extra["round"] = book.get("round", 1)
             extra["_epoch"] = state.get("epoch")
@@ -259,6 +268,10 @@ class Interactions:
                             expected.insert(0, "独立功能点审查报告")
                             if state["flow"] == "hierarchical":
                                 expected.insert(0, "分层集成报告")
+        elif collaborative and key == "3.mutation" and kind == "eda":
+            # Each mutant has its own EDA job. No standalone Agent packet is created.
+            if state["tasks"].get("3.4", {}).get("status") == "DONE":
+                materials.append(dict(source="3.4", name="通过的基线仿真", signal=True))
         elif kind == "decision":
             if not dual:
                 goal = "汇总已提交的独立评审意见，核对通过条件，决定下一步去向。"
@@ -300,6 +313,11 @@ class Interactions:
                         expected.append(Path(name).name)
             for name, sha in contract["input_files"].items():
                 if collaborative and name.startswith("feedback/"):
+                    if key == "3.mutants" and name == "feedback/probes.json":
+                        materials.append(dict(source="3.plan", name="方案评审的待实测反例清单", signal=True))
+                    if key == "3.2" and name == "feedback/verification-gap.json":
+                        kind = "feedback"
+                        materials.append(dict(source="system", name="场景或变异测试缺口", feedback=True))
                     if key == "3.5.audit" and name == "feedback/audit-points.json":
                         materials.append(dict(source="3.5", name="上次审查功能点清单", signal=True))
                     if key in collab.AUTHORS and name == "feedback/paired-review.json":
@@ -328,6 +346,10 @@ class Interactions:
                     continue
                 entry = state["artifacts"].get(name)
                 if not entry or entry["sha256"] != sha:
+                    continue
+                if (collaborative and name in ("contracts/criteria.json", "contracts/scenario-map.json",
+                                               "contracts/mutants.json") and entry.get("task_id") in self.steps):
+                    materials.append(dict(name=collab.OUTPUTS[name], source=entry["task_id"], signal=True))
                     continue
                 if name in PLAN_NAMES and entry.get("task_id") in self.steps:
                     materials.append(dict(name=PLAN_NAMES[name], source=entry["task_id"]))

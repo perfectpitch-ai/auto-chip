@@ -21,9 +21,9 @@ python3 framework/harness.py run --block blocks/chip_demo --max-steps 100
 - 设计与验证双方共同 Ready 后，`3.plan.gpt` 和 `3.plan.gemini` 并行核对原文、双方方案、验收矩阵和工程。两席都通过后才允许构建。
 - 执行失败仍交给 `3.5.debug`。执行通过后，`3.5.audit` 使用普通角色的 `model` 和独立新会话逐点核对功能。程序在 `3.5` 复核执行门槛和审查结果。
 - `3.5` 放行后，`3.exit.gpt` 和 `3.exit.gemini` 独立检查原始功能是否真正实现、是否有有效判据和实测证据。两席都通过才可冻结。交付时程序复核两轮双审的报告和模型身份。
-- 每次双审收齐两份[独立报告](../README.md#workflow-handoffs)，不打分、不投票。任一席发现问题即退回双方修订。调度器合并两席全部问题和修复要求，作者只收到共享字段，完整证据保留在评审记录中。运行中可在只读看板的 `#collab/reviews` 页面跟踪各轮问题。交付后查阅交付目录下的 `documents/双审记录.md` 或 `interface/paired-reviews.json`。每个阶段最多自动返修三次，仍有问题即暂停。
+- 每次双审收齐两份[独立报告](../README.md#workflow-handoffs)，不打分、不投票。任一席报告阻塞问题即退回双方修订。P2 建议保留，方案中的实测疑点转为[强制变异](assurance.md#collab-scenarios)。调度器合并两席全部问题和修复要求，作者只收到共享字段，完整证据保留在评审记录中。运行中可在只读看板的 `#collab/reviews` 页面跟踪各轮问题。交付后查阅交付目录下的 `documents/双审记录.md` 或 `interface/paired-reviews.json`。每个阶段最多自动返修三次，仍有问题即暂停。
 
-若要使用原单模型流程，首次运行前将 `config/workflow.yaml` 的 `paired_reviews` 改为 `false`。这会关闭两次双审，保留 `3.5.audit`。Docker 和 Podman 直连部署请使用[单模型配置](../README.md#agent-auth)，省略 `reviewer_models` 和关联的评审专用字段。保留 `reviewer_models` 时仍有隔离探针和部署要求。已有运行更改配置须按基线变更流程重新检查。
+若要使用原单模型流程，首次运行前将 `config/workflow.yaml` 的 `paired_reviews` 改为 `false`。这会关闭两次双审、冻结场景和强制变异，保留 `3.5.audit`。Docker 和 Podman 直连部署请使用[单模型配置](../README.md#agent-auth)，省略 `reviewer_models` 和关联的评审专用字段。保留 `reviewer_models` 时仍有隔离探针和部署要求。已有运行更改配置须按基线变更流程重新检查。
 
 ## ppaibb 的模型与凭据
 

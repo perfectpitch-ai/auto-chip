@@ -33,6 +33,10 @@ class CollabReviewTests(unittest.TestCase):
         self.put('contracts/spec-audit.json', dict(verdict='PASS'))
         self.put('feedback/gate.json', dict(passed=True))
         self.put(review.REGRESSION, dict(status='PASS', reports=[]))
+        self.put('contracts/criteria.json', dict(scenarios=[dict(id='SC-001', requirement_id='SPEC-001')]))
+        self.put('contracts/scenario-map.json', dict(scenarios=[dict(id='SC-001', check_id='RESET')]))
+        self.put('evidence/scenarios.json', dict(passed=True))
+        self.put('evidence/mutation.json', dict(results=[dict(status='KILLED')]))
 
     def put(self, name, value):
         raw = value if isinstance(value, str) else a.canonical(value)
@@ -40,13 +44,13 @@ class CollabReviewTests(unittest.TestCase):
 
     def report(self, name='3.plan.gpt', failure=False, evidence='evidence/regression.json#L1'):
         refs = [p+'#L1' for p in sorted(review.PLANS) + [RTL, TB]]
-        sources = ['input:spec', review.MATRIX, 'engineering:*', *review.PLANS]
+        sources = ['input:spec', review.MATRIX, 'contracts/criteria.json', 'contracts/scenario-map.json', 'engineering:*', *review.PLANS]
         if name.startswith('3.exit.'):
-            sources.extend(['contracts/spec-audit.json', 'feedback/gate.json', 'diagnostic-evidence:*'])
+            sources.extend(['evidence/scenarios.json', 'evidence/mutation.json', 'contracts/spec-audit.json', 'feedback/gate.json', 'diagnostic-evidence:*'])
             refs.extend(['contracts/spec-audit.json#L1', evidence])
         self.task = dict(id=name, attempt=2, kind='agent', deps=[], sources=sources)
         self.task['basis_hash'] = a.task_basis(self.state, self.task)
-        issues = [dict(requirement_id='SPEC-001', check_ids=['RESET'], suggested_side='verification',
+        issues = [dict(severity='P1', category='missing_check', scenario_id='SC-001', requirement_id='SPEC-001', check_ids=['RESET'], suggested_side='verification',
                        problem='复位期间屏蔽了比较。', action='增加复位期间的输出检查。',
                        evidence_refs=[SOURCE+'#L1', TB+'#L1'])] if failure else []
         return dict(task_id=name, attempt=2, basis_hash=self.task['basis_hash'], summary='检查复位与保持',
@@ -113,3 +117,22 @@ class CollabReviewTests(unittest.TestCase):
         self.put(LOG, 'summary\nHARNESS_WITNESS SPEC-002 CHECK 2\n')
         with self.assertRaises(a.HarnessError):
             self.check(self.report('3.exit.gpt', evidence=LOG+'#L2'))
+
+    def test_grade_controls_and_no_deferred_exit(self):
+        for phase, category, grade, verdict, valid in (
+                ('plan', 'empirical', 'P1', 'PASS', True),
+                ('plan', 'spec_conflict', 'P0', 'FAIL', True),
+                ('exit', 'empirical', 'P1', 'PASS', False),
+                ('exit', 'missing_function', 'P0', 'PASS', False),
+                ('exit', 'missing_check', 'P2', 'PASS', False),
+                ('exit', 'enhancement', 'P2', 'PASS', True),
+                ('plan', 'enhancement', 'P2', 'FAIL', False)):
+            report = self.report('3.'+phase+'.gpt', failure=True)
+            report['issues'][0].update(category=category, severity=grade)
+            report['verdict'] = verdict
+            with self.subTest(phase=phase, category=category, grade=grade):
+                if valid:
+                    self.check(report)
+                else:
+                    with self.assertRaises(a.HarnessError):
+                        self.check(report)

@@ -22,6 +22,8 @@
 :is(.dual,.collab) .stages {grid-template-rows:1fr 6fr 1fr}
 :root.collab.paired {--rows:12}
 .collab.paired .stages {grid-template-rows:1fr 10fr 1fr}
+:root.collab.assured {--rows:15}
+.collab.assured .stages {grid-template-rows:1fr 1fr 12fr 1fr}
 * {box-sizing: border-box}
 [hidden] {display:none !important}
 body {
@@ -93,7 +95,7 @@ h2 {font-size:16px; font-weight:590; letter-spacing:.2px}
 #authors button[aria-pressed=true] small {color:inherit}
 :is(.dual,.collab) #workflow #pair-timing {margin-left:auto}
 :is(.dual,.collab) #workflow a.inspect-link[href="#rtl"] {margin-left:0}
-#graph .node:is([data-actor=design],[data-actor=verification],[data-actor=debug],[data-actor=auditor],[data-actor=gpt],[data-actor=gemini])::before {
+#graph .node:is([data-actor=design],[data-actor=verification],[data-actor=debug],[data-actor=auditor],[data-actor=gpt],[data-actor=gemini],[data-actor=criteria],[data-actor=mutants])::before {
   content:""; position:absolute; height:51%; width:3px; left:-1px; top:24.5%;
   background:var(--author); border-radius:0 3px 3px 0
 }
@@ -716,6 +718,8 @@ button.material:hover {background:#1b293b}
 #workflow [data-author=auditor],#workflow [data-actor=auditor],#dispatch [data-actor=auditor] {--author:var(--mint)}
 #workflow [data-author=gpt],#workflow [data-actor=gpt],#dispatch [data-actor=gpt] {--author:#5fddd1}
 #workflow [data-author=gemini],#workflow [data-actor=gemini],#dispatch [data-actor=gemini] {--author:#fba4d2}
+#workflow [data-author=criteria],#workflow [data-actor=criteria],#dispatch [data-actor=criteria] {--author:#9bc7ff}
+#workflow [data-author=mutants],#workflow [data-actor=mutants],#dispatch [data-actor=mutants] {--author:#ffc174}
 .audited #workflow>.panel:first-child .panel-head {height:auto; min-height:var(--head); flex-wrap:wrap; padding-block:10px; gap:8px}
 .audited #authors {margin:0; padding:0; border:0; gap:10px; flex-wrap:wrap; justify-content:space-evenly}
 .audited #authors button {gap:4px}

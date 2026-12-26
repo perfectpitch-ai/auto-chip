@@ -128,8 +128,10 @@ class Handoffs:
             check = rule.get('check_only', False)
             _require(type(check) is bool and isinstance(files, dict) and files, 'files 必须是非空对象，check_only 如有填写应为布尔值')
             outputs = tasks[src]['outputs']
-            if tasks[src]['kind'] == 'eda':
-                outputs = ['evidence/integration.json' if src == '3.3' else 'evidence/regression.json']
+            if src in ('3.3', '3.4'):
+                outputs = outputs + ['evidence/integration.json' if src == '3.3' else 'evidence/regression.json']
+                if src == '3.4' and '2.criteria' in tasks:
+                    outputs.append('evidence/scenarios.json')
             for path, spec in files.items():
                 schema = _file(framework, path, spec)
                 _require(any(fnmatch.fnmatchcase(path, name) for name in outputs),

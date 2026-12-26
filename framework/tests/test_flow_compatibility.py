@@ -14,7 +14,7 @@ class FlowCompatibility(unittest.TestCase):
         for flow, start, build in (
             ('classic', '2.6', ['3.1', '3.2']),
             ('dual', '2.3.confirm', ['3.1', '3.2']),
-            ('collab', '1', ['3.plan']),
+            ('collab', '2.criteria', ['3.plan']),
             ('hierarchical', '2.units', ['3.sync']),
         ):
             with self.subTest(flow=flow):
@@ -65,7 +65,7 @@ class WorkflowConfig(unittest.TestCase):
     def test_invalid_recipes_fail_closed(self):
         recipes = a.read_config(RECIPES)
         classic, collab = recipes['classic'], recipes['collab']
-        body = collab[1]['loop']
+        body = collab[-2]['loop']
         for flow, steps in [
             ('classic', collab),
             ('classic', classic[:3] + classic[4:]),
@@ -89,7 +89,7 @@ class WorkflowConfig(unittest.TestCase):
                         {'parallel': 'authors', 'role': 'auditor'},
                         *[{'parallel': 'authors', 'limit': v} for v in (0, 7, True, None, '3')]]:
             steps = a.read_config(RECIPES)['collab']
-            steps[1]['loop'][0] = invalid
+            steps[-2]['loop'][0] = invalid
             with self.subTest(invalid=invalid), self.assertRaises(a.HarnessError):
                 Workflow('collab', steps)
 

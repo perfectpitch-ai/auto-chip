@@ -77,7 +77,10 @@ class Scheduling(unittest.TestCase):
     def test_child_uses_its_own_sequence(self):
         recipes = a.read_config(F/'flows.yaml')
         child = recipes['collab']
+        child.remove('criteria')
         body = child[1]['loop']
+        body.remove('mutants')
+        body.remove('mutation')
         body.remove({'parallel': 'plan_pair'})
         body.remove({'parallel': 'exit_pair'})
         child[1]['loop'][0] = 'authors'

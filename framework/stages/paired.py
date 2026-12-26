@@ -2,7 +2,7 @@
 from contracts import loads
 from core import artifacts as a, agent_runner, collab_review
 from workflow.authorization import PAIRED_SEATS
-from . import ORIGINALS, task
+from . import ORIGINALS, task, assurance
 from .stage2_plan import DP, VP, ACC
 
 FEEDBACK = 'feedback/paired-review.json'
@@ -15,13 +15,14 @@ FAMILIES = ('gpt', 'gemini')
 def tasks(phase):
     from . import stage23_collab as collab
     group = '3.' + phase
-    sources = ORIGINALS + [DP, VP, ACC, 'engineering:*']
+    sources = ORIGINALS + [DP, VP, ACC, 'engineering:*', assurance.CRITERIA, assurance.MAPPING]
     if phase == 'plan':
         dep = collab.SYNC
         purpose = '对照原文、两侧方案、验收矩阵和工程，独立找出错漏与双方共同误解。'
     else:
         dep = '3.5'
-        sources += ['diagnostic-evidence:*', collab.GATE, collab.AUDIT_REPORT]
+        sources += ['diagnostic-evidence:*', collab.GATE, collab.AUDIT_REPORT,
+                    assurance.SCENARIOS, assurance.PROBES, assurance.MUTANTS, assurance.MUTATION, assurance.RAW]
         purpose = '逐条核对实际实现、刺激、判据与本轮实测见证，判定是否足以验收。'
     seats = []
     for family in FAMILIES:
@@ -29,7 +30,7 @@ def tasks(phase):
         seats.append(task(key, 'agent', key, 'collab_' + phase + '_review', [dep],
                           sources, ['contracts/' + key + '.json'], purpose))
     return seats + [task(group, 'decision', 'scheduler', '', [s['id'] for s in seats],
-                         [s['outputs'][0] for s in seats], [], '汇总两份报告，任何未通过都不能放行。')]
+                         [s['outputs'][0] for s in seats], [assurance.PROBES] if phase == 'plan' else [], '汇总两份报告，任何未通过都不能放行。')]
 
 
 def read_report(block, state, seat, entries):
@@ -77,7 +78,8 @@ def require_pass(ctx, state, phase):
     if (result['verdict'] != 'PASS' or item.get('verdict') != 'PASS'
             or item['status'] != 'DONE' or item.get('submission_hash') != a.digest(result)):
         raise a.HarnessError('双审尚未全部通过 ' + phase)
-    return dict(verdict='PASS', models=result['models'], reports={
+    return dict(verdict='PASS', models=result['models'],
+                suggestions=sum(i['severity'] == 'P2' for i in result['issues']), reports={
         key: state['artifacts']['contracts/3.' + phase + '.' + key + '.json']['sha256']
         for key in FAMILIES})
 
@@ -100,7 +102,7 @@ def resolve(ctx, item):
     ctx.artifact(REPORT, render(history))
     if result['verdict'] == 'FAIL':
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
-        fields = ('reviewer', 'requirement_id', 'check_ids', 'suggested_side', 'problem', 'action')
+        fields = ('reviewer', 'severity', 'category', 'scenario_id', 'requirement_id', 'check_ids', 'suggested_side', 'problem', 'action')
         feedback = [{k: issue[k] for k in fields} for issue in result['issues']]
         ctx.artifact(FEEDBACK, a.canonical(dict(stage=phase, round=result['round'], issues=feedback)))
         reason = f"{label}未通过，合并 {len(feedback)} 条问题，双方修订后重新双审"
@@ -113,6 +115,8 @@ def resolve(ctx, item):
                                        batch_id=archive.split('/')[-1]))
         collab._redispatch(ctx)
         return
+    if phase == 'plan':
+        ctx.artifact(assurance.PROBES, a.canonical(assurance.probes(history)), item)
     if phase == 'plan' and FEEDBACK in state['artifacts']:
         # All corrections have now been checked in the shared revision. Keep history
         # in the archived reports without re-sending obsolete findings on new bugs.
@@ -120,6 +124,7 @@ def resolve(ctx, item):
         a.artifact_path(ctx.run_dir, FEEDBACK).unlink(missing_ok=True)
     if phase == 'exit':
         require_pass(ctx, state, 'plan')
+        assurance.current(ctx, state)
     ctx.decision_record(item, dict(action='advance', verdict='PASS', reason=label + '两席均通过'))
     if phase == 'exit':
         freeze_delivery(ctx, item, submission_hash=a.digest(result))
@@ -150,8 +155,8 @@ def render(history):
             name = result['models'][family] or family
             lines.extend([f"### {name} · {report['verdict']}", report['summary']])
             if report['issues']:
-                lines.append(a.table(['条款', '检查项', '建议责任方', '问题', '修复要求', '依据'],
-                                     [[x['requirement_id'], ', '.join(x['check_ids']), x['suggested_side'],
+                lines.append(a.table(['等级', '分类', '场景', '条款', '检查项', '建议责任方', '问题', '修复要求', '依据'],
+                                     [[x['severity'], x['category'], x['scenario_id'] or '—', x['requirement_id'], ', '.join(x['check_ids']), x['suggested_side'],
                                        x['problem'], x['action'], ', '.join(x['evidence_refs'])]
                                       for x in report['issues']]))
     return '\n\n'.join(lines) + '\n'

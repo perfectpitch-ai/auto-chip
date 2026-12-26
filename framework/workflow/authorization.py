@@ -12,7 +12,7 @@ PAIRED_SEATS = {f"3.{phase}.{family}": family
 def independent(task):
     """双 Agent 的 3.5.check 复用结果提交格式和锁定机制，由验证作者本人承担。"""
     return (task.get("kind") == "review" and task["id"] != "3.5.check"
-            or task["id"] in PAIRED_SEATS or task["id"] in ("3.5.audit", "2.split") or task["id"] in plan_history.INDEPENDENT)
+            or task["id"] in PAIRED_SEATS or task["id"] in ("3.5.audit", "2.split", "2.criteria", "3.mutants") or task["id"] in plan_history.INDEPENDENT)
 
 
 def check_workspace(block, state, task):
@@ -24,8 +24,8 @@ def check_workspace(block, state, task):
     original = program.tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
-    if task["id"] in PAIRED_SEATS and task.get("outputs") != original["outputs"]:
-        raise NeedsHuman("双审席位只能交付自身的报告")
+    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.criteria", "3.mutants")) and task.get("outputs") != original["outputs"]:
+        raise NeedsHuman("独立席位只能交付自身的报告")
     expected = original["role_base"] + "-e" + str(state["epoch"])
     if independent(task):
         expected += "-a" + str(task["attempt"])

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "独立 RTL 变异计划",
+  "type": "object",
+  "properties": {
+    "task_id": {"type": "string", "const": "3.mutants"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "basis_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "mutants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^M[0-9]{3}$"},
+          "scenario_id": {"type": "string", "minLength": 1},
+          "requirement_id": {"type": "string", "minLength": 1},
+          "check_id": {"type": "string", "minLength": 1},
+          "path": {"type": "string", "pattern": "^engineering/design/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\\.s?v$"},
+          "line": {"type": "integer", "minimum": 1},
+          "before": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "after": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "fault": {"type": "string", "minLength": 1, "maxLength": 1200},
+          "probe_id": {"anyOf": [{"type": "null"}, {"type": "string", "minLength": 1}]}
+        },
+        "required": ["id", "scenario_id", "requirement_id", "check_id", "path", "line", "before", "after", "fault", "probe_id"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["task_id", "attempt", "basis_hash", "mutants"],
+  "additionalProperties": false
+}

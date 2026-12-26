@@ -19,6 +19,10 @@ RECORD = re.compile(r"documents/(?:设计|验证)(?:修复记录|实现问题清
 
 def _reason(loop, dual=False):
     kind = loop.row["kind"]
+    if loop.row.get("origin") == "scenarios":
+        return "必测场景未全部执行并完成判定"
+    if loop.row.get("origin") == "mutation":
+        return "回归未检出全部指定变异"
     if loop.row.get("origin") in ("plan", "exit"):
         title = collab.REVIEW_GATES["3." + loop.row["origin"]]
         return f"{title}未通过，双方收到合并反馈"
@@ -56,6 +60,8 @@ def _verdict(entries, dual=False):
             title = "复用批准结论"
         elif action == "advance" and source in loops.AUTHORS | {"1", "3.1", "3.2"}:
             title = "提交通过"
+        elif source in loops.ASSURANCE_GATES and action in ("repair", "advance"):
+            title = ("场景实测" if source == "3.4" else "变异测试") + ("未通过" if action == "repair" else "通过")
         elif source == "3.4":
             title = "回归结果已提交"
         else:

@@ -9,11 +9,19 @@
 3. 用 `feedback/gate.json`、`evidence/regression.json`、自检和原始仿真日志核对各配置与种子。确认检查实际执行、失败能被检出，并核对计数发生的位置。覆盖百分比、见证计数或总 PASS 本身均不能证明功能正确。对照原始材料验证关键证据，特别关注复用同一检查的不同条款。
 4. 把所有可复现的功能偏差和证据缺口一次报齐。说明触发条件、应有结果、现有检查为什么会漏掉，以及怎样证明已修复。只给双方可共享的功能事实和动作要求，不复制私有原文、源码或答案。可修复问题用 COMPLETE 和报告 FAIL。只有修改规格或无法按原文唯一决定的问题才交 BLOCKED，notes 以 SPEC 开头说明原因。
 
+## 分级与决策
+
+先对照 contracts/criteria.json 和 contracts/scenario-map.json 中的冻结场景、触发条件、检查器及映射行号。每项 issue 另填 severity、category、scenario_id。关联场景必须属于本条款且 check_ids 包含场景对应检查。明确缺失、无法映射的阻塞问题可用 null。不可把原文或冻结场景的明确义务降为建议。
+- P0 对应 spec_conflict（实现、判据与明确原文冲突）或 missing_function（缺功能）。必须 FAIL。
+- P1 对应 missing_check（明确漏掉必须行为、无可达刺激或无有效判据）或 unexecutable（无法执行、伪证据）。给出原文或冻结义务以及可复核的具体缺口，必须 FAIL。
+- P2 仅限 enhancement。现有证据已能区分规定行为，额外排列组合、等效覆盖、附加鲁棒性为建议，关联最相关场景，记录但不阻塞。不得因没有穷举所有交叉维度重复追加硬性要求。
+- 核对 evidence/scenarios.json、feedback/probes.json、contracts/mutants.json、evidence/mutation.json。从变异结果 evidence_refs 中查对应 vcs/simulate.log 的失败记录，原始失败日志与正常回归证据须区分。每个实测疑点必须有适用且真正破坏该行为的变异和实际失败的有效检查，关注无关错误先触发、计数未关联比较的情形。不得使用 empirical。存在 P0 或 P1 就 FAIL，无阻塞项才 PASS，允许保留 P2 建议。
+
 ## 交付一份 JSON
 
 只写 `/outbox/<任务的 outputs[0]>`，按 `/input/schemas/collab-review.schema.json` 生成。最终提交包 artifacts 仅列该文件，name 和 path 都用 outputs[0]，kind 为 contract，review 为 null。
 
-- task_id、attempt、basis_hash 从 `/input/task.json` 的 id、attempt、basis_hash 原样取值。summary 给出是否值得交付的理由，解释最关键的错误场景如何被实际判据发现或遗漏。全部要求均有可靠实现和实证才能 PASS，issues 为空数组。有任何问题就报 FAIL，issues 必须非空。
+- task_id、attempt、basis_hash 从 `/input/task.json` 的 id、attempt、basis_hash 原样取值。summary 给出是否值得交付的理由，解释最关键的错误场景如何被实际判据发现或遗漏。全部发现写入 issues，无发现才填空数组。
 - coverage 是所有已核查条款及每个关联检查 ID 的映射，PASS 和 FAIL 均须完整。可在 /work 用 Python 批量整理索引、查阅行号，逐条核对后写入，无需逐项手抄或重写整份功能点报告。
 - 报告一级 evidence_refs 须包含双方方案 `docs/详细设计方案.md`、`docs/验证方案.md`、独立报告 `contracts/spec-audit.json` 及本轮实际仿真证据。另引用 `engineering/design/` 与 `engineering/verification/` 中的实际源代码，PASS 时两侧均必填。引用格式为 task.json 的 input_files 相对路径加 #L 和从 1 起算的单个非空行号。
 - VCS 要引用当前成功仿真 `vcs/simulate.log` 的实际记录，且在 HARNESS_DONE simulate 之前。若 gate 的 witnesses 非空，从对应 observations 取 path 和 line，核实该行的 HARNESS_WITNESS 与条款、检查和计数逐项吻合。无 witnesses 时选该仿真的 HARNESS_CHECK 检查通过行。仅在没有授权 VCS 日志时可引用 `evidence/regression.json` 的实际检查结果。选择支持关键判断的代表性见证，在 summary 解释行为与判据。

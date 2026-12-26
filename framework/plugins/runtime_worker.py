@@ -49,6 +49,13 @@ def _agent(block, owner, state, task, payload, manifest):
 
 
 def _eda(block, state, task, slot, payload, manifest):
+    if task["id"] == "3.mutation":
+        from core import mutation_runner
+        root = eda_runner.workspace(block, state, task) / a.identifier(slot)
+        job = _input(block, root / "job/job.json", payload)
+        bundle.verify(block, {"source": root / "source", "job": root / "job"}, manifest)
+        pair = mutation_runner.verify_prepared(block, state, task, slot, job)
+        return eda_runner.execute_prepared(block, FRAMEWORK, state, task, "simulate", pair, mutation_slot=slot)
     acceptance = json.loads(a.Store(block).get(state["artifacts"]["contracts/acceptance.json"]["sha256"]))
     extension = state.get("seed_extension") if task["id"] == "3.4" else None
     subset = [(extension["config"], seed) for seed in extension["seeds"]] if extension else None
@@ -78,7 +85,7 @@ def dispatch(kind, request):
         raise a.NeedsHuman("作业与当前派发的任务不匹配")
     if kind == "agent" and task["kind"] in ("agent", "review") and key["slot"] == "agent":
         return _agent(block, Path(os.environ["HARNESS_BASE_OWNER"]).resolve(), state, task, request["payload"], request["bundle"])
-    if kind == "eda" and task["kind"] == "eda" and task["id"] in ("3.3", "3.4"):
+    if kind == "eda" and task["kind"] == "eda" and task["id"] in ("3.3", "3.4", "3.mutation"):
         return _eda(block, state, task, key["slot"], request["payload"], request["bundle"])
     raise a.NeedsHuman("作业类型与授权任务不匹配")
 

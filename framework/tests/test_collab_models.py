@@ -118,7 +118,7 @@ class PairedModels(unittest.TestCase):
                                       inputs=dict(spec=store.put('SPEC-001')),
                                       input_scope=a.input_scope(dict(inputs={'spec': 'BlockSPEC.md'})))
         names = (paired.DP, paired.VP, paired.ACC, stage23_collab.GATE, stage23_collab.AUDIT_REPORT,
-                 rtl, 'engineering/verification/tb.sv', evidence, peer)
+                 rtl, 'engineering/verification/tb.sv', evidence, peer, *paired.assurance.PROOFS)
         self.state['artifacts'] = {name: dict(sha256=store.put(name)) for name in names}
         homes = set()
         for phase in ('plan', 'exit'):

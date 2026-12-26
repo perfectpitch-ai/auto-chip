@@ -149,6 +149,13 @@ def configs(block, *, owner=None):
               for name in ("project", "workflow", "agents", "tools", "retention")}
     schema = config_schema()
     validate(values, schema)
+    fixed = values['workflow'].get('required_scenarios', [])
+    if fixed:
+        schema_path = Path(__file__).resolve().parents[1]/'schemas/criteria.schema.json'
+        validate(fixed, read_json(schema_path)['properties']['scenarios'])
+        if (len({s['id'] for s in fixed}) != len(fixed) or sum(s['mutation'] for s in fixed) > 5
+                or values['workflow'].get('flow') != 'collab' or not values['workflow'].get('paired_reviews', True)):
+            raise HarnessError('required_scenarios 仅适用于独立双审 collab，编号不得重复且最多五项变异')
     # 旧项目显式写入的固定规则仍须通过校验。新配置省略时补齐，保持基线与调度语义一致。
     for group in ("workflow", "retention"):
         for key, spec in schema["properties"][group]["properties"].items():
@@ -426,6 +433,9 @@ def allowed_sources(state, task):
                     matches = name in ("docs/设计修复记录.md", "docs/验证修复记录.md")
                 elif prefix == "diagnostic-evidence":
                     matches = _diagnostic_evidence(name)
+                elif prefix == "mutation-evidence":
+                    matches = re.fullmatch(r'evidence/raw/3\.mutation-a[1-9]\d*/mutation-M\d{3}/'
+                                           r'vcs/(?:simulate.log|mutation.json)', name) is not None
                 elif prefix == "unit-rtl":
                     matches = name.startswith('modules/') and '/rtl/' in name
                 elif prefix == "unit-proofs":
@@ -563,7 +573,7 @@ def prepare(block, framework, state, task):
         target = safe_file(input_dir, name, must_exist=False)
         store.materialize(sha, target)
         target.chmod(0o400)
-        if name.startswith('engineering/') and task['id'] not in ('3.5.debug', '3.5.audit') and task['id'] not in PAIRED_SEATS:
+        if name.startswith('engineering/') and task['id'] not in ('3.5.debug', '3.5.audit', '3.mutants') and task['id'] not in PAIRED_SEATS:
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
         elif state.get('flow') in ('collab', 'hierarchical') and task['id'] in ('3.1','3.2') and name in task['outputs']:
             store.materialize(sha, safe_file(base/'work',name,must_exist=False))
@@ -574,7 +584,7 @@ def prepare(block, framework, state, task):
     role = task["role_type"]
     role_file = ("roles/" + role + ".md" if role in ("plan_judge", "plan_auditor", "module_planner", "verification_check",
                                                     "collab_design", "collab_verification", "collab_debug", "collab_audit",
-                                                    "collab_plan_review", "collab_exit_review")
+                                                    "collab_plan_review", "collab_exit_review", "collab_criteria", "collab_mutants")
                  else state["baseline"]["configs"]["agents"]["role_files"][role])
     instructions = (Path(framework) / "AGENTS.md").read_text()
     if state.get("flow") in ("collab", "hierarchical") and task["id"] in ("3.1","3.2"):
@@ -589,6 +599,9 @@ def prepare(block, framework, state, task):
     instructions += "\n" + safe_file(framework, role_file).read_text()
     instructions += _rtl_instructions(framework, task)
     instructions += _vcs_instructions(state, task)
+    if '2.criteria' in state.get('tasks', {}):
+        from stages.assurance import instructions as assurance_instructions
+        instructions += assurance_instructions(state, task)
     from .scope import instructions as scope_instructions
     instructions += scope_instructions(state, task)
     instructions += plan_history.instructions(task, sources)
@@ -621,6 +634,10 @@ def prepare(block, framework, state, task):
             schemas.append('integration-routing')
     if role in ("collab_design", "collab_verification"):
         schemas.append("collab-sync")
+    if role in ("collab_criteria", "collab_mutants"):
+        schemas.append("criteria" if role == "collab_criteria" else "mutants")
+    if role == "collab_verification" and "2.criteria" in state.get("tasks", {}):
+        schemas.append("scenario-map")
     if role == "collab_debug":
         schemas.append("debug-batch")
     if role == "collab_audit":

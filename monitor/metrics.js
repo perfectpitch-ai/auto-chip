@@ -140,7 +140,8 @@ function createStats() {
       line.title = name + '本轮复用已批准的结论，下方仅列出历史调用';
       name = name.replace('方案评审','评审') + ' · 复用';
     }
-    const code = row.id === '23' || (report.flow === 'collab' && row.id === '3') ? '02+03' : '0' + row.id;
+    const code = row.id === '23' || (report.flow === 'collab' && !data.collab?.assurance && row.id === '3') ?
+      '02+03' : '0' + row.id;
     label.append(el('small','',isStage ? code : stepLabel(row.id)),row.id==='3.5.audit' ? '独立审查' : name);
     const rail = el('span','rail');
     for (const task of tasks) {
@@ -173,7 +174,7 @@ function createStats() {
 
   function timeline(m) {
     const stageNames = {'1':'输入检查','2':'方案与评审','3':'实现与验证','23':'设计与验证','4':'冻结交付'};
-    if (m.flow === 'collab') stageNames['3'] = '协作与仿真';
+    if (m.flow === 'collab') Object.assign(stageNames,{'2':'必测场景','3':'协作与仿真'});
     if (m.flow === 'hierarchical') Object.assign(stageNames,{'2':'拆分与子模块','3':'顶层集成'});
     const rest = m.elapsed_ms == null ? null : Math.max(0,m.elapsed_ms - (m.active_ms || 0));
     $('durations').replaceChildren(value('总历时',duration(m.elapsed_ms)),

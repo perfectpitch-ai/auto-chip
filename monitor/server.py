@@ -98,7 +98,8 @@ def members(step, flow="classic"):
 
 TASK_STEP = {key: step for step in STEPS for key in members(step)}
 TASK_STEP["3.5.check"] = "3.5"
-TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS, *collab.REVIEW_STEPS)})
+TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS,
+                                          *collab.REVIEW_STEPS, *collab.ASSURANCE_STEPS)})
 
 
 def cli_activity(stream):
@@ -131,7 +132,8 @@ def cli_activity(stream):
 def task_activity(block, state, key):
     task = state["tasks"][key]
     if task["kind"] not in ("agent", "review"):
-        return {"2.units": "processing", "3.3": "checking", "3.4": "testing", "4": "packing"}.get(key, "deciding")
+        return {"2.units": "processing", "3.3": "checking", "3.4": "testing",
+                "3.mutation": "testing", "4": "packing"}.get(key, "deciding")
     job = f'state/jobs/agent/{state["run_id"]}-{key}-{int(task["attempt"])}'
     try:
         with open_file(block, job + ".json") as stream:
@@ -183,6 +185,8 @@ def node_info(step, tasks, workflow, flow="classic"):
         status = "PENDING"
     if step in collab.UNIT_STEPS:
         title = collab.UNIT_STEPS[step]
+    elif step in collab.ASSURANCE_STEPS:
+        title = collab.ASSURANCE_STEPS[step]
     elif step in collab.REVIEW_STEPS:
         title = collab.REVIEW_STEPS[step]
     elif flow in collab.FLOWS:

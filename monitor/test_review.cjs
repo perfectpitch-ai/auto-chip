@@ -7,6 +7,15 @@ const context = {};
 vm.runInNewContext(fs.readFileSync(__dirname+'/review.js','utf8'),context);
 const {reviewIntervals, reviewTasks, dualCallName, inTimingScope} = context;
 
+test('独立场景和变异设计计入模型调用，EDA 变异仿真另计',()=>{
+  const tasks = [{task:'2.criteria',actor:'criteria',agent:true},{task:'3.mutants',actor:'mutants',agent:true},
+    {task:'3.mutation',actor:'eda',agent:false}];
+  const rows = reviewTasks({flow:'collab',stages:[{steps:[{tasks}]}]});
+  assert.equal(rows.length,2);
+  assert.equal(dualCallName(rows[0].row,'collab'),'场景 Agent · 必测场景');
+  assert.equal(dualCallName(rows[1].row,'collab'),'变异 Agent · 变异方案');
+});
+
 test('只在独立协作中按 GPT 和 Gemini 分列两处评审，不计入汇总裁决',()=>{
   const tasks = ['plan','exit'].flatMap(stage=>['gpt','gemini','scheduler'].map(actor=>({
     task:'3.'+stage+(actor==='scheduler' ? '' : '.'+actor), actor, agent:actor!=='scheduler',

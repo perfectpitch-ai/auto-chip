@@ -17,7 +17,8 @@ from tools.tool_driver import INFRA_KINDS, error_kind
 
 def source_fingerprint(state):
     # 评审、诊断与汇总报告绑定被审版本，本身不属于待运行工程。
-    reports = {'contracts/debug-batch.json', 'contracts/spec-audit.json', 'contracts/paired-reviews.json'}
+    reports = {'contracts/debug-batch.json', 'contracts/spec-audit.json', 'contracts/paired-reviews.json',
+               'contracts/mutants.json'}
     reports.update('contracts/3.' + phase + '.' + model + '.json'
                    for phase in ('plan', 'exit') for model in ('gpt', 'gemini'))
     return digest({key:value['sha256'] for key,value in state['artifacts'].items()
@@ -104,13 +105,14 @@ def job_manifest(state, acceptance, name, pair):
     return job
 
 
-def execute_prepared(block, framework, state, task, name, pair):
+def execute_prepared(block, framework, state, task, name, pair, *, mutation_slot=None):
     """根据已固定的工具和组合构造作业，不从插件请求接收路径、命令或环境变量。"""
     config = state['baseline']['configs']['tools']
-    label = matrix.job_name(name, pair)
+    label = mutation_slot or matrix.job_name(name, pair)
     base = workspace(block, state, task)
+    source = base/label/'source' if mutation_slot else base/'source'
     record = Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task_key(task)+'-'+label+'.json')
-    mounts = [(base/'source','/source',True),(base/label/'job','/job',True),(base/label/'work','/work',False),
+    mounts = [(source,'/source',True),(base/label/'job','/job',True),(base/label/'work','/work',False),
               (Path(framework)/'tools','/harness-tools',True),(Path(framework)/'adapters','/adapters',True)]
     if uses_vcs(config) and name == 'coverage':
         mounts.append((base/matrix.job_name('simulate',pair)/'work','/upstream/simulate',True))

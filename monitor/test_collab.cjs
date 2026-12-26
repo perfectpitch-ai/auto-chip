@@ -52,6 +52,7 @@ test('双审卡片显示两席各自的模型、任务和同一条款的两条�
     gpt:{attempt:4,verdict:'FAIL',model:'actual-gpt'},gemini:{attempt:2,verdict:'FAIL',model:'actual-gemini'},
   },issues:['gpt','gemini'].map(reviewer=>({
     reviewer,requirement_id:'SPEC-001',check_ids:['CHK-001'],suggested_side:'both',
+    severity:'P1',category:'missing_check',scenario_id:'SC-901',
     problem:reviewer+' 的问题',action:'补充断言',
   }))};
   const view={nodes:[{id:'3.exit.gpt'},{id:'3.exit.gemini'}]};
@@ -59,7 +60,25 @@ test('双审卡片显示两席各自的模型、任务和同一条款的两条�
   assert.equal(card.children.filter(c=>c.cls==='pair-issue').length,2);
   const rendered=JSON.stringify(card);
   for (const part of ['actual-gpt','actual-gemini','#agents/3.exit.gpt-a4','#agents/3.exit.gemini-a2',
-    'SPEC-001','CHK-001','gpt 的问题','gemini 的问题','补充断言','未通过']) assert.ok(rendered.includes(part));
+    'SPEC-001','CHK-001','P1','判据缺失','SC-901','gpt 的问题','gemini 的问题','补充断言','未通过'])
+    assert.ok(rendered.includes(part));
+});
+
+test('场景仅冻结一次，缺少判定时先返修，变异未检出时不进入审查',()=>{
+  const view={collab:{messages:[1,2,3].map(round=>({round})),audits:[{round:3}],reviews:[
+    ...[1,2,3].map(round=>({stage:'plan',round,verdict:'PASS'})),{stage:'exit',round:3,verdict:'PASS'},
+  ],assurance:[
+    {round:1,stage:'scenarios',passed:false},{round:2,stage:'scenarios',passed:true},
+    {round:2,stage:'mutation',passed:false},{round:3,stage:'scenarios',passed:true},
+    {round:3,stage:'mutation',passed:true},
+  ]},loops:[]};
+  const {rounds}=context.pairedReplay(view);
+  for (const [id,n] of [['2.criteria',1],['3.4',3],['3.mutants',2],['3.mutation',2],['3.5.audit',1],['3.exit',1]]) {
+    assert.equal(rounds.filter(r=>r[id]).length,n);
+  }
+  for (const key of ['2.criteria','3.mutants','3.mutation','criteria','mutants']) {
+    assert.equal(collabTarget(key),'#collab/reviews');
+  }
 });
 
 test('领取信息按批次和账本编号关联，不能把建议侧或收件方当作负责人',()=>{

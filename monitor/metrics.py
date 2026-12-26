@@ -22,6 +22,7 @@ DUAL_ACTORS = {
     "3.sync": "scheduler", "3.5.debug": "debug", "3.5.audit": "auditor",
     **collab.REVIEW_SEATS, **dict.fromkeys(collab.REVIEW_GATES, "scheduler"),
     "2.split": "planner", "2.units": "scheduler",
+    "2.criteria": "criteria", "3.mutants": "mutants", "3.mutation": "eda",
 }
 
 
@@ -297,13 +298,14 @@ class Metrics:
         stages = []
         # 双 Agent 模式保留任务编号，但方案、定稿和修复共用一个执行阶段。
         ids = collab.steps(state) if collaborative else dict.fromkeys(self.steps.values())
-        for stage in (("1", "23", "4") if dual else "134" if flow == "collab" else "1234"):
+        for stage in (("1", "23", "4") if dual else "134" if flow == "collab" and "2.criteria" not in ids else "1234"):
             members = [r for r in rows if r["step"][0] in stage]
             steps = []
             for key in ids:
                 if key[0] not in stage:
                     continue
-                if not collaborative and key in (*collab.UNIT_STEPS, *collab.REVIEW_STEPS, "3.sync", "3.5.debug", "3.5.audit"):
+                if not collaborative and key in (*collab.UNIT_STEPS, *collab.ASSURANCE_STEPS, *collab.REVIEW_STEPS,
+                                                 "3.sync", "3.5.debug", "3.5.audit"):
                     continue
                 tasks = [r for r in members if r["step"] == key]
                 if dual and key in ("2.3.judge", "2.4", "2.5", "2.6"):
@@ -325,6 +327,8 @@ class Metrics:
                 extra.append("auditor")
             if collab.paired(state):
                 extra.extend(collab.REVIEWERS)
+            if collab.assured(state):
+                extra.extend(("criteria", "mutants"))
             if flow == "hierarchical":
                 extra.append("planner")
             for actor in ["design", "verification", *extra, "input_check"]:

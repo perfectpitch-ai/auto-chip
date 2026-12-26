@@ -14,6 +14,60 @@ import server
 
 
 class CollabTests(unittest.TestCase):
+    def test_paired_uses_severity_without_disclosing_private_evidence(self):
+        issue = dict(severity="P1", category="empirical", scenario_id="SC-901",
+                     requirement_id="SPEC-1", check_ids=["HALT"], evidence_refs=["私有"])
+        reports = {name: dict(task_id="3.plan." + name, attempt=1, verdict="PASS", issues=[])
+                   for name in collab.REVIEWERS}
+        reports["gpt"]["issues"].append(issue)
+        row = dict(stage="plan", round=1, verdict="PASS", reports=reports, issues=[dict(issue, reviewer="gpt")])
+        state = dict(flow="collab", tasks=dict.fromkeys(collab.REVIEW_STEPS, {}), collab=dict(reviews=[row]))
+        self.assertNotIn("2.criteria", collab.steps(state))  # Old paired run.
+        review, = collab.reviews(state)
+        self.assertEqual(review["verdict"], "PASS")
+        self.assertEqual(review["issues"][0]["scenario_id"], "SC-901")
+        self.assertNotIn("私有", json.dumps(review, ensure_ascii=False))
+        row["stage"] = "exit"
+        for family in reports:
+            reports[family]["task_id"] = "3.exit." + family
+        for severity, category, result in [("P1", "empirical", "FAIL"), ("P1", "missing_check", "FAIL"),
+                                             ("P0", "spec_conflict", "FAIL"), ("P2", "enhancement", "PASS"),
+                                             ("P2", "私有", "FAIL")]:
+            issue.update(severity=severity, category=category)
+            row["issues"] = [dict(issue, reviewer="gpt")]
+            review, = collab.reviews(state)
+            self.assertEqual(review["verdict"], result)
+            self.assertNotIn("私有", json.dumps(review, ensure_ascii=False))
+
+    def test_assurance_repair_loops_close_only_when_the_next_step_starts(self):
+        tasks = dict.fromkeys([*collab.REVIEW_STEPS, *collab.ASSURANCE_STEPS], {})
+        tasks["3.mutation"] = dict(status="DONE", result=dict(results=[
+            dict(id="M1", status="KILLED"), dict(id="M2", status="SURVIVED", reason="私有")]))
+        history = [dict(round=1, stage="scenarios", passed=False, failures=["私有"])]
+        state = dict(flow="collab", tasks=tasks, collab=dict(assurance=history), events=[], decisions=[])
+        self.assertEqual(collab.summary(state)["assurance"],
+                         [dict(round=1, stage="scenarios", passed=False, failures=1)])
+        failed = collab.progress(state, "3.mutation", "FAIL")
+        self.assertEqual(failed["verdict"], "FAIL")
+        self.assertEqual(failed["summary"], "检出 1/2")
+        self.assertEqual(quality._review(state)["mutation"],
+                         dict(detected=1, total=2, missed=["M2"], invalid=0, errors=0))
+        tasks["3.mutation"]["status"] = "PENDING"
+        self.assertIsNone(quality._review(state)["mutation"])
+        for gate, step in (("3.4", "3.mutants"), ("3.mutation", "3.5.audit")):
+            state["decisions"] = [dict(stage=gate, at="10", action="repair")]
+            keys = ["3.1", "3.2", "3.sync", "3.4"]
+            if gate == "3.mutation":
+                keys += ["3.mutants", "3.mutation"]
+            state["events"] = [dict(event="task_started:"+key, at=str(11+i)) for i, key in enumerate(keys)]
+            loop, = loops.history(state)
+            self.assertFalse(loop["closed"])
+            self.assertEqual(loop["edges"], [[gate, "3.1"], [gate, "3.2"]])
+            state["events"].append(dict(at="20", event="task_started:"+step))
+            closed, = loops.history(state)
+            self.assertTrue(closed["closed"])
+            self.assertEqual(closed["steps"][-1], [gate])
+
     def test_paired_history_and_incomplete_or_unconfirmed_receipts(self):
         tasks = {key: dict(status="DONE", verdict="PASS", attempt=2) for key in collab.REVIEW_STEPS}
         reports = {name: dict(task_id="3.plan." + name, attempt=2, verdict="PASS", issues=[])
@@ -127,6 +181,7 @@ class CollabTests(unittest.TestCase):
             view = server.snapshot(block)
             self.assertEqual(view["flow"], "collab")
             self.assertIn("3.plan", [n["id"] for n in view["nodes"]])
+            self.assertTrue(collab.ASSURANCE_STEPS.keys() <= {n["id"] for n in view["nodes"]})
             workflow = block / "config/workflow.yaml"
             workflow.write_text("paired_reviews: false\n")
             view = server.snapshot(block)

@@ -36,12 +36,16 @@ def finish(ctx,item,extra=None):
         gate={'passed':False,'failures':[str(exc)],'measures':{}}
     if ctx.program.collaborative:
         if ctx.program.paired_reviews:
-            from . import paired
+            from . import paired, assurance
             try:
                 gate.setdefault('assurance', {})['paired_reviews'] = {
                     phase: paired.require_pass(ctx, expected, phase) for phase in ('plan', 'exit')}
             except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
                 problems.append('invalid_paired_review:' + str(exc))
+            try:
+                gate.setdefault('assurance', {})['scenarios_and_mutations'] = assurance.current(ctx, expected)
+            except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
+                problems.append('invalid_scenario_or_mutation:' + str(exc))
         try:
             audit = collab_audit.current(ctx.block, expected)
             if ctx.program.subflow:
