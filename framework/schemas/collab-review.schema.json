@@ -25,6 +25,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "disposition": {"enum": ["required", "advisory"]},
           "severity": {"enum": ["P0", "P1", "P2"]},
           "category": {"enum": ["spec_conflict", "missing_function", "missing_check", "unexecutable", "empirical", "enhancement"]},
           "scenario_id": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^SC-[0-9]{3,6}$"}]},

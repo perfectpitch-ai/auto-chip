@@ -141,6 +141,9 @@ class PairedFlow(unittest.TestCase):
                          [('plan','FAIL'),('plan','PASS'),('exit','FAIL'),('plan','PASS'),('exit','PASS')])
         self.assertEqual([issue['reviewer'] for issue in history[0]['issues']], ['gpt', 'gpt'])
         self.assertEqual(history[2]['reports']['gpt']['verdict'], 'FAIL')
+        self.assertEqual([i['disposition'] for i in history[0]['issues']], ['required', 'advisory'])
+        self.assertEqual(result['paired_reviews']['review_round'], 3)
+        self.assertIn('测试恒零假设', Path(result['paired_reviews']['suggestions']).read_text())
         self.assertEqual([issue['reviewer'] for issue in history[2]['issues']], ['gpt'])
         delivery = self.block/'delivery'/self.s.state['run_id']
         self.assertEqual(a.read_json(delivery/'interface/paired-reviews.json'), history)
@@ -151,7 +154,8 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(self.backend.agent_calls.count('3.2'), 3)
         self.assertEqual([r['reuse']['origin'] for r in self.s.state['collab']['messages'][1:]], ['plan', 'exit'])
         for key, data in self.received:
-            self.assertEqual(len(data['issues']), 2 if data['stage']=='plan' else 1)
+            self.assertEqual([i['category'] for i in data['issues']], ['missing_check'])
+            self.assertEqual([b['issue_indexes'] for b in data['batches']], [[0]])
             self.assertNotIn('evidence_refs', data['issues'][0])
 
     def test_invalid_gpt_report_retries_only_review(self):
@@ -164,6 +168,7 @@ class PairedFlow(unittest.TestCase):
         result = self.s.run(100)
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
         self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 2)
+        self.assertEqual(result['paired_reviews']['review_round'], 1)
         self.assertEqual(self.backend.agent_calls.count('3.1'), 1)
         self.assertEqual(self.backend.agent_calls.count('3.2'), 1)
         self.assertNotIn('3.plan.gemini', self.backend.agent_calls)
@@ -191,17 +196,118 @@ class PairedFlow(unittest.TestCase):
         self.assertEqual(result['wait']['task_id'], '3.plan')
         self.assertEqual(self.backend.regressions, 0)
         self.assertIsNone(self.s.state['approved_snapshot'])
-        self.assertEqual(len(self.s.state['collab']['reviews']), 4)
+        self.assertEqual(len(self.s.state['collab']['reviews']), 3)
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        self.assertEqual(result['wait']['review_round'], 3)
+        self.assertEqual(result['wait']['review_limit'], 3)
+        notice = (self.s.run_dir/result['wait']['report']).read_text()
+        for text in ('3/3', 'SPEC-001', '实际判定遗漏保持场景', '补停顿时判据'):
+            self.assertIn(text, notice)
+        self.assertNotIn('--retry', notice)
+        self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 3)
         summary = result['paired_reviews']
         self.assertEqual(summary['rounds'][-1]['reviewers'], {'gpt': 'FAIL'})
         self.assertEqual(summary['latest_issues'][0]['reviewer'], 'gpt')
         self.assertIn('实际判定遗漏保持场景', Path(summary['report']).read_text())
-        self.assertEqual(len(a.read_json(self.s.run_dir/'interface/paired-reviews.json')), 4)
-        with self.assertRaises(a.HarnessError):
-            self.s.resume('强制仿真', route='retest')
-        self.s.resume('修订后继续评审', route='replan-both')
+        self.assertEqual(len(a.read_json(self.s.run_dir/'interface/paired-reviews.json')), 3)
+        calls = list(self.backend.agent_calls)
+        resumed = Controller(self.block, F, self.agent, self.backend.eda)
+        for option in ({}, dict(retry=True), dict(route='retest'), dict(route='replan-both'),
+                       dict(accept_changes=True), dict(extra_repairs=3)):
+            with self.subTest(option=option), self.assertRaisesRegex(a.HarnessError, '评审轮次已达上限'):
+                resumed.resume('尝试恢复', **option)
+        self.assertEqual(resumed.run(100)['wait'], result['wait'])
+        self.assertEqual(self.backend.agent_calls, calls)
+
+    def test_advice_on_last_round_is_saved_and_never_dispatched(self):
+        self.failing = {('3.plan.gpt', 1), ('3.exit.gpt', 2)}
+        self.findings = {('3.plan.gpt', 3): ('P2', 'enhancement'), ('3.exit.gpt', 3): ('P2', 'enhancement')}
         result = self.s.run(100)
         self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        self.assertEqual(result['acceptance']['acceptance_status'], 'PASS')
+        self.assertEqual(result['paired_reviews']['review_round'], 3)
+        self.assertEqual(result['issues'], {})
+        self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 3)
+        self.assertEqual(self.backend.agent_calls.count('3.exit.gpt'), 2)
+        delivery = self.block/'delivery'/result['run_id']
+        suggestions = (delivery/'documents/评审建议.md').read_text()
+        self.assertIn('方案', suggestions)
+        self.assertIn('出口', suggestions)
+        self.assertEqual(suggestions.count('测试恒零假设'), 2)
+        self.assertNotIn('实际判定遗漏保持场景', suggestions)
+
+    def test_exit_failure_stops_after_three_revisions_across_all_gates(self):
+        self.failing = {('3.plan.gpt', 1), ('3.exit.gpt', 2), ('3.exit.gpt', 3)}
+        self.findings = {('3.exit.gpt', 3): ('P2', 'enhancement')}
+        result = self.s.run(100)
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        self.assertEqual(result['wait']['task_id'], '3.exit')
+        self.assertEqual(self.backend.regressions, 2)
+        self.assertEqual(len(self.received), 2)
+        self.assertEqual(self.backend.agent_calls.count('3.plan.gpt'), 3)
+        self.assertIsNone(self.s.state['approved_snapshot'])
+        self.assertNotIn('测试恒零假设', (self.s.run_dir/result['wait']['report']).read_text())
+        self.assertIn('测试恒零假设', Path(result['paired_reviews']['suggestions']).read_text())
+
+    def test_missed_mutant_exhausts_shared_budget_before_audit(self):
+        self.failing = {('3.plan.gpt', 1), ('3.plan.gpt', 2)}
+        def injected(block, framework, state, task):
+            report, entries = self.backend.eda(block, framework, state, task)
+            if task['id'] == '3.mutation':
+                report['results'][0].update(status='SURVIVED', detected_by=[])
+            return report, entries
+        self.s.eda_backend = injected
+        result = self.s.run(100)
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        self.assertEqual(result['wait']['task_id'], '3.mutation')
+        self.assertEqual(self.backend.regressions, 1)
+        self.assertNotIn('3.5.audit', self.backend.agent_calls)
+        self.assertIn('SC-001', (self.s.run_dir/result['wait']['report']).read_text())
+
+    def test_audit_failure_uses_the_remaining_round(self):
+        self.failing = {('3.plan.gpt', 1), ('3.plan.gpt', 2)}
+        def injected(block, framework, state, task):
+            packet, outbox = self.agent(block, framework, state, task)
+            if task['id'] == '3.5.audit':
+                path = outbox/'contracts/spec-audit.json'
+                audit = a.read_json(path)
+                audit['verdict'] = 'FAIL'
+                audit['points'][0].update(verdict='FAIL', suggested_side='verification',
+                                          reason='未检测复位值', suggestion='可选波形标记')
+                a.write_json(path, audit)
+            return packet, outbox
+        self.s.agent_backend = injected
+        result = self.s.run(100)
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        self.assertEqual(result['wait']['task_id'], '3.5')
+        self.assertIn('未检测复位值', (self.s.run_dir/result['wait']['report']).read_text())
+        self.assertIn('可选波形标记', Path(result['paired_reviews']['suggestions']).read_text())
+        self.assertEqual(self.s.state['collab']['batches'], [])
+        self.assertNotIn('3.exit.gpt', self.backend.agent_calls)
+
+    def test_execution_failure_on_last_revision_cannot_reopen_authors(self):
+        self.failing = {('3.plan.gpt', 1), ('3.plan.gpt', 2)}
+        self.backend.fail_rounds = 1
+        result = self.s.run(100)
+        self.assertEqual(result['wait']['category'], 'review_limit', result['wait'])
+        self.assertEqual(result['wait']['task_id'], '3.5')
+        self.assertEqual(self.backend.regressions, 1)
+        self.assertEqual(self.s.state['collab']['batches'], [])
+        self.assertNotIn('3.exit.gpt', self.backend.agent_calls)
+
+    def test_yaml_cap_can_be_lower_but_never_higher(self):
+        workflow = self.block/'config/workflow.yaml'
+        cfg = a.read_config(workflow)
+        for value in (0, 4, True):
+            a.write_config(workflow, dict(cfg, max_review_rounds=value))
+            with self.subTest(value=value), self.assertRaises(a.HarnessError):
+                a.configs(self.block)
+        a.write_config(workflow, dict(cfg, max_review_rounds=1))
+        self.failing = {('3.plan.gpt', 1)}
+        result = self.s.run(100)
+        self.assertEqual(result['wait']['review_limit'], 1)
+        self.assertEqual(result['wait']['review_round'], 1)
+        self.assertEqual(self.received, [])
 
     def test_missing_review_budget_stops_before_build(self):
         cfg = self.block/'config/project.yaml'

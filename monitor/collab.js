@@ -22,11 +22,13 @@ function auditIssueRoute(book,batch,issue) {
 
 function auditSummary(record) {
   const passed = record.points.filter(p=>p.verdict==='PASS').length;
-  return '第 '+record.round+' 轮 · '+auditVerdict(record.verdict)+' · '+passed+'/'+record.points.length+' 个功能点通过';
+  const suggestions = record.points.filter(p=>p.suggestion).length;
+  return '第 '+record.round+' 轮 · '+auditVerdict(record.verdict)+' · '+passed+'/'+record.points.length+' 个功能点通过'+
+    (suggestions ? ' · '+suggestions+' 条建议' : '');
 }
 
 function auditMatches(point,query,filter) {
-  return (filter==='all' || point.verdict===filter) && (!query ||
+  return (filter==='all' || point.verdict===filter || (filter==='advisory' && !!point.suggestion)) && (!query ||
     Object.values(point).some(v=>String(v).toLowerCase().includes(query)));
 }
 
@@ -193,7 +195,8 @@ function auditPoint(snapshot,record,point) {
   trail.hidden = trail.childElementCount<3;
   const reason = el('section','audit-reason');
   reason.dataset.verdict = point.verdict;
-  reason.append(el('strong','','审查结论'),el('p','',point.reason || '未提供说明'));
+  reason.append(el('strong','',point.verdict==='FAIL' ? '审查结论 · 必修' : '审查结论'),el('p','',point.reason || '未提供说明'));
+  if (point.suggestion) reason.append(el('p','','建议（可选）　'+point.suggestion));
   if (point.verdict==='FAIL') {
     const ticket = snapshot.collab.workspace?.pool.find(i=>i.batch_id===record.batch_id &&
       i.origin==='audit' && i.point_id===point.id && i.requirement_id===point.requirement_id);
@@ -243,12 +246,13 @@ function createAuditView() {
 
   function populate() {
     const hits = record.points.filter(p=>auditMatches(p,query,'all'));
-    const rows = hits.filter(p=>filter==='all' || p.verdict===filter);
+    const rows = hits.filter(p=>auditMatches(p,'',filter));
     const selected = rows.find(p=>p.id===target) || rows.find(p=>p.verdict==='FAIL') || rows[0];
     for (const button of filters.children) {
       const kind = button.dataset.verdict;
-      const count = kind==='all' ? hits.length : hits.filter(p=>p.verdict===kind).length;
-      button.textContent = (kind==='all' ? '全部' : auditVerdict(kind))+' '+count;
+      const count = hits.filter(p=>auditMatches(p,'',kind)).length;
+      button.hidden = kind==='advisory' && !record.points.some(p=>p.suggestion);
+      button.textContent = (kind==='all' ? '全部' : kind==='advisory' ? '建议' : auditVerdict(kind))+' '+count;
       button.setAttribute('aria-pressed',kind===filter);
     }
     const fragment = document.createDocumentFragment();
@@ -259,7 +263,7 @@ function createAuditView() {
       link.dataset.point = p.id;
       const title = el('div','option-name');
       title.append(el('i',p.verdict==='PASS' ? 'pass' : 'failed'),el('code','',p.id),el('small','',auditVerdict(p.verdict)));
-      link.append(title,el('p','',p.behavior),el('small','',p.requirement_id));
+      link.append(title,el('p','',p.behavior),el('small','',p.requirement_id+(p.suggestion ? ' · 有建议' : '')));
       link.title = p.behavior;
       if (p===selected) {
         chosen=link;
@@ -365,6 +369,87 @@ function currentReview(view,stage) {
     reviewSeats(view,stage).every(k=>r.reports[k]?.attempt===node('.'+k).attempt));
 }
 
+function reviewCounts(issues) {
+  const suggestions = issues.filter(i=>i.disposition==='advisory').length;
+  const probes = issues.filter(i=>i.category==='empirical').length;
+  return '必修 '+(issues.length-suggestions)+(probes ? '（含 '+probes+' 条实测要求）' : '')+' · 建议 '+suggestions;
+}
+
+// 桌面通知只在用户主动选择后启用。即使通知不可用，停机原因始终保留在页面上。
+function createReviewStatus() {
+  const panel = $('review-status'), stop = $('review-stop'), button = $('review-notify');
+  const preference = 'auto-chip.review-notify';
+  let view, failure = false;
+  const fallback = new Map();
+  function read(key) {
+    if (fallback.has(key)) return fallback.get(key);
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function write(key,value) {
+    try { localStorage.setItem(key,value); fallback.delete(key); }
+    catch { fallback.set(key,value); }
+  }
+  function desktop() {
+    const supported = typeof Notification==='function' && typeof Notification.requestPermission==='function';
+    const denied = supported && Notification.permission==='denied';
+    let enabled = supported && Notification.permission==='granted' && read(preference)==='on';
+    const {stop_id,limit} = view.collab.review_status;
+    const tag = 'auto-chip.review-stop.'+stop_id;
+    if (enabled && stop_id && view.run_id && !view.demo && !read(tag)) {
+      try {
+        // 锁屏不显示项目名、问题内容及证据路径。同一停点的刷新共用通知标识。
+        new Notification('Auto-Chip 评审已暂停',{tag,body:limit+' 轮评审已用完，请在监控页查看待处理问题。'});
+        write(tag,'sent');
+      } catch {
+        failure = true;
+        enabled = false;
+        write(preference,'off');
+      }
+    }
+    button.hidden = !supported || denied || view.demo;
+    button.textContent = enabled ? '关闭停机通知' : '开启停机通知';
+    button.setAttribute('aria-pressed',String(enabled));
+    $('review-notice').textContent = view.demo ? '模拟运行不发通知' :
+      denied ? '浏览器已禁止通知，仅在页面提醒' : !supported || failure ? '桌面通知不可用，仅在页面提醒' :
+      enabled ? '保持监控页打开，评审超限时通知' : '评审超限时仅在页面提醒';
+  }
+  button.onclick = async () => {
+    failure = false;
+    button.disabled = true;
+    try {
+      const enable = button.getAttribute('aria-pressed')!=='true';
+      if (enable && Notification.permission==='default') await Notification.requestPermission();
+      write(preference,enable && Notification.permission==='granted' ? 'on' : 'off');
+    } catch { failure = true; }
+    button.disabled = false;
+    if (!panel.hidden) desktop();
+  };
+  return snapshot => {
+    view = snapshot;
+    const status = view.collab?.review_status;
+    panel.hidden = !status;
+    if (!status) return;
+    const paired = !!view.collab.reviews;
+    const reports = paired ? Object.keys(pairTitles).map(stage=>currentReview(view,stage)).filter(Boolean) : [];
+    const node = auditNode(view);
+    const audit = node?.status==='DONE' && view.collab.audits.find(a=>a.attempt===node.attempt && a.round===view.collab.round);
+    $('review-round').textContent = (paired ? 'GPT 评审 ' : '功能点评审 ')+status.round+'/'+status.limit+' 轮';
+    $('review-round').href = paired ? '#collab/reviews' : '#collab/audit';
+    $('review-counts').textContent = reports.length ? '方案与出口 · '+reviewCounts(reports.flatMap(r=>r.issues)) : '';
+    $('review-audit').hidden = !audit;
+    if (audit) $('review-audit').textContent = '独立审查 · 必修 '+audit.points.filter(p=>p.verdict==='FAIL').length+
+      ' · 建议 '+audit.points.filter(p=>p.suggestion).length;
+    panel.classList.toggle('stopped',!!status.stop_id);
+    stop.hidden = !status.stop_id;
+    const message = status.stop_id ? view.wait || '已达评审上限，自动重试已停止，请人工处理。' : '';
+    if (stop.textContent!==message) stop.textContent = message;
+    const report = status.stop_id && view.files?.find(f=>f.path==='documents/人工介入说明.md');
+    $('review-report').hidden = !report;
+    $('review-report').onclick = report ? ()=>preview(report) : null;
+    desktop();
+  };
+}
+
 // 合成样例按实际轮次回放。方案未通过的那一轮不能显示已运行仿真。
 function pairedReplay(view) {
   const rounds = [{'1':'thinking'}], returns = [];
@@ -407,8 +492,8 @@ function pairCard(view,stage,record) {
   const round = record?.round || view.collab.round;
   const verdict = el('b','',record ? auditVerdict(record.verdict) : node(gate).progress.summary);
   if (record) verdict.dataset.verdict = record.verdict;
-  heading.append(el('strong','',pairTitles[stage]),el('span','','第 '+round+' 轮'),verdict);
-  if (record?.issues.length) heading.append(el('span','',record.issues.length+' 条问题'));
+  heading.append(el('strong','',pairTitles[stage]),el('span','','协作第 '+round+' 轮'),verdict);
+  if (record?.issues.length) heading.append(el('span','',reviewCounts(record.issues)));
   card.append(heading);
   const seats = el('div','pair-seats');
   for (const key of reviewSeats(view,stage)) {
@@ -433,10 +518,13 @@ function pairCard(view,stage,record) {
   for (const issue of record?.issues || []) {
     const line = el('section','pair-issue');
     const hint = issue.suggested_side==='unknown' ? '待确认' : '建议由'+collabSides[issue.suggested_side]+'处理';
-    line.append(el('div','cs-head',[pairNames[issue.reviewer],issue.severity,categories[issue.category],
-        issue.scenario_id,issue.requirement_id,
-        ...issue.check_ids,hint].filter(Boolean).join(' · ')),
-      el('p','',issue.problem),el('p','','建议　'+issue.action));
+    const advisory = issue.disposition==='advisory';
+    line.dataset.disposition = advisory ? 'advisory' : 'required';
+    const meta = el('div','cs-head');
+    meta.append(el('b','',advisory ? '建议（可选）' : '必修'),
+      el('span','',[pairNames[issue.reviewer],issue.severity,categories[issue.category],
+        issue.scenario_id,issue.requirement_id,...issue.check_ids,hint].filter(Boolean).join(' · ')));
+    line.append(meta,el('p','',issue.problem),el('p','','处理方式　'+issue.action));
     card.append(line);
   }
   return card;
@@ -460,7 +548,7 @@ function showPairs(view,pane) {
   if (panel.hidden) return;
   const title = el('div','cs-head');
   title.append(el('h2','',label),el('span','',reviewSeats(view,'plan').length===2 ?
-    'GPT 和 Gemini 分别核对，双方都通过才能继续。' : '方案评审和出口一致性校验均由 GPT 独立完成。'));
+    'GPT 和 Gemini 分别核对，双方都通过才能继续。' : 'GPT 核对方案与出口。必修项需解决，实测要求由后续验证确认。建议仅记录。'));
   panel.replaceChildren(title);
   if (view.collab.assurance) {
     const results = el('article','cs-card');

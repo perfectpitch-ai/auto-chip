@@ -1,13 +1,14 @@
 """Independent reviews of a Ready revision and its final acceptance evidence."""
 from capabilities import artifacts as a
 from capabilities.agents import agent_runner
-from capabilities.review import review_delta
+from capabilities.review import collab_review, review_delta
 from capabilities.agents.collab_submission import PAIRED_FEEDBACK as FEEDBACK, read_report
 from engine.authorization import PAIRED_SEATS
-from . import ORIGINALS, task, assurance, repair
+from . import ORIGINALS, task, assurance, repair, review_policy
 from .planning import DP, VP, ACC
 
 REPORT = 'docs/评审记录.md'
+SUGGESTIONS = 'docs/评审建议.md'
 HISTORY = 'contracts/paired-reviews.json'
 DECISIONS = {'3.plan', '3.exit'}
 
@@ -58,7 +59,8 @@ def current(ctx, state, phase):
     # Keep the keyed report format for historical viewers and issue tracking.
     return dict(stage=phase, round=state['collab']['round'], verdict=report['verdict'],
                 reports={'gpt': report}, models={'gpt': model},
-                issues=[dict(issue, reviewer='gpt') for issue in report['issues']])
+                issues=[dict(issue, reviewer='gpt', disposition=collab_review.disposition(issue))
+                        for issue in report['issues']])
 
 
 def require_pass(ctx, state, phase):
@@ -68,7 +70,7 @@ def require_pass(ctx, state, phase):
             or item['status'] != 'DONE' or item.get('submission_hash') != a.digest(result)):
         raise a.HarnessError('GPT 评审尚未通过 ' + phase)
     return dict(verdict='PASS', models=result['models'],
-                suggestions=sum(i['severity'] == 'P2' for i in result['issues']),
+                suggestions=sum(i['disposition'] == 'advisory' for i in result['issues']),
                 reports={'gpt': state['artifacts']['contracts/3.' + phase + '.gpt.json']['sha256']})
 
 
@@ -76,9 +78,10 @@ def prepare_repair(ctx, result):
     review_delta.remember(ctx, result)
     fields = ('reviewer', 'severity', 'category', 'scenario_id', 'requirement_id', 'check_ids',
               'suggested_side', 'problem', 'action', 'mechanism_id', 'change_reason')
-    feedback = [{k: issue[k] for k in fields if k in issue} for issue in result['issues']]
+    required = [i for i in result['issues'] if collab_review.blocking(i)]
+    feedback = [{k: issue[k] for k in fields if k in issue} for issue in required]
     ctx.artifact(FEEDBACK, a.canonical(dict(stage=result['stage'], round=result['round'], issues=feedback,
-                                            batches=review_delta.batches(result['issues']))))
+                                            batches=review_delta.batches(required))))
 
 
 def resolve(ctx, item):
@@ -97,11 +100,14 @@ def resolve(ctx, item):
     # Keep the owner's report readable even when the repair limit stops the run.
     ctx.artifact(HISTORY, a.canonical(history))
     ctx.artifact(REPORT, render(history))
+    write_suggestions(ctx)
     if result['verdict'] == 'FAIL':
         # Preserve attributed evidence for the owner. Authors receive only shared findings.
+        required = [i for i in result['issues'] if collab_review.blocking(i)]
+        if review_policy.stop(ctx, item, label, [[i['requirement_id'], i['problem'], i['action']] for i in required]):
+            return
         prepare_repair(ctx, result)
-        feedback = result['issues']
-        reason = f"{label}未通过，合并 {len(feedback)} 条问题，修订后重新评审"
+        reason = f"{label}未通过，合并 {len(required)} 条必修问题，修订后重新评审"
         failures = sum(r['stage'] == phase and r['verdict'] == 'FAIL' for r in history)
         limit = state['baseline']['configs']['workflow']['total_repair_limit']
         target = ctx.program.routes.target(ctx.program.groups[item['id']], failures, limit)
@@ -130,6 +136,21 @@ def resolve(ctx, item):
         ctx.complete(item, a.digest(result))
 
 
+def write_suggestions(ctx):
+    """Keep a single owner-facing list even when a later revision omits an idea."""
+    data = ctx.state['collab']
+    rows = [[r['round'], '方案' if r['stage'] == 'plan' else '出口', i['requirement_id'],
+             i['problem'], i['action']]
+            for r in data.get('reviews', []) for i in r['issues']
+            if collab_review.disposition(i) == 'advisory']
+    rows.extend([audit['round'], '独审', p['requirement_id'], p['behavior'], p['suggestion']]
+                for audit in data['audits'] for p in audit['points'] if p.get('suggestion'))
+    if rows:
+        rows.sort(key=lambda row: (row[0], ('方案', '独审', '出口').index(row[1])))
+        ctx.artifact(SUGGESTIONS, '# 评审建议\n\n以下建议供参考，不要求返修。\n\n' +
+                     a.table(['协作轮次', '环节', '条款', '关注点', '建议'], rows) + '\n')
+
+
 def summary(ctx):
     """Keep review findings separate from the Debug and SPEC audit issue pool."""
     history = ctx.state['collab'].get('reviews', [])
@@ -138,6 +159,10 @@ def summary(ctx):
     path = REPORT if REPORT in ctx.state['artifacts'] else 'docs/双审记录.md'
     return dict(paired_reviews={
         'report': str(a.artifact_path(ctx.run_dir, path)),
+        'review_round': len(review_policy.rounds(ctx.state['collab'])),
+        'review_limit': review_policy.limit(ctx),
+        'suggestions': (str(a.artifact_path(ctx.run_dir, SUGGESTIONS))
+                        if SUGGESTIONS in ctx.state['artifacts'] else None),
         'rounds': [dict(stage=r['stage'], round=r['round'], verdict=r['verdict'],
                         reviewers={key: v['verdict'] for key, v in r['reports'].items()},
                         issue_count=len(r['issues'])) for r in history],
@@ -160,13 +185,14 @@ def render(history):
         lines.extend(['## 同类问题跟踪', a.table(['编号', '环节', '评审', '场景或条款', '等级变化', '最近状态', '改级依据'], rows)])
     for result in history:
         label = '方案评审' if result['stage'] == 'plan' else '出口一致性检查'
-        lines.append(f"## 第 {result['round']} 轮 · {label} · {result['verdict']}")
+        lines.append(f"## 协作第 {result['round']} 轮 · {label} · {result['verdict']}")
         for family, report in result['reports'].items():
             name = result['models'][family] or family
             lines.extend([f"### {name} · {report['verdict']}", report['summary']])
             if report['issues']:
-                lines.append(a.table(['等级', '分类', '场景', '条款', '检查项', '建议责任方', '问题', '修复要求', '依据'],
-                                     [[x['severity'], x['category'], x['scenario_id'] or '—', x['requirement_id'], ', '.join(x['check_ids']), x['suggested_side'],
+                lines.append(a.table(['处置', '分类', '场景', '条款', '检查项', '责任方', '问题', '处理方式', '依据'],
+                                     [['必修' if collab_review.blocking(x) else
+                                       ('必须实测' if x['category'] == 'empirical' else '建议'), x['category'], x['scenario_id'] or '—', x['requirement_id'], ', '.join(x['check_ids']), x['suggested_side'],
                                        x['problem'], x['action'], ', '.join(x['evidence_refs'])]
                                       for x in report['issues']]))
     return '\n\n'.join(lines) + '\n'

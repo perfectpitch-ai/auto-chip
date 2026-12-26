@@ -199,6 +199,37 @@ class MonitorTests(unittest.TestCase):
                             for node in self.get()['nodes'] for part in node['parts']))
         self.assertFalse(self.controller.state_path.exists())
 
+    def test_gpt_review_limit_binds_to_current_stop_and_keeps_optional_advice(self):
+        workflow = self.block / 'config/workflow.yaml'
+        write_config(workflow, dict(read_config(workflow), paired_reviews=True, max_review_rounds=1))
+
+        def agent(block, framework, state, task):
+            packet, outbox = self.backend.agent(block, framework, state, task)
+            if task['id'] in ('3.plan.gpt', '3.exit.gpt'):
+                plan = task['id'] == '3.plan.gpt'
+                path = outbox / task['outputs'][0]
+                issue = dict(requirement_id='SPEC-001', check_ids=['CHK-001'], suggested_side='verification',
+                             severity='P2' if plan else 'P1', category='enhancement' if plan else 'missing_check',
+                             scenario_id=None if plan else 'SC-001', problem='检查点命名' if plan else '缺少保持场景',
+                             action='名称可更简短' if plan else '补充断言',
+                             evidence_refs=['sources/BlockSPEC.md#L1', 'engineering/verification/dut.sv#L4'])
+                write_json(path, dict(read_json(path), verdict='PASS' if plan else 'FAIL', issues=[issue]))
+            return packet, outbox
+
+        self.controller.agent_backend = agent
+        result = self.controller.run(100, flow='collab')
+        self.assertEqual(result['status'], 'NEEDS_HUMAN')
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        view = self.get()
+        self.assertEqual(view['wait'], result['wait']['reason'])
+        status = view['collab']['review_status']
+        self.assertEqual((status['round'], status['limit']), (1, 1))
+        self.assertEqual(status['stop_id'], self.get()['collab']['review_status']['stop_id'])
+        self.assertEqual([(r['stage'], r['verdict'], r['issues'][0]['disposition']) for r in view['collab']['reviews']],
+                         [('plan', 'PASS', 'advisory'), ('exit', 'FAIL', 'required')])
+        self.assertTrue(any(f['path'] == 'documents/人工介入说明.md' for f in view['files']))
+        self.assertNotIn('evidence_refs', json.dumps(view))
+
     def test_gpt_only_collab_agents_feedback_and_exit(self):
         workflow = self.block / 'config/workflow.yaml'
         write_config(workflow, dict(read_config(workflow), paired_reviews=True, max_parallel_agents=2))

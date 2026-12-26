@@ -3,7 +3,7 @@ from capabilities import artifacts as a
 from capabilities.verification import collab_criteria, mutant_plan
 from capabilities.eda import eda_runner, mutation_runner
 from capabilities.verification.scenario_mapping import CRITERIA, MAPPING, check_mapping, read_report as _read
-from . import ORIGINALS, task, record_inputs
+from . import ORIGINALS, task, record_inputs, review_policy
 from .planning import ACC
 
 SCENARIOS = 'evidence/scenarios.json'
@@ -63,6 +63,12 @@ def _repair(ctx, item, stage, feedback):
     history = ctx.state['collab']['assurance']
     limit = ctx.state['baseline']['configs']['workflow']['total_repair_limit']
     reason = '未见证全部冻结场景' if stage == 'scenarios' else '存在回归未检出的 RTL 变异'
+    if review_policy.exhausted(ctx):
+        findings = ([[row['scenario_id'], row['fault'], '补足变异检出判据 ' + row['check_id']]
+                     for row in feedback['survivors']] if stage == 'mutation' else
+                    [['场景见证', failure, '核对必测场景与检查'] for failure in feedback['failures']])
+        review_policy.stop(ctx, item, '场景见证' if stage == 'scenarios' else '变异验证', findings)
+        return
     failures = sum(r['stage'] == stage and not r['passed'] for r in history)
     target = ctx.program.routes.target(stage, failures, limit)
     if target == 'pause':

@@ -63,6 +63,7 @@ def finish(ctx,item,extra=None):
             else:
                 gate.setdefault('assurance', {})['spec_audit'] = {
                     'verdict': 'PASS', 'points': len(audit['points']),
+                    'suggestions': sum(bool(p.get('suggestion')) for p in audit['points']),
                     'sha256': frozen['artifacts'][collab_audit.REPORT]['sha256']}
         except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
             problems.append('invalid_spec_audit:' + str(exc))

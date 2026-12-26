@@ -21,7 +21,7 @@ python3 framework/harness.py run --block blocks/chip_demo --max-steps 100
 - 双方共同就绪后，`3.plan.gpt` 核对原文、双方方案、验收矩阵和工程。程序核对本轮 GPT 结论和证据后才允许构建。
 - 执行失败仍交给 `3.5.debug`。执行通过后，`3.5.audit` 使用普通角色的 `model` 和独立新会话逐点核对功能。程序在 `3.5` 复核执行门槛和审查结果。
 - `3.5` 放行后，`3.exit.gpt` 在全新会话中复核实际实现、判据和实测证据。出口通过才可冻结。交付时程序重新核对两个阶段的报告、版本和模型身份。
-- 每次评审只收一份 [GPT 报告](../README.md#workflow-handoffs)。有阻塞问题就按责任方返修，P2 建议保留，方案中的实测疑点转为[强制变异](assurance.md#collab-scenarios)。作者只收到共享字段。看板的 `#collab/reviews` 页面展示历次问题，交付后可查阅 `documents/评审记录.md` 和 `interface/paired-reviews.json`。
+- 每次评审只收一份 [GPT 报告](../README.md#workflow-handoffs)。只将严重影响功能或妨碍必要验证的必修项按责任方返修。改进建议单独保存至 `documents/评审建议.md` 并放行。方案中的实测疑点转为[强制变异](assurance.md#collab-scenarios)。作者只收到共享字段。看板的 `#collab/reviews` 页面展示历次问题，交付后可查阅 `documents/评审记录.md` 和 `interface/paired-reviews.json`。
 
 配置键 `paired_reviews` 沿用原名。设为 `false` 会同时关闭两次 GPT 评审、场景冻结和强制变异，保留 `3.5.audit`。Docker 和 Podman 直连部署可使用[基础配置](../README.md#agent-auth)，省略 `reviewer_models` 和关联的评审专用字段。更换框架后请用新 Block 从头运行，已有运行可在原版本继续查看。历史两席提交不能充当新版本的单席验收报告。
 

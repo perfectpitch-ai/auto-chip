@@ -127,6 +127,8 @@ def validate(block, state, task, value):
         behavior = ' '.join(point['behavior'].split())
         if not behavior or not point['reason'].strip() or key in ids or (req, behavior) in behaviors:
             raise a.HarnessError('审查功能点重复或缺少行为、判据说明 ' + key)
+        if 'suggestion' in point and not point['suggestion'].strip():
+            raise a.HarnessError('审查建议不能为空白 ' + key)
         ids.add(key)
         behaviors.add((req, behavior))
         checks = set(point['check_ids'])
@@ -166,7 +168,7 @@ def current(block, state):
 
 
 def account(ctx, result, batch):
-    """以功能点为身份，避免同一 Checker 对应的多个遗漏相互关闭。"""
+    """按功能点追踪必修项。建议仅保留在审查报告，既不入池也不发给作者返修。"""
     state = ctx.state
     ledger = state['issues']
     attempt = state['tasks']['3.5']['attempt']

@@ -135,7 +135,7 @@ class CollabReviewTests(unittest.TestCase):
         issue, = report['issues']
         with self.assertRaises(a.HarnessError):
             self.check(dict(report, verdict='PASS'))
-        for field in (dict(requirement_id='SPEC-003'), dict(check_ids=['FAKE']), dict(action='  '),
+        for field in (dict(disposition='advisory'), dict(requirement_id='SPEC-003'), dict(check_ids=['FAKE']), dict(action='  '),
                       dict(problem=' '), dict(evidence_refs=[SOURCE+'#L2', TB+'#L1']),
                       dict(evidence_refs=[SOURCE+'#L1', 'docs/验证方案.md#L2']),
                       dict(evidence_refs=[SOURCE+'#L1', TB+'#L99']),
@@ -169,6 +169,15 @@ class CollabReviewTests(unittest.TestCase):
         self.put(LOG, 'summary\nHARNESS_WITNESS SPEC-002 CHECK 2\n')
         with self.assertRaises(a.HarnessError):
             self.check(self.report('3.exit.gpt', evidence=LOG+'#L2'))
+
+    def test_only_advice_can_pass_without_a_frozen_scenario(self):
+        report = self.report('3.plan.gpt', failure=True)
+        report['issues'][0].update(category='enhancement', severity='P2', scenario_id=None, disposition='advisory')
+        report['verdict'] = 'PASS'
+        self.check(report)
+        report['issues'][0].update(category='empirical', severity='P1', disposition='required')
+        with self.assertRaises(a.HarnessError):
+            self.check(report)
 
     def test_grade_controls_and_no_deferred_exit(self):
         for phase, category, grade, verdict, valid in (

@@ -25,6 +25,8 @@ class CollabTests(unittest.TestCase):
         self.assertNotIn("2.criteria", collab.steps(state))  # Old paired run.
         review, = collab.reviews(state)
         self.assertEqual(review["verdict"], "PASS")
+        self.assertEqual(review["issues"][0]["disposition"], "required")
+        self.assertIsNone(collab.summary(state)["review_status"])
         self.assertEqual(review["issues"][0]["scenario_id"], "SC-901")
         self.assertNotIn("私有", json.dumps(review, ensure_ascii=False))
         row["stage"] = "exit"
@@ -37,7 +39,66 @@ class CollabTests(unittest.TestCase):
             row["issues"] = [dict(issue, reviewer="gpt")]
             review, = collab.reviews(state)
             self.assertEqual(review["verdict"], result)
+            self.assertEqual(review["issues"][0]["disposition"],
+                             "advisory" if category == "enhancement" else "required")
             self.assertNotIn("私有", json.dumps(review, ensure_ascii=False))
+
+    def test_new_dispositions_do_not_relax_report_validation(self):
+        issue = dict(scenario_id="SC-001", category="enhancement", severity="P2", disposition="advisory")
+        report = dict(task_id="3.plan.gpt", attempt=1, verdict="PASS", issues=[issue])
+        row = dict(stage="plan", round=1, verdict="PASS", reports={"gpt": report}, issues=[])
+        state = dict(flow="collab", collab=dict(reviews=[row]))
+        for change, verdict, disposition in [
+                ({}, "PASS", "advisory"),
+                (dict(scenario_id=None), "PASS", "advisory"),
+                (dict(scenario_id="../私有"), "FAIL", "required"),
+                (dict(scenario_id="SC-001"), "PASS", "advisory"),
+                (dict(disposition="私有"), "FAIL", "required"),
+                (dict(severity="P0", category="missing_function", disposition="advisory"), "FAIL", "required"),
+                (dict(severity="P1", category="empirical", disposition="required"), "PASS", "required")]:
+            issue.update(change)
+            row["issues"] = [dict(issue, reviewer="gpt")]
+            review, = collab.reviews(state)
+            self.assertEqual(review["verdict"], verdict)
+            self.assertEqual(review["issues"][0]["disposition"], disposition)
+            self.assertNotIn("私有", json.dumps(review, ensure_ascii=False))
+        self.assertFalse(collab._nonblocking(dict(category="enhancement", severity="P2", scenario_id=None), "plan"))
+        raw = dict(category="enhancement", severity="P2", scenario_id=None, requirement_id="SPEC-001")
+        report["issues"] = [raw]
+        row["issues"] = [dict(raw, reviewer="gpt", disposition="advisory")]
+        self.assertEqual(collab.reviews(state)[0]["verdict"], "PASS")
+        raw["requirement_id"] = "SPEC-002"
+        self.assertEqual(collab.reviews(state)[0]["verdict"], "FAIL")
+
+    def test_review_stop_id_tracks_wait_not_poll_or_collaboration_count(self):
+        tasks = {key: dict(status="DONE", attempt=5) for key in collab.REVIEW_STEPS if not key.endswith(".gemini")}
+        tasks["3.exit"]["status"] = "WAITING"
+        rounds = [dict(round=r, attempt=r, basis="私有") for r in (1, 3, 5)]
+        wait = dict(task_id="3.exit", category="review_limit", reason="仍有必修问题", at="t1",
+                    review_round=3, review_limit=3, private="私有")
+        state = dict(flow="collab", run_id="run-A", status="NEEDS_HUMAN", wait=wait, tasks=tasks,
+                     collab=dict(round=5, review_rounds=rounds), artifacts={})
+        with tempfile.TemporaryDirectory() as d:
+            block = Path(d)
+            (block / "state").mkdir()
+            (block / "state/state.json").write_text(json.dumps(state))
+            view = server.snapshot(block)
+        status = view["collab"]["review_status"]
+        self.assertEqual((status["round"], status["limit"]), (3, 3))
+        self.assertEqual(view["wait"], wait["reason"])
+        self.assertNotIn("私有", json.dumps(view, ensure_ascii=False))
+        self.assertEqual(collab.review_status(state), status)
+        self.assertNotEqual(collab.review_status(dict(state, run_id="run-B"))["stop_id"], status["stop_id"])
+        wait["at"] = "t2"
+        self.assertNotEqual(collab.review_status(state)["stop_id"], status["stop_id"])
+        wait["category"] = "spec"
+        self.assertEqual(collab.review_status(state), dict(round=3, limit=3))
+        rounds.pop()
+        self.assertEqual(collab.review_status(state), dict(round=2, limit=3))
+        state["baseline"] = dict(configs=dict(workflow=dict(max_review_rounds=2)))
+        self.assertEqual(collab.review_status(state), dict(round=2, limit=2))
+        self.assertIsNone(collab.review_status(dict(state, unit_context={"id": "u1"})))
+        self.assertIsNone(collab.review_status(dict(state, flow="hierarchical")))
 
     def test_assurance_repair_loops_close_only_when_the_next_step_starts(self):
         tasks = dict.fromkeys([*collab.REVIEW_STEPS, *collab.ASSURANCE_STEPS], {})
@@ -208,8 +269,9 @@ class CollabTests(unittest.TestCase):
             self.assertEqual(nodes["3.exit"]["progress"]["summary"], "已收报告 0/1")
             self.assertTrue(collab.ASSURANCE_STEPS.keys() <= {n["id"] for n in view["nodes"]})
             workflow = block / "config/workflow.yaml"
-            workflow.write_text("paired_reviews: false\n")
+            workflow.write_text("paired_reviews: false\nmax_review_rounds: 1\n")
             view = server.snapshot(block)
+            self.assertEqual(view["collab"]["review_status"], dict(round=0, limit=1))
             self.assertEqual([n["id"] for n in view["nodes"]], list(collab.STEPS))
             self.assertFalse((block / "state").exists())
             project.write_text('{"assurance":{"multi_model":true}}')
@@ -230,7 +292,8 @@ class CollabTests(unittest.TestCase):
                    spec_ref="sources/BlockSPEC.md#L7", design_ref="docs/详细设计方案.md#L1",
                    rtl_ref="engineering/design/../私有.sv#L1", verification_ref="/私有/验证方案.md#L1",
                    stimulus_ref="engineering/verification/tb.sv#L7", tb_ref="engineering/verification/tb.sv#L12",
-                   evidence_ref="evidence/raw/3.4-a7/simulate-base-1/vcs/simulate.log#L1", notes="私有")
+                   evidence_ref="evidence/raw/3.4-a7/simulate-base-1/vcs/simulate.log#L1", notes="私有",
+                   suggestion="可补充随机用例")
         record = dict(round=3, attempt=7, points=[row], verdict="FAIL", batch_id="B1", notes="私有")
         task = dict(status="DONE", attempt=7)
         state = dict(flow="collab", run_id="test", tasks={"3.5.audit": task},
@@ -238,6 +301,7 @@ class CollabTests(unittest.TestCase):
         public, = collab.summary(state)["audits"]
         self.assertNotIn("私有", json.dumps(public, ensure_ascii=False))
         point, = public["points"]
+        self.assertEqual(point["suggestion"], "可补充随机用例")
         self.assertEqual((len(point["behavior"]), len(point["reason"])), (800, 1600))
         self.assertEqual(point["check_ids"], ["C:1"])
         for key in collab.AUDIT_REFS:

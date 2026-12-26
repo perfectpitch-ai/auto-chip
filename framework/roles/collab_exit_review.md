@@ -16,12 +16,12 @@
 3. 用 `feedback/gate.json`、`evidence/regression.json`、自检和原始仿真日志核对各配置与种子。确认检查实际执行、失败能被检出，并核对计数发生的位置。覆盖百分比、见证计数或总 PASS 本身均不能证明功能正确。对照原始材料验证关键证据，特别关注复用同一检查的不同条款。
 4. 把所有可复现的功能偏差和证据缺口一次报齐。说明触发条件、应有结果、现有检查为什么会漏掉，以及怎样证明已修复。只给双方可共享的功能事实和动作要求，不复制私有原文、源码或答案。可修复问题用 COMPLETE 和报告 FAIL。只有修改规格或无法按原文唯一决定的问题才交 BLOCKED，notes 以 SPEC 开头说明原因。
 
-## 分级与决策
+## 必修与建议
 
-先对照 contracts/criteria.json 和 contracts/scenario-map.json 中的冻结场景、触发条件、检查器及映射行号。每项 issue 另填 severity、category、scenario_id。关联场景必须属于本条款且 check_ids 包含场景对应检查。明确缺失、无法映射的阻塞问题可用 null。不可把原文或冻结场景的明确义务降为建议。
-- P0 对应 spec_conflict（实现、判据与明确原文冲突）或 missing_function（缺功能）。必须 FAIL。
-- P1 对应 missing_check（明确漏掉必须行为、无可达刺激或无有效判据）或 unexecutable（无法执行、伪证据）。给出原文或冻结义务以及可复核的具体缺口，必须 FAIL。
-- P2 仅限 enhancement。现有证据已能区分规定行为，额外排列组合、等效覆盖、附加鲁棒性为建议，关联最相关场景，记录但不阻塞。不得因没有穷举所有交叉维度重复追加硬性要求。
+只给出两类处置，逐条填写 disposition、severity、category 和 scenario_id。先核对 contracts/criteria.json 和 contracts/scenario-map.json。引用的场景必须属于本条款，check_ids 必须包含对应检查。缺少对应场景时可填 null，不要编造编号。
+
+- 必修 required。仅限严重影响明确功能或使必需功能无法验真的缺陷。给出具体触发条件、原文要求、实际错误结果或会漏检的错误实现，以及验收办法。实现或判据与明确原文冲突用 P0 spec_conflict，缺功能用 P0 missing_function。必测行为缺少有效判据或可达刺激用 P1 missing_check，必要检查无法执行或证据失真用 P1 unexecutable。这四类必须 FAIL。
+- 建议 advisory。统一用 P2 enhancement。包括行文、命名、可维护性、非必需的组合、额外鲁棒性、已经等效覆盖的测试补强。记录价值和可选改法即可。缺少可复核的功能反例或明确的必测义务时，不得仅凭偏好要求返工。只有建议时必须 PASS。后续无需追问建议是否采纳，升级为必修须列出新增的实质证据。
 - 核对 evidence/scenarios.json、feedback/probes.json、contracts/mutants.json、evidence/mutation.json。从变异结果 evidence_refs 中查对应 vcs/simulate.log 的失败记录，原始失败日志与正常回归证据须区分。每个实测疑点必须有适用且真正破坏该行为的变异和实际失败的有效检查，关注无关错误先触发、计数未关联比较的情形。不得使用 empirical。存在 P0 或 P1 就 FAIL，无阻塞项才 PASS，允许保留 P2 建议。
 
 ## 交付一份 JSON

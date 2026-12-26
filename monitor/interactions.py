@@ -326,7 +326,7 @@ class Interactions:
                         source = "3." + failed["stage"] if failed else "system"
                         label = "评审反馈"
                         if failed:
-                            label = f'{collab.REVIEW_GATES[source]} · 收到 {len(failed["issues"])} 项问题'
+                            label = f'{collab.REVIEW_GATES[source]} · 收到 {collab.repair_count(failed)} 项必修问题'
                             decision = next((d for d in reversed(state.get("decisions", []))
                                              if d.get("stage") == source and d.get("action") == "repair"), None)
                             if decision and collab.identifier(decision.get("batch_id")):

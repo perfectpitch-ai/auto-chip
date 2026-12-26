@@ -18,8 +18,14 @@ SEVERITY = {'spec_conflict': 'P0', 'missing_function': 'P0', 'missing_check': 'P
             'unexecutable': 'P1', 'empirical': 'P1', 'enhancement': 'P2'}
 
 
+def disposition(issue):
+    # Only the trusted category mapping can make a finding optional.
+    return 'advisory' if issue['category'] == 'enhancement' else 'required'
+
+
 def blocking(issue):
-    return issue['category'] not in ('enhancement', 'empirical')
+    # Empirical obligations go to the mutation runner before any repair.
+    return disposition(issue) == 'required' and issue['category'] != 'empirical'
 
 
 def _lines(store, available, report):
@@ -123,10 +129,11 @@ def validate(block, state, task, value):
             raise a.HarnessError('出口前必测场景和变异必须完成')
     for issue in value['issues']:
         category, sid = issue['category'], issue['scenario_id']
-        if (issue['severity'] != SEVERITY[category]
+        if (issue.get('disposition', disposition(issue)) != disposition(issue)
+                or issue['severity'] != SEVERITY[category]
                 or category == 'empirical' and not task['id'].startswith('3.plan.')):
             raise a.HarnessError('评审级别与分类不符，出口不得留下待实测疑点')
-        if ((not sid and not blocking(issue)) or sid and
+        if ((not sid and category == 'empirical') or sid and
                 (scenarios.get(sid) != issue['requirement_id'] or mapped.get(sid) not in issue['check_ids'])):
             raise a.HarnessError('评审须关联对应的冻结场景与检查')
         req, checks = issue['requirement_id'], issue['check_ids']

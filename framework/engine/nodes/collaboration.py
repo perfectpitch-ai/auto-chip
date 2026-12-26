@@ -6,7 +6,7 @@ from capabilities.review import collab_audit, collab_debug
 from capabilities.eda import eda_runner
 from capabilities.agents.collab_submission import (AUTHORS, DEBUG, AUDIT, AUDIT_REPORT, BATCH,
                                              active_batch as _batch, sync_name as _sync_name)
-from . import ORIGINALS, task, paired, assurance, repair, record_inputs, verify_files, read_artifact
+from . import ORIGINALS, task, paired, assurance, repair, review_policy, record_inputs, verify_files, read_artifact
 from .planning import DP, VP, ACC
 from . import verification as verify
 
@@ -16,13 +16,14 @@ DRAFTS = {DP, VP, ACC, assurance.MAPPING, 'contracts/integration-tests.json'}
 WAIT_POINTS = assurance.TASKS | {'3.4'} | set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
 
 def initial():
-    return dict(round=1, messages=[], batches=[], audits=[], discussions=0, workspace=collab_workspace.initial())
+    return dict(round=1, review_rounds=[], messages=[], batches=[], audits=[], discussions=0, workspace=collab_workspace.initial())
 
 
 def rebase(state, old):
     """换基线后丢弃讨论和结论。只改配置或框架时，保留可继续复验的功能点身份。"""
     previous = state['collab']
     state['collab'] = initial()
+    state['collab']['review_rounds'] = review_policy.rounds(previous)
     if any(old.get(k) != state['baseline'].get(k) for k in ('inputs', 'input_images', 'scope_sha')):
         state['issues'] = {}
     elif previous.get('audits'):
@@ -114,6 +115,7 @@ def preflight(ctx, item):
 
 
 def redispatch(ctx, target='authors', *, side=None, origin='discussion'):
+    review_policy.check_new_round(ctx)
     roots = ctx.program.nodes[target]
     if ctx.state.get('hierarchy', {}).get('repairs'):
         roots = ctx.program.nodes['modules'][-1:]
@@ -191,6 +193,8 @@ def _sync(ctx, item):
         collab['scenario_checks'] = {r['id']: r['check_id'] for r in mapping['scenarios']}
     collab['matrix_sha'] = a.require_artifact(state, ACC)['sha256']
     item['frozen'] = eda_runner.source_fingerprint(state)
+    if ctx.program.paired_reviews:
+        review_policy.begin(ctx, state['tasks']['3.plan.gpt'])
     reason = ('复核并沿用 ' + AUTHORS[row['reuse']['peer']] + ' 原始提交，锁定本轮工程'
               if 'reuse' in row else '双方 Ready，锁定同轮设计与验证工程')
     _decision(ctx, item, 'advance', reason, snapshot=item['frozen'])
@@ -217,6 +221,8 @@ def _after_execution(ctx, item):
         else:
             assurance.after_regression(ctx, item)
     if selected == AUDIT:
+        if not ctx.program.paired_reviews:
+            review_policy.begin(ctx, ctx.state['tasks'][AUDIT])
         data = ctx.state['collab']
         points = (collab_audit.catalog(data['audits'][-1]['points']) if data['audits']
                   else data.get('prior_points'))
@@ -257,6 +263,8 @@ def _report(ctx, item, gate):
                              a.table(['材料', '定位'], [[label, p[k] or '缺失'] for label, k in zip(
                                  ('原文', '设计方案', 'RTL', '验证测试点', 'TB 激励', 'Checker', '仿真证据'),
                                  collab_audit.REFS)])])
+            if p.get('suggestion'):
+                sections.append('建议（不阻塞） ' + p['suggestion'])
     ctx.artifact('docs/独立功能点审查报告.md', '\n\n'.join(sections) + '\n', item)
 
 
@@ -295,6 +303,16 @@ def _decide(ctx, item):
     work = state['collab']['workspace']
     collab_workspace.results(work, state['issues'], collab_debug.observed_failures(state, gate), failed_points)
     ctx.artifact('feedback/workspace.json', a.canonical(work))
+    if audit:
+        paired.write_suggestions(ctx)
+    if review_policy.exhausted(ctx) and (reason or not audit or audit['verdict'] != 'PASS'):
+        findings = [[row.get('requirement_id') or ', '.join(row['check_ids']),
+                     row['root_cause'], '修复后复核 ' + ', '.join(row['check_ids'])]
+                    for row in batch['issues']]
+        findings.extend([check, '本轮检查未通过', '核对原始执行证据'] for check in batch['deferred'])
+        review_policy.stop(ctx, item, '独立功能审查' if audit else '工程验证',
+                           findings or [['3.5', reason, '核对未解决的问题']])
+        return
     if reason:
         _decision(ctx, item, 'human', reason)
         ctx.wait(item, reason)
@@ -413,6 +431,7 @@ def resume_route(ctx, route, resolution):
             raise a.HarnessError('请先完成输入检查')
         if ctx.program.paired_reviews and tasks['2.criteria']['status'] != 'DONE':
             raise a.HarnessError('必须先完成输入语义检查和场景冻结')
+        review_policy.check_new_round(ctx)
         collab = ctx.state['collab']
         collab['discussions'] = 0
         if wait.get('task_id') in paired.DECISIONS and collab.get('reviews'):

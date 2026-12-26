@@ -26,6 +26,7 @@
           "evidence_ref": {"type": "string", "maxLength": 512},
           "verdict": {"enum": ["PASS", "FAIL"]},
           "reason": {"type": "string", "minLength": 1, "maxLength": 1600},
+          "suggestion": {"type": "string", "minLength": 1, "maxLength": 800},
           "suggested_side": {"enum": ["design", "verification", "both", "unknown"]}
         },
         "required": ["id", "requirement_id", "behavior", "check_ids", "spec_ref",

@@ -725,7 +725,7 @@ function collaborationLog() {
   const scroll = content.scrollTop;
   const fragment = document.createDocumentFragment();
   if (data.collab.reviews) {
-    fragment.append(journeyLink('#collab/reviews',reviewTitle(data)+' · 已汇总 '+reviews.length+' 次'));
+    fragment.append(journeyLink('#collab/reviews',reviewTitle(data)+' · 已汇总 '+reviews.length+' 份报告'));
   }
   for (const record of [...audits].reverse()) {
     fragment.append(journeyLink(auditRoute(record.attempt),'独立审查 · '+auditSummary(record)));
@@ -1224,8 +1224,9 @@ async function refresh() {
     structure.sync();
     document.body.classList.remove('stale');
     insights.sync();
-    $('warning').hidden = !data.wait;
-    $('warning').textContent = data.wait;
+    reviewStatus(latest);
+    $('warning').hidden = !data.wait || !!latest.collab?.review_status?.stop_id;
+    $('warning').textContent = $('warning').hidden ? '' : data.wait;
     $('connection').textContent = latest.status === 'RUNNING' ? '自动刷新 · 1 秒' : '自动刷新 · 3 秒';
     $('connection').parentElement.classList.remove('offline');
   } catch {
@@ -1268,6 +1269,7 @@ const stats = typeof createStats === 'function' ? createStats() : null;
 const insights = createInsights();
 const structure = createStructure();
 const collaboration = createCollaboration();
+const reviewStatus = createReviewStatus();
 document.addEventListener('pointerdown', event => {
   const h = $('health');
   if (h.open && h.classList.contains('compact') && !h.contains(event.target)) h.open = false;

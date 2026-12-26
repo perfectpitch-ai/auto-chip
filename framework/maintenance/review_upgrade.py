@@ -3,7 +3,7 @@ from contracts import loads
 from capabilities.agents import agent_runner
 from capabilities import artifacts as a
 from capabilities.verification import collab_criteria
-from engine.nodes import assurance, paired, collaboration as collab
+from engine.nodes import assurance, paired, collaboration as collab, review_policy
 from engine import driver
 
 
@@ -54,11 +54,13 @@ def resume(ctx, previous, latest, resolution):
             or state['status'] != 'NEEDS_HUMAN' or wait.get('task_id') != '3.plan'
             or wait.get('category') != 'decision' or state.get('approved_snapshot')
             or 'review_upgrade' in state['collab']):
-        raise a.HarnessError('只能在独立 collab 方案评审达到返修上限后升级一次')
+        raise a.HarnessError('只能在独立 collab 方案评审提前暂停、仍有剩余轮次时升级一次')
     tasks = state['tasks']
     history = state['collab'].get('reviews', [])
     failures = sum(r['stage'] == 'plan' and r['verdict'] == 'FAIL' for r in history)
-    if (failures <= latest['configs']['workflow']['total_repair_limit']
+    limit = state['baseline']['configs']['workflow']['total_repair_limit']
+    review_policy.check_new_round(ctx)
+    if (not failures or ctx.program.routes.target(ctx.program.groups['3.plan'], failures, limit) != 'pause'
             or tasks['3.plan']['status'] != 'WAITING' or tasks['3.plan'].get('verdict') != 'FAIL'
             or any(tasks[key]['status'] != 'DONE' for key in ('1', '2.criteria', collab.SYNC))
             or any(t['status'] == 'RUNNING' for t in tasks.values())

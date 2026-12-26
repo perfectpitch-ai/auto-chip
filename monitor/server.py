@@ -430,6 +430,7 @@ def load_state(block):
                     config = yaml.safe_load(stream)
                     flow = config.get("flow")
                     state["paired_reviews"] = config.get("paired_reviews", True)
+                    state["max_review_rounds"] = config.get("max_review_rounds")
             except FileNotFoundError:
                 flow = None
             if not flow:

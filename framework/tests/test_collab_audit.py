@@ -75,6 +75,41 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(self.s.state['tasks'][AUDIT]['role'], 'auditor-e0-a2')
         self.assertEqual(len(self.book['audits']), 1)
 
+    def test_suggestion_is_preserved_without_opening_a_repair(self):
+        suggestion = '可再加入一组随机握手。'
+        self.inspect_reports(lambda report, _: report['points'][0].update(suggestion=suggestion))
+        self.passed()
+        self.assertEqual(self.backend.regressions, 1)
+        self.assertEqual(self.backend.agent_calls.count(AUDIT), 1)
+        self.assertEqual(self.s.state['issues'], {})
+        self.assertEqual(self.book['batches'], [])
+        self.assertEqual(self.book['workspace']['pool'], [])
+        self.assertEqual(self.book['audits'][0]['points'][0]['suggestion'], suggestion)
+        frozen = self.s.state['approved_snapshot']['artifacts'][AUDIT_REPORT]
+        self.assertIn(suggestion.encode(), a.Store(self.block).get(frozen['sha256']))
+
+    def test_suggestions_never_replace_evidence_or_enter_repair_batches(self):
+        suggestion = '建议使用更直观的检查名。'
+        self.inspect_reports(lambda report, _: report['points'][0].update(suggestion=suggestion, tb_ref=''))
+        self.rejected_then_retry()
+
+        def edit(report, _):
+            split(report)
+            if not self.book['audits']:
+                fail(report, reason='无握手时错误更新，检查器漏检')
+                for point in report['points']:
+                    point['suggestion'] = suggestion
+
+        self.inspect_reports(edit)
+        self.passed()
+        batch, = self.book['batches']
+        issue, = batch['issues']
+        self.assertEqual(issue['point_id'], 'POINT-001')
+        self.assertEqual(issue['root_cause'], '无握手时错误更新，检查器漏检')
+        self.assertNotIn(suggestion, str(batch))
+        self.assertNotIn(suggestion, str(self.s.state['issues']))
+        self.assertEqual([p['suggestion'] for p in self.book['audits'][0]['points']], [suggestion] * 2)
+
     def test_missing_or_fabricated_pass_never_reaches_delivery(self):
         def omit(task, packet, out):
             if task['id'] == AUDIT:
@@ -83,6 +118,7 @@ class AuditTests(unittest.TestCase):
         self.rejected_then_retry()
         for changes in [dict(requirement_id='SPEC-999'), dict(check_ids=['fake']),
                         dict(behavior='  '), dict(reason='  '), dict(verdict='FAIL'),
+                        dict(suggestion=' '), dict(suggestion='长' * 801), dict(suggestion=42),
                         dict(verification_ref=''), dict(stimulus_ref=''), dict(tb_ref=''),
                         dict(spec_ref='sources/BlockSPEC.md#L999'),
                         dict(rtl_ref='engineering/verification/dut.sv#L3'),
@@ -282,7 +318,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(issue['repairs'], 2)
         self.assertTrue(issue['resolved'])
 
-    def test_audit_stagnation_stops_until_authorized_without_duplicating_findings(self):
+    def test_third_failing_audit_stops_without_dispatching_a_fourth_round(self):
         self.inspect_reports(lambda report, _: fail(report))
         result = self.s.run(100)
         self.assertEqual(result['wait']['task_id'], '3.5')
@@ -291,13 +327,18 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(self.book['audits']), 3)
         self.assertEqual(len(self.book['batches']), 2)
         self.assertIsNone(self.s.state.get('approved_snapshot'))
-        self.s.resume('追加一轮修复', issue_id=issue['id'], extra_repairs=1)
-        self.edit = None
-        self.passed()
-        self.assertEqual([row['verdict'] for row in self.book['audits']], ['FAIL']*3 + ['PASS'])
+        self.assertEqual(result['wait']['category'], 'review_limit')
+        self.assertEqual(result['wait']['review_round'], 3)
+        self.assertEqual(result['wait']['review_limit'], 3)
+        self.assertEqual([row['verdict'] for row in self.book['audits']], ['FAIL'] * 3)
         self.assertEqual([row['batch_id'] for row in self.book['audits'][:-1]],
                          [row['batch_id'] for row in self.book['batches']])
-        self.assertEqual(self.backend.regressions, 4)
+        self.s = self.controller()
+        with self.assertRaises(a.HarnessError):
+            self.s.resume('追加一轮修复', issue_id=issue['id'], extra_repairs=1)
+        self.assertEqual(self.s.run(100)['wait']['category'], 'review_limit')
+        self.assertEqual(self.backend.agent_calls.count(AUDIT), 3)
+        self.assertEqual(self.backend.regressions, 3)
 
     def test_reaudit_cannot_replace_or_drop_an_existing_point(self):
         def edit(report, _):

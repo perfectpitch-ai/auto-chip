@@ -193,6 +193,8 @@ class Controller(RunState, Executor):
                issue_id=None, extra_repairs=0, manual_feedback=None, unit=None, *, upgrade_reviews_from=None):
         if not self.state:
             raise a.HarnessError('还没有运行状态')
+        if (self.state.get('wait') or {}).get('category') == 'review_limit':
+            raise a.HarnessError('评审轮次已达上限，本次运行已停止。请核对人工介入说明，处理后在新 Block 评审。')
         if self.state.get('unit_context') and not self.owner:
             raise a.HarnessError('请在父 Block 使用 resume --unit 指定子线')
         if upgrade_reviews_from is not None and (unit or accept_changes or retry or extra_repairs
@@ -243,6 +245,8 @@ class Controller(RunState, Executor):
             if any(not p['resolved'] and ('target' not in p or 'group' not in p)
                    for p in self.state['issues'].values()):
                 raise a.NeedsHuman('旧版未决问题缺少逐项复核信息，请保留原运行并在新 Block 重新执行')
+            if self.program.collaborative:
+                collaboration.review_policy.check_new_round(self, cfg['workflow'].get('max_review_rounds', 3))
             program = self._compile(self.workflow_id, cfg)
             agent_runner.check_review_models(cfg, self.flow,
                                               paired_reviews=program.paired_reviews and self.agent_backend is None)

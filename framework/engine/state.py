@@ -108,7 +108,7 @@ class RunState:
             a.write_json(target, entry)
         return entry
 
-    def wait(self, task, reason, category='decision', *, failures=None, producer=None):
+    def wait(self, task, reason, category='decision', *, failures=None, producer=None, review_findings=None):
         """阶段二可以在任一发现 SPEC 争议的任务停下，禁止自动改动输入。"""
         key = task['id']
         if not (category in ('job_unknown', 'handoff') or key.startswith('2.') or key=='1' or task.get('review_group') == '3.5' or key=='3.5'
@@ -116,6 +116,10 @@ class RunState:
             raise a.HarnessError('非法人工出口: '+key)
         self.state['status'] = 'NEEDS_HUMAN'
         self.state['wait'] = {'task_id': key, 'reason': reason, 'category': category, 'at': a.now()}
+        if category == 'review_limit':
+            policy = collaboration.review_policy
+            self.state['wait'].update(review_round=len(policy.rounds(self.state['collab'])),
+                                      review_limit=policy.limit(self), report='documents/人工介入说明.md')
         if category == 'handoff':
             self.state['wait']['producer'] = producer
         if category in ('changed', 'handoff'):
@@ -126,7 +130,7 @@ class RunState:
             self.state['wait']['failed_tasks'] = list(failures)
             for seat, message in failures.items():
                 self.state['tasks'][seat].update(status='WAITING', error=message)
-        self.artifact('docs/人工介入说明.md', a.human_report(self.state, key, reason))
+        self.artifact('docs/人工介入说明.md', a.human_report(self.state, key, reason, review_findings))
         self.save('human_required')
 
     def begin(self, task):

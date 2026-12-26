@@ -1,6 +1,8 @@
 flow: collab
 # 开启方案、出口两次 GPT 单席评审及场景和变异验证
 paired_reviews: true
+# 独立 collab 同一版工程共用一轮，含首轮，最多三轮
+max_review_rounds: 3
 # 固定必测场景，条目格式见 schemas/criteria.schema.json
 required_scenarios: []
 handoffs: []

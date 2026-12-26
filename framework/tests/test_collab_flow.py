@@ -242,6 +242,7 @@ class CollabFlow(unittest.TestCase):
             self.s.resume('不能跳过', route='retest')
         self.s.resume('保持现有时序', route='replan-both')
         self.passed()
+        self.assertEqual([r['round'] for r in self.s.state['collab']['review_rounds']], [2])
         self.assertEqual(self.backend.regressions, 1)
 
     def test_spec_dispute_pauses_before_build(self):

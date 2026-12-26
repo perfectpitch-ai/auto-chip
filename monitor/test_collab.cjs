@@ -90,6 +90,95 @@ test('双审卡片显示两席各自的模型、任务和同一条款的两条�
   for (const part of ['actual-gpt','actual-gemini','#agents/3.exit.gpt-a4','#agents/3.exit.gemini-a2',
     'SPEC-001','CHK-001','P1','判据缺失','SC-901','gpt 的问题','gemini 的问题','补充断言','未通过'])
     assert.ok(rendered.includes(part));
+  Object.assign(record.issues[1],{disposition:'advisory',severity:'P2',category:'enhancement'});
+  const mixed = JSON.stringify(dom.pairCard(view,'exit',record));
+  for (const text of ['必修 1 · 建议 1','建议（可选）','P1','P2','改进建议']) assert.ok(mixed.includes(text));
+});
+
+function reviewPage(Notification,localStorage) {
+  const elements = {};
+  const $ = id=>elements[id] ||= {
+    classList:{toggle(){}}, setAttribute(k,v){this[k]=v;}, getAttribute(k){return this[k];},
+  };
+  const dom = {$,Notification,localStorage};
+  vm.runInNewContext(fs.readFileSync(__dirname+'/collab.js','utf8'),dom);
+  return {$,sync:dom.createReviewStatus(),button:$('review-notify')};
+}
+
+test('评审停点默认仅在页面持续提醒，主动开启后每次停点只通知一次，重载不重复',async()=>{
+  const sent=[], saved=new Map();
+  let prompts=0;
+  class Notification {
+    static permission='default';
+    static requestPermission(){ prompts++; this.permission='granted'; }
+    constructor(title,options){ sent.push({title,...options}); }
+  }
+  const storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  const view={run_id:'run-A',wait:'私有问题摘要',nodes:[
+    {id:'3.plan',progress:{verdict:'FAIL'}},{id:'3.plan.gpt',attempt:6},
+    {id:'3.5.audit',status:'DONE',attempt:8},
+  ],collab:{round:5,review_status:{round:3,limit:3,stop_id:'one'},
+    reviews:[{round:5,stage:'plan',verdict:'FAIL',reports:{gpt:{attempt:6}},
+      issues:[{disposition:'required'},{disposition:'advisory'}]}],
+    audits:[{round:5,attempt:8,points:[{verdict:'PASS',suggestion:'可增补随机组合'}]}]}};
+  const {$,sync,button}=reviewPage(Notification,storage);
+  sync(view);
+  assert.equal(prompts,0);
+  assert.equal(sent.length,0);
+  assert.equal($('review-round').textContent,'GPT 评审 3/3 轮');
+  assert.match($('review-counts').textContent,/必修 1 · 建议 1/);
+  assert.match($('review-audit').textContent,/必修 0 · 建议 1/);
+  assert.match($('review-stop').textContent,/私有问题摘要/);
+  await button.onclick();
+  assert.equal(prompts,1);
+  sync(view);
+  assert.equal($('review-stop').hidden,false);
+  const reloaded=reviewPage(Notification,storage);
+  reloaded.sync(view);
+  assert.equal(sent.length,1);
+  assert.ok(!JSON.stringify([sent,[...saved]]).includes('私有'));
+  view.collab.review_status.stop_id='two';
+  reloaded.sync({...view,demo:true});
+  assert.equal(sent.length,1);
+  reloaded.sync(view);
+  assert.equal(sent.length,2);
+  await reloaded.button.onclick();
+  view.collab.review_status.stop_id='three';
+  reloaded.sync(view);
+  assert.equal(sent.length,2);
+  delete view.collab.review_status.stop_id;
+  sync(view);
+  assert.equal($('review-stop').hidden,true);
+  sync({flow:'classic'});
+  assert.equal($('review-status').hidden,true);
+});
+
+test('浏览器已授权时仍需主动开启，禁用存储时页内去重，拒绝授权或不支持通知仍可看到停机原因',async()=>{
+  let sent=0;
+  class Notification {
+    static permission='granted';
+    static requestPermission(){ throw Error('不应发起请求'); }
+    constructor(){ sent++; }
+  }
+  const view={run_id:'run-A',nodes:[],collab:{review_status:{round:3,limit:3},reviews:[]}};
+  const {sync,button}=reviewPage(Notification);
+  sync(view);
+  await button.onclick();
+  assert.equal(sent,0);
+  view.collab.review_status.stop_id='one';
+  sync(view);
+  sync(view);
+  assert.equal(sent,1);
+  reviewPage(Notification).sync(view);
+  assert.equal(sent,1);
+  Notification.permission='denied';
+  for (const api of [Notification,undefined]) {
+    const page=reviewPage(api);
+    page.sync(view);
+    assert.equal(page.button.hidden,true);
+    assert.match(page.$('review-stop').textContent,/已达评审上限/);
+    assert.match(page.$('review-notice').textContent,/仅在页面提醒/);
+  }
 });
 
 test('场景仅冻结一次，缺少判定时先返修，变异未检出时不进入审查',()=>{
@@ -165,6 +254,10 @@ test('功能点统计和筛选按独立审查结论，覆盖需求、检查点�
     assert.equal(auditMatches(point,word,'PASS'),false);
   }
   assert.equal(auditMatches(point,'未出现','FAIL'),false);
+  const withAdvice={...first,suggestion:'增加随机组合'};
+  assert.equal(auditMatches(withAdvice,'随机','advisory'),true);
+  assert.equal(auditMatches(point,'','advisory'),false);
+  assert.match(auditSummary({round:1,verdict:'PASS',points:[withAdvice]}),/通过 · 1\/1 个功能点通过 · 1 条建议/);
 });
 
 test('仅定位当前审查已公开的确切文件版本，历史路径、未公开证据和同名异侧文件不互相替代',()=>{

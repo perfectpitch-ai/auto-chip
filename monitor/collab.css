@@ -70,6 +70,18 @@
 #collab-view[data-pane=board] .panel:not(.cs-board),
 #collab-view[data-pane=pool] .panel:not(.cs-pool) {display:none}
 #collab-view:is([data-pane=audit],[data-pane=reviews]) .cs-grid {display:none}
+#review-status {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; padding:10px 16px; margin-bottom:14px;
+  color:#c9d9e9; font-size:13px; background:#101e2b; border:1px solid #284357; border-radius:10px
+}
+#review-status a {color:var(--cyan); font-weight:600; text-underline-offset:3px}
+#review-notice {margin-left:auto; font-size:12px; color:#a4b9d0}
+#review-notify {color:var(--cyan); font-size:12px; border:1px solid #3f627c; border-radius:6px; padding:4px 8px}
+#review-notify:hover {border-color:currentColor}
+#review-status.stopped {border-color:#a34152; background:#311a24}
+#review-status.stopped #review-round,#review-stop {color:#ff9da9}
+#review-stop {flex:1 1 75%; font-size:14px; overflow-wrap:anywhere}
+#review-report {color:#ffb6bf; text-decoration:underline; text-underline-offset:3px}
 #reviews-entry,#audit-entry,#audit-summary,.audit-heading {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 #reviews-entry,#audit-entry {
   padding:11px 17px; margin-bottom:13px; background:#10252d; border:1px solid #284852;
@@ -91,6 +103,8 @@
 .pair-seats {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:10px; margin-top:9px}
 .pair-seats section {padding:12px; background:#0e1927; border-radius:8px}
 .pair-issue {border-top:1px solid #34465b; margin-top:14px; padding-top:10px}
+.pair-issue[data-disposition=required] b {color:var(--red)}
+.pair-issue[data-disposition=advisory] b {color:var(--mint)}
 .pair-issue p:last-child {color:#b7cde5}
 #audit-history-count {margin-left:auto; font-size:12px}
 #audit-pane {overflow-wrap:anywhere}
@@ -105,7 +119,7 @@
 #audit-pane [data-verdict=FAIL]:not(button) {color:var(--red)}
 #audit-workspace {display:grid; grid-template-columns:clamp(276px,30%,365px) minmax(0,1fr); border-top:1px solid var(--edge)}
 .audit-index {display:flex; flex-direction:column; min-width:0; min-height:0; border-right:1px solid var(--edge)}
-#audit-filters {margin:0 18px 12px}
+#audit-filters {margin:0 18px 12px; flex-wrap:wrap}
 #audit-filters button {flex:1 1 auto; padding-inline:3px; white-space:nowrap}
 #audit-list,#audit-point {overflow:auto; scrollbar-width:thin; scrollbar-color:#354a63 transparent}
 #audit-list {position:relative; flex:1 1 0}

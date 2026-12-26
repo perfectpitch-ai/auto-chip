@@ -161,6 +161,6 @@ required_scenarios:
 ```
 
 - 场景清单 `contracts/criteria.json` 随基线冻结。验证作者首次 Ready 时提交 `contracts/scenario-map.json`，一一绑定场景和检查、激励行与判定行。修复可更新源码行号，不能换掉检查。正常回归每份 `vcs/simulate.log` 在结束前按场景输出一次 `HARNESS_SCENARIO SC-901 CHK-001 1`。最后一项是真正执行比较的次数，必须为正。条款见证 `HARNESS_WITNESS` 仍按原配置执行。
-- GPT 按 P0、P1、P2 分级。方案中绑定具体场景的 P1 实测疑点保存在 `feedback/probes.json`，返修时继续保留。冻结清单指定 1 到 5 项变异，另加每个实测疑点。独立角色在 `contracts/mutants.json` 只提交单行 RTL 受限表达式替换。调度器使用相同 TB 和首个通过的配置与种子。正常回归仍按全部组合核查场景。无回归矩阵时只绑定命令与种子，报告标记为 `command_seed_only`。
+- GPT 将问题分为必修和建议。P0 和 P1 标记必需的功能与验证义务，P2 是不阻塞的建议。方案中绑定具体场景的 P1 实测疑点保存在 `feedback/probes.json`，返修时继续保留。冻结清单指定 1 到 5 项变异，另加每个实测疑点。独立角色在 `contracts/mutants.json` 只提交单行 RTL 受限表达式替换。调度器使用相同 TB 和首个通过的配置与种子。正常回归仍按全部组合核查场景。无回归矩阵时只绑定命令与种子，报告标记为 `command_seed_only`。
 - `evidence/scenarios.json` 记录逐项实测位置，`evidence/mutation.json` 记录各故障的证据和检出检查。只有有效比较失败计为 `KILLED`。全过表示该变异存活（`SURVIVED`），须加强验证或核查等价性。返修保留仍能应用的有效变异，重新执行正常回归和变异。编译错误（`INVALID`）允许重新出题一次，工具异常或证据不全（`ERROR`）暂停核对。失败批次保存在 `batches/`。
 - 当前变异执行需要内置 VCS 适配器。退出前须逐点独审并由 GPT 确认检出的确是目标故障。实测标记与有限数量的变异不能证明不存在其他漏测。阶段 4 重算冻结证据，报告中查 `assurance.scenarios_and_mutations`。

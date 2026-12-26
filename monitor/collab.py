@@ -147,14 +147,24 @@ def model_name(value):
 
 
 def _nonblocking(item, stage):
-    if not isinstance(item, dict) or not re.fullmatch(r"SC-[0-9]{3,6}", _text(item.get("scenario_id"))):
+    if not isinstance(item, dict):
         return False
     classification = item.get("severity"), item.get("category")
-    return classification == ("P2", "enhancement") or (stage == "plan" and classification == ("P1", "empirical"))
+    if (classification == ("P2", "enhancement") and item.get("disposition") == "advisory"
+            and "scenario_id" in item and item["scenario_id"] is None):
+        return True
+    if not re.fullmatch(r"SC-[0-9]{3,6}", _text(item.get("scenario_id"))):
+        return False
+    if classification == ("P2", "enhancement"):
+        return item.get("disposition", "advisory") == "advisory"
+    return (stage == "plan" and classification == ("P1", "empirical")
+            and item.get("disposition", "required") == "required")
 
 
 def _classification(item):
-    result = {}
+    # 待实测反例必须验证。只有已确认的改进建议可免修，旧版无分级的问题仍按必修呈现。
+    advisory = item.get("category") == "enhancement" and _nonblocking(item, "exit")
+    result = {"disposition": "advisory" if advisory else "required"}
     if item.get("severity") in ("P0", "P1", "P2"):
         result["severity"] = item["severity"]
     if item.get("category") in ("spec_conflict", "missing_function", "missing_check",
@@ -163,6 +173,41 @@ def _classification(item):
     if re.fullmatch(r"SC-[0-9]{3,6}", _text(item.get("scenario_id"))):
         result["scenario_id"] = item["scenario_id"]
     return result
+
+
+def _report_nonblocking(item, stage, name, issues):
+    if _nonblocking(item, stage):
+        return True
+    # 原始回执没有调度器分级。仅当汇总中逐字段匹配同一席的建议时，允许它没有对应场景。
+    return (isinstance(item, dict) and "disposition" not in item and item.get("scenario_id") is None
+            and dict(item, reviewer=name, disposition="advisory") in issues)
+
+
+def repair_count(record):
+    return sum(i["disposition"] == "required" and i.get("category") != "empirical" for i in record["issues"])
+
+
+def review_status(state):
+    """方案、功能点和出口共用评审轮次。历史运行没有轮次上限时不补算。"""
+    if state.get("flow") != "collab" or state.get("unit_context"):
+        return None
+    book = state.get("collab", {})
+    rounds = book.get("review_rounds")
+    wait = state.get("wait") or {}
+    stopped = state.get("status") == "NEEDS_HUMAN" and wait.get("category") == "review_limit"
+    if not stopped and state.get("status") != "NOT_STARTED" and not isinstance(rounds, list):
+        return None
+    count = len(rounds) if isinstance(rounds, list) else 0
+    config = (state if state.get("status") == "NOT_STARTED" else
+              state.get("baseline", {}).get("configs", {}).get("workflow", {}))
+    limit = min(_number(config.get("max_review_rounds")) or 3, 3)
+    if not stopped:
+        return dict(round=count, limit=limit)
+    # 同一停点的轮询、跨标签页、重载均用同一通知标识。浏览器不保存等待原因或项目名。
+    key = [state.get("run_id"), wait.get("at"), wait.get("task_id"), book.get("round")]
+    stop_id = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+    return dict(round=_number(wait.get("review_round")) or count, limit=min(_number(wait.get("review_limit")) or limit, 3),
+                stop_id=stop_id)
 
 
 def reviews(state):
@@ -197,9 +242,10 @@ def reviews(state):
                                suggested_side=hint if hint in ("design", "verification", "both") else "unknown"))
         # 旧记录没有分级，任何问题都阻塞。该运行的所有评审都需通过。
         passed = (row.get("verdict") == "PASS" and len(issues) == len(row["issues"])
-                  and all(_nonblocking(i, row["stage"]) for i in issues)
+                  and all(_nonblocking(i, row["stage"]) for i in row["issues"])
                   and all(r["verdict"] == "PASS" and isinstance(reports[k].get("issues", []), list)
-                          and all(_nonblocking(i, row["stage"]) for i in reports[k].get("issues", []))
+                          and all(_report_nonblocking(i, row["stage"], k, row["issues"])
+                                  for i in reports[k].get("issues", []))
                           for k, r in public.items()))
         records.append(dict(stage=row["stage"], round=rnd, verdict="PASS" if passed else "FAIL",
                             reports=public, issues=issues))
@@ -264,7 +310,8 @@ def review_progress(state, key, status):
                             and all(r["reports"][k]["attempt"] == t.get("attempt") for k, t in seats.items())), None)
             if current:
                 if current["verdict"] == "FAIL":
-                    verdict, text = "FAIL", f'未通过 · {len(current["issues"])} 项问题'
+                    count = repair_count(current)
+                    verdict, text = "FAIL", f'未通过 · {count} 项必修' if count else "未通过"
                 elif status == "DONE" and task.get("verdict") == "PASS" and all(
                         t.get("status") == "DONE" and t.get("verdict") == "PASS" for t in seats.values()):
                     verdict, text = "PASS", "双方通过" if len(seats) == 2 else "GPT 通过"
@@ -290,8 +337,10 @@ def _point(row):
     if not key or not requirement:
         return None
     hint = row.get("suggested_side")
+    suggestion = _text(row.get("suggestion"), 800).strip()
     return dict(id=key, requirement_id=requirement, behavior=_text(row.get("behavior"), 800),
                 check_ids=_ids(row.get("check_ids")), verdict=row["verdict"], reason=_text(row.get("reason"), 1600),
+                **({"suggestion": suggestion} if suggestion else {}),
                 suggested_side=hint if hint in ("design", "verification", "both") else "unknown",
                 **{key: _reference(key, row.get(key)) for key in AUDIT_REFS})
 
@@ -452,7 +501,7 @@ def summary(state, read=None):
     return dict(round=book.get("round", 1), messages=messages, batches=batches,
                 audits=audits(state), workspace=workspace(state, read),
                 **({"assurance": assurance(state)} if assured(state) else {}),
-                **({"reviews": reviews(state)} if paired(state) else {}))
+                review_status=review_status(state), **({"reviews": reviews(state)} if paired(state) else {}))
 
 
 def progress(state, key, status, space=None):

@@ -96,6 +96,15 @@
         <div id="segments" aria-label="步骤进度"></div>
       </div>
     </section>
+    <aside id="review-status" aria-label="评审进度与停机提醒" hidden>
+      <a id="review-round" href="#collab/reviews"></a>
+      <span id="review-counts"></span>
+      <a id="review-audit" href="#collab/audit" hidden></a>
+      <span id="review-notice"></span>
+      <button id="review-notify" type="button" aria-describedby="review-notice" hidden>开启停机通知</button>
+      <strong id="review-stop" role="alert" hidden></strong>
+      <button id="review-report" type="button" hidden>查看人工介入说明</button>
+    </aside>
     <div id="warning" role="alert" hidden></div>
     <details id="health" hidden>
       <summary><svg><use href="#pulse"/></svg><strong>运行健康度</strong><span id="health-state"></span><span id="health-now"></span><svg><use href="#arrow"/></svg></summary>
@@ -221,6 +230,7 @@
               <button data-verdict="all" aria-pressed="true">全部</button>
               <button data-verdict="FAIL" aria-pressed="false">未通过</button>
               <button data-verdict="PASS" aria-pressed="false">通过</button>
+              <button data-verdict="advisory" hidden>建议</button>
             </div>
             <div id="audit-list" aria-label="功能点列表"></div>
           </div>

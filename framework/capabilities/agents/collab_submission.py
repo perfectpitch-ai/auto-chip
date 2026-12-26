@@ -43,7 +43,7 @@ behavior 和引用逐项核查本侧，补齐实现、方案、激励与有效�
 对 issues 中每个 issue_id 各写一条 actions，说明理由。fix 最终认领并修复本侧，no_change
 放弃本侧认领并保持本侧工程，discuss 继续讨论且必须 ready=false。未被任何人认领的问题会阻止
 整批复验。有必要时通过消息协商分工。首次无批次时 actions 为空。
-若有 /input/feedback/paired-review.json，逐项处理GPT 评审提出的方案或出口缺口，核实原文后独立修正本侧，
+若有 /input/feedback/paired-review.json，仅处理 GPT 评审确认的必修缺口，建议不进入返修，核实原文后独立修正本侧，
 按 batches 的 issue_indexes（从零开始）统一修复同一根因，全工程搜索共用过程和相同调用模式，一并核对未点名的同类场景，
 保留已有检查，避免逐轮补同类遗漏。按 feedback/resolution.json 的人工意见复核，在同步消息中说明处置、影响范围与例外。不要把评审反馈编号填入 actions，它和调试批次分开。
 若旧调试批次和新方案评审反馈同时存在，actions 的 no_change 只针对此前调试问题。

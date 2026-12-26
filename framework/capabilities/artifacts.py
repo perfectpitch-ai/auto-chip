@@ -965,7 +965,16 @@ def observation_report(contract):
         '使用边界':'仅传递批准的观测事件。参考模型必须独立检查合法顺序，不能把 DUT 的非法事件顺序作为预期。机器依据为 contracts/observation.json。'})
 
 
-def human_report(state, task_id, reason):
+def human_report(state, task_id, reason, review_findings=None):
+    if review_findings is not None:
+        return render('人工介入说明', {
+            '当前阶段与停止原因': task_id + ' ' + reason,
+            '版本与检查点': state['run_id'] + ' · ' + state['baseline']['hash'],
+            '已尝试措施': '本次运行已达评审上限。未派发下一轮修复。',
+            '关键证据': table(['条款或检查', '必修问题', '处理要求'], review_findings),
+            '需要人类完成的动作': '请核对上述功能偏差或验收缺口，决定如何处理。建议项不影响放行。',
+            '恢复条件': '本次运行保留现场并停止。处理后如需重新评审，请使用新 Block。'})
+
     return render('人工介入说明',{
         '当前阶段与停止原因':task_id+'：'+reason,
         '版本与检查点':'运行：'+state['run_id']+'\n\n输入：'+state['baseline']['hash']+'\n\n恢复状态：state/state.json；检查点：state/checkpoints/。',
