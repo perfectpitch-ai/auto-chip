@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 
 from core import artifacts as a
+from .handoffs import Handoffs
 from stages import (hierarchical, stage1_input as inputs, stage2_plan as plan,
                     stage23_collab as collab, stage23_dual as dual,
                     stage3_verify as verify, stage4_delivery as delivery)
@@ -58,11 +59,12 @@ def require(condition, message):
 class Workflow:
     """一次展开产生独立可变任务。顺序为拓扑顺序，返修仅重开任务，不制造依赖环。"""
 
-    def __init__(self, flow, sequence=None, *, framework=RECIPES.parent):
+    def __init__(self, flow, sequence=None, *, framework=RECIPES.parent, handoffs=None):
         flow = select_flow(flow)
+        self.framework = framework
+        recipes = a.read_json(framework / RECIPES.name)
+        require(isinstance(recipes, dict), 'flows.json 需要按流程名定义的对象')
         if sequence is None:
-            recipes = a.read_json(framework / RECIPES.name)
-            require(isinstance(recipes, dict), 'flows.json 需要按流程名定义的对象')
             sequence = recipes.get(flow)
         require(isinstance(sequence, list) and len(sequence) >= 3 and
                 sequence[0] == 'input' and sequence[-1] == 'delivery', '必须从 input 开始并由 delivery 结束')
@@ -72,6 +74,7 @@ class Workflow:
         self.sequence = sequence
         self.tasks, self.handlers, self.groups, self.limits = {}, {}, {}, {}
         self.branches, self.subflow, self.child_sequence = {}, None, None
+        self.child_handoffs = None
         self.allow_units = flow == 'hierarchical'
         for step in sequence[:-2]:
             self._add(step)
@@ -92,6 +95,17 @@ class Workflow:
         self.collaborative = 'authors' in names
         self.checkpoint = collab.SYNC if checkpoint == '1' else checkpoint
 
+        # The Block can add requirements but never remove framework checks.
+        required = []
+        require(isinstance(recipes.get('handoffs', []), list), 'handoffs 需要数组')
+        for rule in recipes.get('handoffs', []):
+            require(isinstance(rule, dict) and isinstance(rule.get('flows'), list) and rule['flows']
+                    and all(name in FLOWS for name in rule['flows']), '交接规则需要指定适用的 flows')
+            if flow in rule['flows']:
+                required.append({k:v for k,v in rule.items() if k != 'flows'})
+        require(handoffs is None or isinstance(handoffs, list), 'handoffs 需要数组')
+        self.handoffs = Handoffs(framework, self.tasks, required + (handoffs or []))
+
     def _add(self, step):
         limit = None
         if isinstance(step, str):
@@ -105,12 +119,15 @@ class Workflow:
             require(isinstance(name, str) and name in GROUPS and set(step) <= {'parallel', 'limit'}
                     and type(limit) is int and 1 <= limit <= 6, 'parallel 需要合法的组件和并发上限 1 到 6')
         elif isinstance(step, dict) and 'foreach' in step:
-            require(step['foreach'] == 'collab' and set(step) <= {'foreach', 'sequence'}
+            require(step['foreach'] == 'collab' and set(step) <= {'foreach', 'sequence', 'handoffs'}
                     and self.allow_units, '仅分层流程可为子模块指定 collab 子流程')
             name, self.subflow = 'modules', step['foreach']
             if 'sequence' in step:
                 require(isinstance(step['sequence'], list), '子流程 sequence 必须是数组')
-                self.child_sequence = Workflow(self.subflow, step['sequence']).sequence
+            if 'handoffs' in step:
+                require(isinstance(step['handoffs'], list), '子流程 handoffs 必须是数组')
+            self.child_sequence, self.child_handoffs = step.get('sequence'), step.get('handoffs')
+            Workflow(self.subflow, self.child_sequence, framework=self.framework, handoffs=self.child_handoffs)
         elif step == {'switch': {'FAIL': 'debug', 'PASS': 'audit'}}:
             name = 'gate'
             self.branches = {status: BRANCHES[target] for status, target in step['switch'].items()}

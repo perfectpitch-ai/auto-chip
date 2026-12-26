@@ -1,5 +1,6 @@
 {
   "flow": "collab",
+  "handoffs": [],
   "max_sync_rounds": 6,
   "max_auto_steps": 100,
   "max_parallel_agents": 3

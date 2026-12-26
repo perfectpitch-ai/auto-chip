@@ -618,6 +618,15 @@ def prepare(block, framework, state, task):
     contract.update({"basis_hash": task["basis_hash"], "purpose": task["purpose"],
                      "input_files": sources, "review_options": task.get("review_options", []),
                      "submission_correction": task.get("submission_correction")})
+    if task.get('handoffs'):
+        contract['handoffs'] = task['handoffs']
+        for edge in task['handoffs']:
+            for spec in edge['files'].values():
+                if 'schema' in spec:
+                    relative = 'schemas/' + identifier(spec['schema']) + '.schema.json'
+                    target = safe_file(input_dir, relative, must_exist=False)
+                    if not target.exists():
+                        atomic_write(target, safe_file(framework, relative).read_bytes())
     # 只给有原始输入权限的任务说明本侧来源范围；实现任务仍只读本侧方案。
     authorized = [x.lstrip('?').split(':', 1)[1] for x in task.get('sources', [])
                   if x.lstrip('?').startswith('input:')]

@@ -95,6 +95,9 @@ def _create(ctx, child, plan, unit):
     workflow = dict(ctx.state['baseline']['configs']['workflow'], flow=ctx.program.subflow)
     # 子模块默认使用内置流程，不能递归继承父级拆分。
     workflow.pop('sequence', None)
+    workflow.pop('handoffs', None)
+    if ctx.program.child_handoffs is not None:
+        workflow['handoffs'] = ctx.program.child_handoffs
     if ctx.program.child_sequence is not None:
         workflow['sequence'] = ctx.program.child_sequence
     for key, value in [('project', project), ('workflow', workflow)]:

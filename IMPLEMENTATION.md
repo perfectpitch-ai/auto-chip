@@ -232,6 +232,7 @@ harness.py (main)
 | [capabilities](framework/capabilities/__init__.py) | `advance`, `agent_report`, `eda_report` | 生成作业计划和有证据的能力报告 |
 | [sdk/client.py](framework/sdk/client.py) | `BaseClient` | 启动指定构建、协议校验、交换不可变文件 |
 | [base/server.py](framework/base/server.py) | `Server` | 执行受信插件并登记作业、事件和回执 |
+| [workflow/handoffs.py](framework/workflow/handoffs.py) | `Handoffs`, `verify` | 编译[文件交接要求](README.md#workflow-handoffs)，核对来源、发布内容和文件格式，保留角色权限 |
 | [workflow/engine.py](framework/workflow/engine.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.json)，校验依赖和交付链，约束滚动补位与组内并发 |
 | [stages/__init__.py](framework/stages/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
 | [stages/hierarchical.py](framework/stages/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |

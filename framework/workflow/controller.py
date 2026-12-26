@@ -11,6 +11,7 @@ from pathlib import Path
 import uuid
 
 from . import driver
+from .handoffs import HandoffError
 from core import VERSION, agent_runner, artifacts as a, collab_channel, plan_history, plan_recovery
 from .engine import Workflow, select_flow
 from .engine import FLOWS, DEFAULT_FLOW, definitions  # 保留原有 Python 调用入口
@@ -76,7 +77,8 @@ class Controller:
                           'job_unknown', failures=unresolved)
 
     def _compile(self, flow, cfg):
-        return Workflow(flow, cfg['workflow'].get('sequence'), framework=self.framework)
+        config = cfg['workflow']
+        return Workflow(flow, config.get('sequence'), framework=self.framework, handoffs=config.get('handoffs'))
 
     @property
     def flow(self):
@@ -147,7 +149,9 @@ class Controller:
 
     def save_config(self):
         cfg = self.state['baseline']['configs']
-        a.write_json(self.run_dir/'config.snapshot.json', dict(cfg, workflow=dict(cfg['workflow'], flow=self.flow, sequence=self.program.sequence)))
+        workflow = dict(cfg['workflow'], flow=self.flow, sequence=self.program.sequence,
+                        handoffs=self.program.handoffs.rules)
+        a.write_json(self.run_dir/'config.snapshot.json', dict(cfg, workflow=workflow))
 
     def save(self, event):
         """先提交 Base 快照，再发布旧版状态、清单和历史视图。"""
@@ -222,15 +226,17 @@ class Controller:
             a.write_json(target, entry)
         return entry
 
-    def wait(self, task, reason, category='decision', *, failures=None):
+    def wait(self, task, reason, category='decision', *, failures=None, producer=None):
         """阶段二可以在任一发现 SPEC 争议的任务停下，禁止自动改动输入。"""
         key = task['id']
-        if not (category == 'job_unknown' or key.startswith('2.') or key=='1' or task.get('review_group') == '3.5' or key=='3.5'
+        if not (category in ('job_unknown', 'handoff') or key.startswith('2.') or key=='1' or task.get('review_group') == '3.5' or key=='3.5'
                 or (self.program.collaborative and key in stage23_collab.WAIT_POINTS)):
             raise a.HarnessError('非法人工出口: '+key)
         self.state['status'] = 'NEEDS_HUMAN'
         self.state['wait'] = {'task_id': key, 'reason': reason, 'category': category, 'at': a.now()}
-        if category == 'changed':
+        if category == 'handoff':
+            self.state['wait']['producer'] = producer
+        if category in ('changed', 'handoff'):
             # 配置误改后恢复原文时无需重新派发已完成的输入检查。
             self.state['wait']['previous_status'] = task['status']
         task['status'] = 'WAITING'
@@ -252,6 +258,9 @@ class Controller:
         return self.program.batch(self.ready(), min(remaining, limit))
 
     def begin(self, task):
+        # Recheck restored RUNNING tasks as well. Delivery checks its frozen copy.
+        if task['id'] != '4':
+            self.program.handoffs.verify(self, task['id'])
         if task['status'] == 'RUNNING':
             return
         task['role'] = task['role_base']+'-e'+str(self.state['epoch'])
@@ -388,7 +397,10 @@ class Controller:
                 return []  # regular loop handles changed inputs after draining
             if decisions:
                 item = decisions[0]
-                self.begin(item)
+                try:
+                    self.begin(item)
+                except HandoffError:
+                    return []  # 主循环在收齐在途任务后处理交接失败。
                 dispatched += self._execute_one(stage, item, remaining - dispatched)
                 if self.state['status']!='RUNNING' or dispatched>=remaining:
                     return []
@@ -406,7 +418,10 @@ class Controller:
                     return []
             for t in extra:
                 t['resource_blocker']=None
-                self.begin(t)
+                try:
+                    self.begin(t)
+                except HandoffError:
+                    return []
             dispatched += len(extra)
             return extra
 
@@ -494,6 +509,9 @@ class Controller:
                         stage.preflight(self, member)
                     member['resource_blocker'] = blocker
                     self.begin(member)
+            except HandoffError as exc:
+                self.wait(member, str(exc), 'handoff', producer=exc.source)
+                break
             except (a.HarnessError,OSError,ValueError) as exc:
                 if stage is stage23_collab:
                     self.wait(member if member['id'] in stage.WAIT_POINTS else self.state['tasks']['3.sync'],
@@ -600,6 +618,14 @@ class Controller:
             self.save_config()
         elif self.state.get('wait') and self.state['wait']['category'] == 'input':
             raise a.HarnessError('原始输入问题必须修改原文，处理说明不能替代原文')
+        elif (self.state.get('wait') or {}).get('category') == 'handoff':
+            hold = self.state['wait']
+            if route:
+                raise a.HarnessError('交接未通过，需恢复材料或使用 --retry 重新派发上游')
+            if retry:
+                self.invalidate([hold['producer']], retry=True)
+            else:
+                self.state['tasks'][hold['task_id']]['status'] = hold['previous_status']
         elif route and self.program.collaborative:
             stage23_collab.resume_route(self,route,resolution)
         elif (self.program.collaborative and retry and self.state.get('wait')

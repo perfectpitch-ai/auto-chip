@@ -27,6 +27,10 @@ def finish(ctx,item,extra=None):
     expected=copy.deepcopy(ctx.state)
     expected['artifacts']=frozen['artifacts']
     try:
+        ctx.program.handoffs.verify(ctx, item['id'], state=expected)
+    except a.HarnessError as exc:
+        problems.append(str(exc))
+    try:
         gate=eda_runner.acceptance_gate(ctx.block,expected)
     except (a.HarnessError,OSError,ValueError) as exc:
         gate={'passed':False,'failures':[str(exc)],'measures':{}}

@@ -31,6 +31,15 @@
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
     },
+    "handoffs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {"to": {"type": "string"}, "files": {"type": "object"}},
+        "required": ["to", "files"],
+        "additionalProperties": false
+      }
+    },
     "purpose": {
       "type": "string"
     },

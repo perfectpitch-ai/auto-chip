@@ -908,6 +908,7 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 | `flow` | `collab` | 可选 `collab` 协作、`hierarchical` 分层集成、`dual` 对齐定稿或 `classic` 四阶段独立评审 |
 | `max_sync_rounds` | `6` | `collab` 连续未通过 `3.sync` 达到此次数时转人工。一次调用内收发多条消息仍属同一轮 |
 | `sequence` | 可省略 | 本 Block 的完整编排。省略时使用所选流程的内置定义 |
+| `handoffs` | `[]` | [追加阶段之间必须交接的文件与格式](#workflow-handoffs)，与内置要求一起生效 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
 | `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `6`。设为 `1` 或沿用缺少该字段的旧配置时串行执行 |
 
@@ -933,6 +934,48 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 - `loop` 从两侧实现开始。发生问题时按归因重开相关任务，补证和工具异常按既有条件处理。只在通过验收后进入交付。
 - 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `{"foreach":"collab"}` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
 - 从 [flows.json](framework/flows.json) 复制所选流程的数组即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
+
+<a id="workflow-handoffs"></a>
+#### 4.6.1 定义阶段之间必须交接的文件
+
+在 [flows.json](framework/flows.json) 的 `handoffs` 中维护公共规则，使用 `flows` 数组选择适用流程。单个 Block 直接在 `config/workflow.yaml` 的 `handoffs` 中追加规则，省略 `flows`。自定义 `sequence` 仍会执行公共规则。
+
+例如，下面的完整配置要求验证侧 `3.2` 在构建 `3.3` 前交齐检查表和验证方案。检查表必须含 `checks` 和 `coverage` 两个顶层字段，验证方案必须写明验收条件。
+
+```json
+{
+  "flow": "collab",
+  "max_auto_steps": 100,
+  "max_parallel_agents": 3,
+  "handoffs": [
+    {
+      "from": "3.2",
+      "to": "3.3",
+      "files": {
+        "engineering/verification/checklist.json": {
+          "format": "json", "required_keys": ["checks", "coverage"]
+        },
+        "docs/验证方案.md": {
+          "format": "markdown", "sections": ["验收条件"]
+        }
+      }
+    }
+  ]
+}
+```
+
+`from` 和 `to` 使用已有任务编号，前者必须是后者的上游。文件名使用正式产物的逻辑路径，避免填入宿主路径。文件名部分可以含一个 `*`，例如 `engineering/design/*.sv`。每个模式至少匹配一个上游文件，所有匹配文件均需通过校验。
+
+| `format` | 检查内容 |
+|---|---|
+| `json` | JSON 语法。可用 `required_keys` 指定必需顶层字段，或用 `"schema": "observation"` 引用 [observation.schema.json](framework/schemas/observation.schema.json)。两项可以同时使用 |
+| `markdown` | UTF-8 Markdown，至少有一个标题。可用 `sections` 指定必须带正文的二级标题 |
+| `text` | 非空 UTF-8 文本，不含 NUL 字符。RTL 语法交给后续工具检查 |
+| `nonempty` | 至少有一个非空白字节，适用于混合文件或二进制产物 |
+
+- 文件须落在上游的授权输出范围内，下游须已有读取权限。`"check_only": true` 仅由调度器核对，不增加接收方可见的文件。阶段 1 的审计文档和阶段 4 的冻结验收采用此方式。
+- `doctor` 列出有效规则，首次运行写入 `runs/<run_id>/config.snapshot.json`。提交方在自己的 `/input/task.json` 中看到本侧的交接要求。分层流程的父级规则只约束顶层，可在 `foreach` 对象内用 `handoffs` 为每条子线追加要求。
+- 下游实际启动前，调度器核对本轮发布记录、内容摘要、正式文件和格式。协作讨论期间可先提交同步文件，双方 Ready 后再检查工程。未通过时 `wait.category` 为 `handoff`，原因会列出双方编号、路径和失败原因。恢复已发布文件后用 `resume --resolution "恢复说明"` 重新核对。如需上游重新生成，使用 `resume --retry --resolution "补交说明"`，再执行 `run`。阶段 4 只检查冻结版本，交接失败记入验收报告并以 `COMPLETE / FAIL` 结束。
 
 **固定验收规则。** 三席评审每票至少 5 分且各维度均非零，至少 2 张有效票一致才形成多数。最多定向补证 1 轮。同一问题连续 2 次修复无进展或累计 3 次修复仍未解决时转人工。旧配置中的固定值仍会核对。需要追加轮次时使用 `resume --issue ... --extra-repairs ...`。
 

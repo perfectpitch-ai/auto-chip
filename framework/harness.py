@@ -25,7 +25,8 @@ def doctor(block, flow=None):
     cfg=configs(block)
     problems=[]
     flow=Controller(block,FRAMEWORK).selected_flow(flow, cfg)
-    Workflow(flow, cfg['workflow'].get('sequence'), framework=FRAMEWORK)
+    program=Workflow(flow, cfg['workflow'].get('sequence'), framework=FRAMEWORK,
+                     handoffs=cfg['workflow'].get('handoffs'))
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
                                                            check_reviewers=flow=='classic')]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
@@ -59,7 +60,7 @@ def doctor(block, flow=None):
     from core.artifacts import INPUTS
     ignored=[name for key,name in INPUTS.items()
              if scope[key]=='not_provided' and (Path(block)/'inputs'/name).exists()]
-    return {'ready':not problems,'version':VERSION,'flow':flow,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
+    return {'ready':not problems,'version':VERSION,'flow':flow,'handoffs':program.handoffs.rules,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
             'note':'doctor 仅检查配置与依赖；部署后还需 isolation-probe 和真实 Block 端到端验收。'}
 
 

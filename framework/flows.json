@@ -26,5 +26,141 @@
       {"switch": {"FAIL": "debug", "PASS": "audit"}}, "resolve"
     ]},
     "delivery"
+  ],
+  "handoffs": [
+    {
+      "flows": ["classic", "dual"], "from": "1", "to": "2.1", "check_only": true,
+      "files": {
+        "docs/共同输入基线.md": {"format": "markdown", "sections": ["检查结论"]},
+        "docs/输入问题清单.md": {"format": "markdown", "sections": ["复查结果"]}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "1", "to": "2.2", "check_only": true,
+      "files": {
+        "docs/共同输入基线.md": {"format": "markdown", "sections": ["检查结论"]},
+        "docs/输入问题清单.md": {"format": "markdown", "sections": ["复查结果"]}
+      }
+    },
+    {
+      "flows": ["collab"], "from": "1", "to": "3.1", "check_only": true,
+      "files": {
+        "docs/共同输入基线.md": {"format": "markdown", "sections": ["检查结论"]},
+        "docs/输入问题清单.md": {"format": "markdown", "sections": ["复查结果"]}
+      }
+    },
+    {
+      "flows": ["collab"], "from": "1", "to": "3.2", "check_only": true,
+      "files": {
+        "docs/共同输入基线.md": {"format": "markdown", "sections": ["检查结论"]},
+        "docs/输入问题清单.md": {"format": "markdown", "sections": ["复查结果"]}
+      }
+    },
+    {
+      "flows": ["hierarchical"], "from": "1", "to": "2.split", "check_only": true,
+      "files": {
+        "docs/共同输入基线.md": {"format": "markdown", "sections": ["检查结论"]},
+        "docs/输入问题清单.md": {"format": "markdown", "sections": ["复查结果"]}
+      }
+    },
+    {
+      "flows": ["hierarchical"], "from": "2.split", "to": "2.units",
+      "files": {
+        "contracts/module-plan.json": {"format": "json", "schema": "module-plan"}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.2", "to": "2.3.request",
+      "files": {
+        "docs/验证方案.md": {"format": "markdown", "sections": ["场景与检查器", "验收条件"]},
+        "contracts/acceptance.json": {"format": "json", "schema": "acceptance"}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.1", "to": "2.3.offer",
+      "files": {
+        "docs/详细设计方案.md": {"format": "markdown", "sections": ["外部接口与时序", "行为与状态转换"]}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.3.request", "to": "2.3.offer",
+      "files": {
+        "contracts/observation-request.json": {"format": "json", "schema": "observation"}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.3.offer", "to": "2.3.confirm",
+      "files": {
+        "contracts/observation.json": {"format": "json", "schema": "observation"}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.3.offer", "to": "3.1",
+      "files": {
+        "docs/详细设计方案.md": {"format": "markdown", "sections": ["外部接口与时序", "行为与状态转换"]}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.3.confirm", "to": "3.2",
+      "files": {
+        "docs/验证方案.md": {"format": "markdown", "sections": ["场景与检查器", "验收条件"]}
+      }
+    },
+    {
+      "flows": ["collab", "hierarchical"], "from": "3.1", "to": "3.sync",
+      "files": {
+        "contracts/design-sync.json": {"format": "json", "schema": "collab-sync"}
+      }
+    },
+    {
+      "flows": ["collab", "hierarchical"], "from": "3.2", "to": "3.sync",
+      "files": {
+        "contracts/verification-sync.json": {"format": "json", "schema": "collab-sync"}
+      }
+    },
+    {
+      "flows": ["classic", "dual", "collab", "hierarchical"], "from": "3.1", "to": "3.3",
+      "files": {
+        "engineering/design/*": {"format": "nonempty"}
+      }
+    },
+    {
+      "flows": ["classic", "dual", "collab", "hierarchical"], "from": "3.2", "to": "3.3",
+      "files": {
+        "engineering/verification/*": {"format": "nonempty"}
+      }
+    },
+    {
+      "flows": ["classic", "dual"], "from": "2.3.confirm", "to": "3.3",
+      "files": {
+        "docs/验证方案.md": {"format": "markdown", "sections": ["场景与检查器", "验收条件"]},
+        "contracts/acceptance.json": {"format": "json", "schema": "acceptance"}
+      }
+    },
+    {
+      "flows": ["collab", "hierarchical"], "from": "3.2", "to": "3.3",
+      "files": {
+        "docs/验证方案.md": {"format": "markdown", "sections": ["场景与检查器", "验收条件"]},
+        "contracts/acceptance.json": {"format": "json", "schema": "acceptance"}
+      }
+    },
+    {
+      "flows": ["classic", "dual", "collab", "hierarchical"], "from": "3.3", "to": "3.4", "check_only": true,
+      "files": {
+        "evidence/integration.json": {"format": "json", "required_keys": ["task_id", "basis_hash", "status", "reports"]}
+      }
+    },
+    {
+      "flows": ["classic", "dual", "collab", "hierarchical"], "from": "3.4", "to": "4", "check_only": true,
+      "files": {
+        "evidence/regression.json": {"format": "json", "required_keys": ["task_id", "basis_hash", "status", "reports"]}
+      }
+    },
+    {
+      "flows": ["collab", "hierarchical"], "from": "3.5.audit", "to": "4", "check_only": true,
+      "files": {
+        "contracts/spec-audit.json": {"format": "json", "schema": "spec-audit"}
+      }
+    }
   ]
 }
