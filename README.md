@@ -4,6 +4,8 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 ## 选择运行流程
 
+四种流程共用[组件和调度规则](framework/core/workflow.py)，默认编排直接查看 [flows.json](framework/flows.json)。日常使用只需选 `flow`。若要分别控制方案、实现、评审和子模块的调度方式，可在 Block 的 [workflow.yaml](#workflow-config) 中组合组件。
+
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用四个已初始化的 Block 目录。
 
 ```sh
@@ -896,33 +898,48 @@ Agent 容器与 EDA 容器各自独立配置、互不共用会话和网络权限
 
 命令数组中仅支持 4 个占位符：`{source}`（`/source`）、`{work}`（`/work`）、`{job}`（`/job/job.json`）、`{result}`（`/work/result.json`）；适配器也可以直接读取环境变量 `HARNESS_SOURCE`、`HARNESS_JOB`、`HARNESS_RESULT`。完整的适配器开发与结果格式规范见 [工程实现说明书 · 第 6 章](IMPLEMENTATION.md#6-eda-执行与工具适配合同)。
 
+<a id="workflow-config"></a>
 ### 4.6 `workflow.yaml` 的流程、同步与止损规则
 
 | 参数 | 当前值 | 说明 |
 | --- | --- | --- |
 | `flow` | `collab` | 可选 `collab` 协作、`hierarchical` 分层集成、`dual` 对齐定稿或 `classic` 四阶段独立评审 |
 | `max_sync_rounds` | `6` | `collab` 连续未通过 `3.sync` 达到此次数时转人工。一次调用内收发多条消息仍属同一轮 |
-| `reviewers` | `3` | `classic` 每组独立评审员人数 |
-| `minimum_score` | `5` | 有效票最低分（3 维度各 0～2 分，总分 ≥ 5 且无 0 分） |
-| `majority` | `2` | `classic` 形成有效多数所需的最少一致有效票数 |
-| `max_supplement_rounds` | `1` | 结论不明确时最多允许定向补证 1 轮，仍无结论则转人工 |
-| `stagnant_repair_limit` | `2` | 同一问题连续 2 次修复没有目标进展时停止 |
-| `total_repair_limit` | `3` | 同一问题累计 3 次修复仍未解决时停止 |
+| `sequence` | 可省略 | 本 Block 的完整编排。省略时使用所选流程的内置定义 |
 | `max_auto_steps` | `100` | 每次 `run` 的自动任务数上限（与命令行 `--max-steps` 取较小值） |
 | `max_parallel_agents` | `3` | 新建 Block 的 Agent 并发上限，可填整数 `1` 至 `6`。设为 `1` 或沿用缺少该字段的旧配置时串行执行 |
 
 可按需调整 `max_sync_rounds`、`max_auto_steps` 和 `max_parallel_agents`。`hierarchical` 全部子线共享并发额度及父级调用预算。`collab` 和 `dual` 最多并发两位作者。`classic` 设为 `1` 时仍须串行收齐三席提交。每个 Agent 任务分别占用调用额度、容器资源和独立工作区。大日志评审时应预留多份输入副本的空间，网关或机器资源有限时可调低并发数。运行中修改配置需要按基线变更流程重新检查。
 
-从 `reviewers` 到 `total_repair_limit` 的 6 项是当前版本锁定的评审与止损规则，修改会被拒绝。想给单个问题多批几次修复机会，请用 `resume --issue ... --extra-repairs ...`，不要改全局配置。
+**按组件调整并发。** 以下是完整的 `config/workflow.yaml` 示例。文件沿用 JSON 语法。两份方案和两侧实现允许并行，两组方案评审共用 2 个并发位，结果评审逐席执行。三个评审组都必须收齐各自的三席意见。
 
-### 4.7 `retention.yaml`：归档与清理策略
+```json
+{
+  "flow": "classic",
+  "max_auto_steps": 100,
+  "max_parallel_agents": 4,
+  "sequence": [
+    "input",
+    {"parallel": "plans"}, "align", {"parallel": "plan_review", "limit": 2},
+    {"loop": [{"parallel": "implement"}, "eda", "result_review"]},
+    "delivery"
+  ]
+}
+```
 
-| 参数 | 当前值 | 说明 |
+- 列表按依赖顺序编排。直接写组件名时按单任务调度，`parallel` 允许同组的独立任务并发。组内 `limit` 取 1 至 6，受全局并发和剩余步骤限制。控制器处理裁决和汇合。
+- `loop` 从两侧实现开始。发生问题时按归因重开相关任务，补证和工具异常按既有条件处理。只在通过验收后进入交付。
+- 协作流程的 `switch` 固定将实测失败送往 Debug，实测通过送往独立功能点审查。分层流程的 `{"foreach":"collab"}` 按拆分结果并行运行子模块，可在该对象中另写子线 `sequence`。父级和子线分别配置，子线不能再拆分。
+- 从 [flows.json](framework/flows.json) 复制所选流程的数组即可开始调整。保留该流程的角色与验收约束。`doctor` 和首次 `run` 都会核对编排。首次运行时指定的 `--flow` 也必须与自定义编排兼容。运行中的配置改动需要按基线变更流程重新检查。
+
+**固定验收规则。** 三席评审每票至少 5 分且各维度均非零，至少 2 张有效票一致才形成多数。最多定向补证 1 轮。同一问题连续 2 次修复无进展或累计 3 次修复仍未解决时转人工。旧配置中的固定值仍会核对。需要追加轮次时使用 `resume --issue ... --extra-repairs ...`。
+
+### 4.7 `retention.yaml` 的归档与清理策略
+
+框架始终保留正式产物和关联证据。新配置只需设置一个开关。旧文件的固定值仍然有效，冲突值会被拒绝。
+
+| 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `policy` | `"preserve_referenced"` | 保留所有正式产物和被引用的证据 |
-| `evidence_days` | `null` | 当前未实现按天数自动清理，保持 `null` |
-| `max_bytes` | `null` | 当前未实现按归档容量自动淘汰，保持 `null`（总存储预算请在 `project.yaml` 中设置） |
-| `automatic_evidence_deletion` | `false` | 禁止自动删除正式证据 |
 | `cleanup_completed_eda_work_only` | `true` | 允许 `archive --apply` 在流程 `COMPLETE` 后清理 EDA 临时目录；设为 `false` 则禁止清理 |
 
 ---
@@ -1129,21 +1146,22 @@ harness-project/
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
 │   ├── core/                         # 控制器、Agent/EDA 执行器、评审计票、产物存储
-│   ├── stages/                       # 四条流程的编排脚本
+│   ├── flows.json                    # 四条流程的默认编排
+│   ├── stages/                       # 组件任务合同、角色权限和步骤处理器
 │   ├── tools/collab.py               # collab 作者容器内的消息、白板和问题认领命令
 │   ├── tools/tool_driver.py          # EDA 容器内工具驱动脚本
 │   ├── adapters/                     # 内置 VCS/URG 适配器和工程格式说明
 │   ├── containers/                   # Agent / EDA 容器构建参考 Dockerfile
 │   ├── config-templates/             # 5 份部署模板和 CLI 配置示例
-│   ├── roles/                        # 13 份 Agent 任务说明
-│   ├── schemas/                      # 15 份 JSON Schema 校验合同
+│   ├── roles/                        # Agent 任务说明
+│   ├── schemas/                      # JSON Schema 校验合同
 │   ├── templates/                    # 22 份过程文档模板与 sections.json
 │   ├── tests/                        # 单元测试与隔离测试
 │   ├── AGENTS.md                     # 给 Agent 看的任务执行约束
 │   ├── VERSION / requirements.txt
 │   └── file-manifest.json            # 工程文件哈希清单
 └── blocks/
-    ├── block_template/               # 未配置的参考起点
+    ├── block_template/inputs/        # SPEC 占位示例，部署配置统一由 init 生成
     └── <block_name>/                 # 每个 Block 独立的运行目录
 ```
 

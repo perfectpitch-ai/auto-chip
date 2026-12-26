@@ -13,7 +13,7 @@ from .artifacts import RTL_GUIDE, HarnessError, NeedsHuman, digest, now, read_js
 def fingerprint(config, framework):
     """环境、运行器、角色指令或模型路由变化后旧证明不再有效。"""
     root = Path(framework)
-    files = ["AGENTS.md", RTL_GUIDE, "roles/plan_judge.md", "roles/plan_auditor.md", "roles/verification_check.md",
+    files = ["AGENTS.md", "flows.json", RTL_GUIDE, "roles/plan_judge.md", "roles/plan_auditor.md", "roles/verification_check.md",
              "roles/collab_design.md", "roles/collab_verification.md", "roles/collab_debug.md",
              "roles/collab_audit.md", "schemas/spec-audit.schema.json", "tools/collab.py",
              "roles/module_planner.md", "schemas/module-plan.schema.json",

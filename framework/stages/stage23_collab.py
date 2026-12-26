@@ -2,7 +2,7 @@
 import json
 
 from core import artifacts as a, agent_runner, collab_audit, collab_channel, collab_debug, collab_workspace, eda_runner
-from .stage1_input import ORIGINALS, task
+from . import ORIGINALS, task
 from .stage2_plan import DP, VP, ACC
 from . import stage3_verify as verify
 
@@ -67,34 +67,44 @@ def _sync_name(side):
     return 'contracts/' + side + '-sync.json'
 
 
-def definitions():
+FEEDBACK = ['?feedback/thread.json', '?feedback/batch.json', '?feedback/resolution.json']
+
+
+def author_tasks():
     items = []
-    feedback = ['?feedback/thread.json', '?feedback/batch.json', '?feedback/resolution.json']
     for key, side in AUTHORS.items():
         plans = [DP] if side == 'design' else [VP, ACC]
         inputs = ORIGINALS[:3] if side == 'design' else ORIGINALS
         code = 'engineering/' + side
         items.append(task(key, 'agent', side, 'collab_' + side, ['1'],
-                          inputs + ['?' + name for name in plans] + [code + ':*'] + feedback,
+                          inputs + ['?' + name for name in plans] + [code + ':*'] + FEEDBACK,
                           plans + [code + '/*', _sync_name(side)],
                           '依据 SPEC 编写和维护本侧方案与代码，与对方同步，按当前批次独立决定修复。'))
-    items.append(task(SYNC, 'decision', 'scheduler', '', list(AUTHORS),
+    return items
+
+
+def sync_tasks():
+    return [task(SYNC, 'decision', 'scheduler', '', list(AUTHORS),
                       [_sync_name(side) for side in AUTHORS.values()], [],
-                      '交换双方消息，双方同轮 Ready 后锁定工程并开启构建。'))
-    build, regression = verify.implementation_tasks()[-2:]
-    build['deps'] = [SYNC]
-    items.extend([build, regression])
+                      '交换双方消息，双方同轮 Ready 后锁定工程并开启构建。')]
+
+
+def gate_tasks():
+    items = []
     items.append(task(DEBUG, 'agent', 'debug', 'collab_debug', ['3.3', '3.4'],
                       ORIGINALS + [DP, VP, ACC, 'engineering:*', 'diagnostic-evidence:*', GATE,
-                                   '?feedback/workspace.json'] + feedback,
+                                   '?feedback/workspace.json'] + FEEDBACK,
                       [BATCH], '核对本次失败证据，按共同根因归并一批问题，提交到 Issue Pool 等待作者认领。'))
     items.append(task(AUDIT, 'agent', 'auditor', 'collab_audit', ['3.3', '3.4'],
                       ORIGINALS + [DP, VP, ACC, 'engineering:*', 'diagnostic-evidence:*', GATE,
                                    '?' + collab_audit.CATALOG],
                       [AUDIT_REPORT], '按原文拆分功能点，独立核对双方方案、RTL、激励、检查器和实际仿真证据。'))
-    items.append(task('3.5', 'decision', 'scheduler', '', ['3.3', '3.4', DEBUG, AUDIT],
-                      [GATE, '?' + BATCH, '?' + AUDIT_REPORT], [], '复算执行门槛，核对独立审查，按批修复或冻结交付。'))
     return items
+
+
+def decision_tasks():
+    return [task('3.5', 'decision', 'scheduler', '', ['3.3', '3.4', DEBUG, AUDIT],
+                      [GATE, '?' + BATCH, '?' + AUDIT_REPORT], [], '复算执行门槛，核对独立审查，按批修复或冻结交付。')]
 
 
 def protect_matrix(block, state, value):
@@ -173,7 +183,7 @@ def preflight(ctx, item):
         if batch:
             # 收件与认领分开。交付本批修复前不扣任何问题的复验额度。
             item.update(mode='repair', pool_ids=_ledger_ids(batch), repair_origin=batch['batch_id'])
-            if ctx.flow == 'hierarchical' and item['id'] == '3.1':
+            if ctx.program.subflow and item['id'] == '3.1':
                 from core import hierarchy_integration as integration
                 integration.authorize_patches(item, batch)
     elif item['id'] == SYNC:
@@ -189,7 +199,7 @@ def preflight(ctx, item):
 
 
 def _redispatch(ctx):
-    ctx.invalidate(['2.units'] if ctx.state.get('hierarchy', {}).get('repairs') else list(AUTHORS))
+    ctx.invalidate(['2.units'] if ctx.state.get('hierarchy', {}).get('repairs') else ctx.program.loop_heads)
     ctx.state['collab']['round'] += 1
     ctx.state['collab']['workspace']['round'] = ctx.state['collab']['round']
     for key in AUTHORS:
@@ -229,7 +239,7 @@ def _sync(ctx, item):
         for key, side in AUTHORS.items():
             state['tasks'][key]['issue_ids'] = [i for r in collab_workspace.current(work)
                                                if side in r['owners'] for i in r['ledger_ids']]
-    if ctx.flow == 'hierarchical':
+    if ctx.program.subflow:
         from core import hierarchy_integration as integration
         if integration.queue_patches(ctx, item):
             _decision(ctx, item, 'repair', '集成方已提交模块补丁，重新验证受影响子线')
@@ -253,13 +263,12 @@ def _after_execution(ctx, item):
     ctx.state['collab'].pop('active_batch', None)
     ctx.state['collab']['workspace']['batch_id'] = None
     ctx.artifact(GATE, a.canonical(gate), item)
-    debug = ctx.state['tasks'][DEBUG]
-    debug['gate'] = gate
-    if gate['passed'] or gate.get('infra_error'):
-        debug.update(status='SKIPPED', outcome='NOT_RUN')
-    if not gate['passed'] or gate.get('infra_error'):
-        ctx.state['tasks'][AUDIT].update(status='SKIPPED', outcome='NOT_RUN')
-    else:
+    ctx.state['tasks'][DEBUG]['gate'] = gate
+    selected = None if gate.get('infra_error') else ctx.program.branches['PASS' if gate['passed'] else 'FAIL']
+    for key in ctx.program.branches.values():
+        if key != selected:
+            ctx.state['tasks'][key].update(status='SKIPPED', outcome='NOT_RUN')
+    if selected == AUDIT:
         data = ctx.state['collab']
         points = (collab_audit.catalog(data['audits'][-1]['points']) if data['audits']
                   else data.get('prior_points'))
@@ -337,7 +346,7 @@ def _decide(ctx, item):
         _decision(ctx, item, 'human', reason)
         ctx.wait(item, reason)
     elif audit and audit['verdict'] == 'PASS':
-        if ctx.flow == 'hierarchical':
+        if ctx.program.subflow:
             from core import hierarchy_integration as integration
             integration.verify(ctx.block, state)
             integration.report(ctx, item)
@@ -346,7 +355,7 @@ def _decide(ctx, item):
         verify.freeze_delivery(ctx, item)
     else:
         collab = state['collab']
-        if ctx.flow == 'hierarchical':
+        if ctx.program.subflow:
             from core import hierarchy_integration as integration
             integration.route(ctx, batch, audit)
         collab['batches'].append(batch)
@@ -368,7 +377,7 @@ def _decide(ctx, item):
         _redispatch(ctx)
 
 
-def execute(ctx, item):
+def execute(ctx, item, remaining=1):
     if item['kind'] == 'agent':
         finish_agent(ctx, item, agent_runner.execute_task(ctx, item))
     elif item['id'] == SYNC:
@@ -404,6 +413,8 @@ def on_error(ctx, item, reason):
 
 def resume_route(ctx, route, resolution):
     tasks = ctx.state['tasks']
+    if ctx.program.subflow and tasks['2.units']['status'] != 'DONE':
+        raise a.HarnessError('子模块尚未通过验收。请在等待的子线上使用 --unit，或重试当前拆分任务')
     wait = ctx.state.get('wait') or {}
     if wait.get('task_id') == '3.5' and wait['category'] == 'decision':
         raise a.HarnessError('当前批次未获派发，不能跳过裁决。达到修复上限时请用 --issue 和 --extra-repairs 追加轮次')

@@ -57,11 +57,9 @@ def codex_command(config, session=None):
 
 def cli_command(config, session=None):
     """固定启动入口。用户只选择 CLI，不参与拼接命令或指定执行路径。"""
-    builders = {"codex": codex_command}
-    builder = builders.get(config.get("cli", "codex"))
-    if builder is None:
+    if config.get("cli", "codex") != "codex":
         raise NeedsHuman("未支持的 Agent CLI，目前仅支持 codex")
-    return builder(config, session)
+    return codex_command(config, session)
 
 
 def _isolated(state):
@@ -96,8 +94,9 @@ def task_config(config, task):
 
 def _check_workspace(block, state, task):
     """角色身份来自阶段定义。不得将其他角色或旧尝试的路径替换为本次挂载。"""
-    from .controller import definitions
-    original = definitions(state.get("flow", "classic")).get(task["id"])
+    from .workflow import Workflow
+    sequence = state['baseline']['configs'].get('workflow', {}).get('sequence')
+    original = Workflow(state.get("flow", "classic"), sequence).tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
     expected = original["role_base"] + "-e" + str(state["epoch"])
@@ -105,7 +104,10 @@ def _check_workspace(block, state, task):
         expected += "-a" + str(task["attempt"])
     if task["role"] != expected:
         raise NeedsHuman("任务角色、基线或评审尝试不一致")
+    sources = set(task["sources"])
     allowed = set(original["sources"])
+    if not allowed.issubset(sources):
+        raise NeedsHuman("缺少角色定义要求的材料范围")
     feedback_kind = None
     if task.get("mode") == "repair":
         side = {"3.1": "design", "3.2": "verification"}.get(task["id"])
@@ -116,9 +118,7 @@ def _check_workspace(block, state, task):
         feedback_kind = "repair"
     elif task["id"] in ("2.1", "2.2", "2.3.request"):
         feedback_kind = "revision"
-    extra = set(task["sources"]) - allowed
-    if set(original["sources"]) - set(task["sources"]):
-        raise NeedsHuman("缺少角色定义要求的材料范围")
+    extra = sources - allowed
     if extra and (not feedback_kind or len(extra) != 1 or not re.fullmatch(
             r"feedback/" + re.escape(task["id"]) + r"-a[1-9][0-9]*-" + feedback_kind + r"\.json", next(iter(extra)))):
         raise NeedsHuman("任务输入超出本侧授权")
@@ -166,18 +166,25 @@ def _audit_job(state, task, config, record):
     audit["status"] = "confirmed" if confirmed else "unverified"
 
 
+def _check_session(sessions, name, value):
+    if (not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", value)
+            or any(k != name and v == value for k, v in sessions.items())):
+        raise NeedsHuman("会话标识非法或被其他角色复用")
+
+
 def run(block, framework, state, task, *, owner=None):
     baseline = state["baseline"]["configs"]["agents"]
     config = task_config(baseline, task)
-    reviewer = task.get("kind") == "review" and independent(task)
+    standalone = independent(task)
+    strict = standalone and task.get("kind") == "review" and "reviewer_models" in config
     task["model_audit"] = dict(requested_model=config.get("model"), actual_model=None,
                                expected_model=agent_auth.expected_model(config) if config.get("model") else None,
-                               strict=reviewer and "reviewer_models" in config, status="unavailable")
+                               strict=strict, status="unavailable")
     isolated = _isolated(state)
     if isolated:
         task["model_audit"]["probe"] = require_probe(owner or block, framework, baseline)
         _check_workspace(block, state, task)
-    reviewer_model = config["model"] if reviewer and "reviewer_models" in baseline else None
+    reviewer_model = config["model"] if strict else None
     errors, key = _preflight(baseline, agent=True, block=owner or block, reviewer_model=reviewer_model)
     if errors:
         task["model_audit"]["error"] = "preflight_failed"
@@ -198,7 +205,7 @@ def run(block, framework, state, task, *, owner=None):
         base, outbox = prepare(block, framework, state, task)
     # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
     paired = state.get("flow") in ("collab","hierarchical","dual") and task.get("role_base") in ("design", "verification", "debug")
-    fresh = independent(task) or (isolated and not paired and task.get("mode") == "repair")
+    fresh = standalone or (isolated and not paired and task.get("mode") == "repair")
     scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
     if fresh:
         scope.extend([task["id"], task["attempt"]])
@@ -222,9 +229,8 @@ def run(block, framework, state, task, *, owner=None):
     elif auth_target.exists() or auth_target.is_symlink():
         raise NeedsHuman("API 会话目录内存在 auth.json，请核对该角色的认证文件")
     session = None if fresh or lost_session else state["sessions"].get(session_id)
-    if session and (not isinstance(session, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", session)
-                    or any(k != session_id and v == session for k, v in state["sessions"].items())):
-        raise NeedsHuman("会话标识非法或被其他角色复用")
+    if session:
+        _check_session(state["sessions"], session_id, session)
     command=cli_command(config,session)
     try:
         record = execute(config, record_path,
@@ -250,13 +256,10 @@ def run(block, framework, state, task, *, owner=None):
     return read_json(submission), outbox
 
 
-# 以下为本 runner 私有的隔离后端；不经另一个 runner 或共享 isolation 模块。
+# 本执行器独立管理固定镜像和授权挂载，禁止回退到宿主执行。
 JOB_KIND = 'agent'
-"""容器边界与可恢复外部作业。
 
-禁止静默退回宿主执行。镜像必须按摘要固定；只挂载本任务输入和输出。
-网络是否仅允许模型端点/许可证服务由部署者落实并明确确认。
-"""
+
 def preflight(config, agent=False, *, block=None, check_reviewers=True):
     errors, _ = _preflight(config, agent, block=block)
     # doctor 一次检查所有独立凭据，实际派发仅读取所选评审位的凭据。
@@ -545,10 +548,9 @@ def _merge_session(current, original, worker, task):
     if independent(task) or len(changes) != 1:
         raise NeedsHuman('本次任务不能更新其他角色的会话')
     name, value = next(iter(changes.items()))
-    if (not (name == task['role'] or name.startswith(task['role']+'-'))
-            or not isinstance(value, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', value)
-            or any(k != name and v == value for k, v in current.items())):
-        raise NeedsHuman('会话标识非法或被其他角色复用')
+    if name != task['role'] and not name.startswith(task['role']+'-'):
+        raise NeedsHuman('本次任务不能更新其他角色的会话')
+    _check_session(current, name, value)
     current[name] = value
 
 

@@ -10,11 +10,9 @@ from .artifacts import HarnessError, digest
 
 
 def validate_policy(policy):
-    agreed = {'reviewers':3,'minimum_score':5,'majority':2,'max_supplement_rounds':1,
-              'stagnant_repair_limit':2,'total_repair_limit':3}
-    for key,value in agreed.items():
-        if policy.get(key)!=value:
-            raise HarnessError('配置偏离本版已确认规则: '+key)
+    # 独立计票也校验传入的旧规则，但不要求调用方提供调度预算。
+    workflow = a.config_schema()['properties']['workflow']
+    a.validate(policy, dict(workflow, required=[]))
 
 
 def tally(records, group, gate, supplement_rounds, policy, *, prior=None, locked=None, rechecking=None):

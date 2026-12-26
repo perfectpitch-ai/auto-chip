@@ -37,6 +37,24 @@ def answer(question, data, position, cause='none'):
 
 
 class IssueBallotTests(unittest.TestCase):
+    def test_only_review_tasks_accept_exact_legacy_or_complete_ballots(self):
+        packet = legacy([('design', 'A', 'mismatch')])[0]['packet']
+        packet.update(task_id='3.5.r1', attempt=1, basis_hash='a'*64, artifacts=[], notes='')
+        old = packet['review']
+        check = dict(id='evidence', assessment='checked', evidence_refs=old['evidence_refs'])
+        full = dict(old, common_checks=[check], specialty=check, findings=[], issue_votes=[])
+        self.assertEqual((len(old), len(full)), (7, 11))
+        ordinary = a.submission_schema(F, dict(kind='agent'))
+        ballot = a.submission_schema(F, dict(kind='review'))
+        a.validate(dict(packet, review=None), ordinary)
+        for vote in (old, full):
+            a.validate(dict(packet, review=vote), ballot)
+            with self.assertRaises(a.HarnessError):
+                a.validate(dict(packet, review=vote), ordinary)
+        for vote in (None, dict(old, findings=[]), dict(full, unknown=True)):
+            with self.assertRaises(a.HarnessError):
+                a.validate(dict(packet, review=vote), ballot)
+
     def test_split_causes_do_not_combine_unrelated_checks(self):
         records = legacy([('design','A','mismatch'), ('design','B','missing_coverage'),
                           ('verification','A','mismatch')])

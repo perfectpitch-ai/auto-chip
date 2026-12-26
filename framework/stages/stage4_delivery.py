@@ -7,7 +7,7 @@ import copy
 import json
 from pathlib import Path
 from core import VERSION, artifacts as a, collab_audit, eda_runner
-from .stage1_input import task
+from . import task
 
 
 def definitions():
@@ -30,10 +30,10 @@ def finish(ctx,item,extra=None):
         gate=eda_runner.acceptance_gate(ctx.block,expected)
     except (a.HarnessError,OSError,ValueError) as exc:
         gate={'passed':False,'failures':[str(exc)],'measures':{}}
-    if ctx.flow in ('collab', 'hierarchical'):
+    if ctx.program.collaborative:
         try:
             audit = collab_audit.current(ctx.block, expected)
-            if ctx.flow == 'hierarchical':
+            if ctx.program.subflow:
                 from core import hierarchy_integration as integration
                 integration.verify(ctx.block, expected)
                 gate.setdefault('assurance', {})['hierarchy'] = integration.read(ctx.block, expected['artifacts'], integration.PROOFS)
@@ -122,7 +122,7 @@ def finish(ctx,item,extra=None):
                              'reason':'交付检查完成，报告已记录结论和遗留问题；流程正常结束'})
 
 
-def execute(ctx,item):
+def execute(ctx, item, remaining=1):
     finish(ctx,item)
 
 

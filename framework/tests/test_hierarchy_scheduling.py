@@ -73,6 +73,21 @@ class Scheduling(unittest.TestCase):
             with self.assertRaises(a.HarnessError):
                 Controller(child,F).run(1)
 
+    def test_child_uses_its_own_sequence(self):
+        recipes = a.read_json(F/'flows.json')
+        child = recipes['collab']
+        child[1]['loop'][0] = 'authors'
+        parent = recipes['hierarchical']
+        parent[1]['sequence'] = child
+        self.configure('workflow', sequence=parent)
+        self.ctx.run(4)
+        self.assertGreater(self.ctx.program.limits['authors'], 1)
+        for name in ('counter', 'mask'):
+            sub = Controller(unit_path(self.ctx, name), F, owner=self.block)
+            self.assertEqual(sub.program.sequence, child)
+            self.assertEqual(sub.program.limits['authors'], 1)
+            self.assertIsNone(sub.program.subflow)
+
     def test_root_agent_budget_shared_across_all_lines(self):
         self.configure('project', max_agent_calls=5)
         result = self.ctx.run(100)

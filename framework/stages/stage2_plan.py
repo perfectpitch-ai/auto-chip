@@ -2,7 +2,7 @@
 import json
 
 from core import artifacts as a, agent_runner, review
-from .stage1_input import ORIGINALS, task
+from . import ORIGINALS, task, review_group
 from . import plan_checks as checks
 
 DP = 'docs/详细设计方案.md'
@@ -27,6 +27,11 @@ def author_tasks():
              '制定自包含详细设计方案；有底稿则逐项增量修改，更新设计方案问题清单。'),
         task('2.2','agent','verification-plan','verification_plan',['1'],ORIGINALS,[VP, ACC, VI],
              '制定验证方案及验收矩阵；有底稿则逐项增量修改，更新验证方案问题清单。'),
+    ]
+
+
+def alignment_tasks():
+    return [
         task('2.3.request','agent','verification-plan','verification_plan',['2.1','2.2'],['?'+VP,'?'+ACC], [REQ],
              '两侧本轮交稿已收齐。提交共享功能行为、组合场景和最小观测请求，不含测试策略、参考模型或源码。'),
         task('2.3.offer','agent','design-plan','design_plan',['2.1','2.3.request'],['?'+DP,'?'+REQ], [OBS, DP],
@@ -36,27 +41,20 @@ def author_tasks():
     ]
 
 
-def definitions():
+def plan_reviews():
     judge, audit = checks.definitions()
-    tasks = author_tasks() + [judge]
+    tasks = [judge]
     for group, side in GROUPS.items():
         plan, issues, originals = (DP, DI, ORIGINALS[:3]) if group=='2.4' else (VP, VI, ORIGINALS)
         sources = originals + ['?'+n for n in (plan,issues,REQ,OBS,II,'issues/'+side+'-plan.json','issues/interface.json')]
         if side == 'verification':
             sources += ['?'+ACC]
         options = ['approve', 'revise_'+side+'_plan', 'revise_interface', 'input', 'inconclusive', 'human']
-        for i in range(1,4):
-            tasks.append(task(group+'.r'+str(i),'review','plan-'+side+'-'+str(i),'plan_reviewer',
-                              [checks.JUDGE],sources,[],
-                              '独立核对本侧完整方案、问题、功能和接口。复评重点查累计差异和相关条款。',
-                              review_options=options,review_group=group))
-        tasks.append(task(group,'decision','scheduler','',[group+'.r'+str(i) for i in range(1,4)],[],[],
-                          '校验有效多数并执行方案修改或人工决定',review_group=group))
+        tasks.extend(review_group(
+            group, 'plan-' + side, 'plan_reviewer', [checks.JUDGE], sources, options,
+            '独立核对本侧完整方案、问题、功能和接口。复评重点查累计差异和相关条款。',
+            '校验有效多数并执行方案修改或人工决定'))
     return tasks + [audit]
-
-
-def require_quiet(ctx):
-    agent_runner.require_quiet_jobs(ctx.block, ctx.state['run_id'])
 
 
 def _hashes(state, names):
@@ -239,7 +237,8 @@ def _finish_check(ctx,item):
     ctx.complete(item,item['record']['sha256'])
 
 
-def preflight(ctx,key):
+def preflight(ctx, item):
+    key = item['id']
     if key=='2.3.request':
         _check_pair(ctx)
     if ctx.state.get('flow') == 'dual':
@@ -325,7 +324,7 @@ def review_step(ctx,item):
         ctx.wait(item,decision['reason'],'decision')
 
 
-def execute(ctx,item):
+def execute(ctx, item, remaining=1):
     if item['kind']=='decision':
         review_step(ctx,item)
     else:

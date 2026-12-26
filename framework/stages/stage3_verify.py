@@ -5,8 +5,8 @@
 """
 import json
 from core import artifacts as a, agent_runner, eda_runner, review
-from .stage1_input import ORIGINALS, task
-from .stage2_plan import DP, VP, OBS, ACC, revise
+from . import ORIGINALS, task, review_group
+from .stage2_plan import DP, VP, OBS, ACC, revise, preflight
 
 DESIGN_ISSUES = 'docs/设计实现问题清单.md'
 VERIFICATION_ISSUES = 'docs/验证实现问题清单.md'
@@ -20,28 +20,28 @@ def implementation_tasks():
              ['engineering/design/*',DESIGN_ISSUES], '依据已批准方案和 AGENTS.md 中的 RTL 编码规范实现并自查 RTL 与观测适配，阻塞记录后进入 3.5。'),
         task('3.2','agent','verification-impl','verification_impl',['2.6'],[VP],
              ['engineering/verification/*',VERIFICATION_ISSUES], '按已评审验证方案实现参考模型、激励、检查器、自检与覆盖采集；阻塞送 3.5。'),
-        task('3.3','eda','executor','',['3.1','3.2'],['engineering:*',VP,ACC],[],
+    ]
+
+
+def eda_tasks(deps):
+    return [
+        task('3.3','eda','executor','',deps,['engineering:*',VP,ACC],[],
              '构建、连接与观测语义检查、验证环境自检；通过才进入 3.4，其余送 3.5。'),
         task('3.4','eda','executor','',['3.3'],['engineering:*',VP,ACC,'?input:verification_constraints'],[],
              '执行验证与回归；任何结束状态在保存执行结果与覆盖率信息后进入 3.5。'),
     ]
 
 
-def definitions():
-    items = implementation_tasks()
+def result_reviews():
     sources=ORIGINALS+['?'+DP,'?'+VP,'?'+OBS,'?'+ACC,'engineering:*','evidence:*','repairs:*',
                        '?'+DESIGN_ISSUES,'?'+VERIFICATION_ISSUES,
                        '?issues/design-impl.json','?issues/verification-impl.json',
                        '?docs/构建与接口检查记录.md','?docs/验证环境自检记录.md',
                        '?docs/执行结果报告.md','?docs/覆盖率报告.md']
-    for i in range(1,4):
-        items.append(task('3.5.r'+str(i),'review','result-'+str(i),'result_reviewer',
-                          ['3.1','3.2','3.3','3.4'],sources,[],
-                          '独立审查本轮现有材料。实现/检查未完成也应审查；未执行不得视为通过。',
-                          review_options=RESULT_OPTIONS.copy(),review_group='3.5'))
-    items.append(task('3.5','decision','scheduler','',['3.5.r1','3.5.r2','3.5.r3'],[],[],
-                      '结果评分、归因、投票与停止条件判断',review_group='3.5'))
-    return items
+    return review_group(
+        '3.5', 'result', 'result_reviewer', ['3.1','3.2','3.3','3.4'], sources, RESULT_OPTIONS,
+        '独立审查本轮现有材料。实现/检查未完成也应审查；未执行不得视为通过。',
+        '结果评分、归因、投票与停止条件判断')
 
 
 def require_quiet(ctx):
@@ -229,7 +229,7 @@ def result_review(ctx,item):
         ctx.invalidate(blocked or ['3.3'])
 
 
-def execute(ctx,item):
+def execute(ctx, item, remaining=1):
     if item['id']=='3.5.check':
         # 设计侧的私有说明只交给人。双方已经完成收件，SPEC 争议不消耗实现修复次数。
         conflicts = []

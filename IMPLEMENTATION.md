@@ -181,11 +181,12 @@ flowchart TD
 ```text
 harness.py (main)
   └─ Controller.run
-       ├─ 选择或恢复流程 → 读 state.json、校版本与基线、选择就绪任务、保存开始检查点
+       ├─ Workflow → 读取流程编排、展开组件、校验依赖与汇合点、绑定任务处理器
+       ├─ 读取或恢复检查点 → 核对版本与基线、选择就绪任务、保存开始检查点
        ├─ 并行 Agent 任务 → agent_runner.execute_parallel
        │    ├─ 逐任务核对预算与输入 → 并行运行 Agent CLI
        │    └─ 调度器逐项收件 → 阶段脚本 finish_agent，方案评审可补派新任务
-       ├─ 单任务 → 按流程与任务编号调用阶段脚本 execute
+       ├─ 单任务 → 通过已绑定的处理器调用 execute
        │    ├─ Agent 任务 → agent_runner.execute_task
        │    │     ├─ 打包只读授权输入与 task.json → 容器执行 Agent CLI
        │    │     └─ artifacts.collect 校验并锁定提交 → 交回阶段脚本
@@ -205,7 +206,7 @@ harness.py (main)
 | 调用方 | 被调用方 | 职责分工 |
 | --- | --- | --- |
 | `harness.py` | `Controller`、`artifacts`、两类 runner 的预检与探针 | 解析 CLI 参数、加 Block 文件锁、运行 `doctor` 与 `isolation-probe` |
-| `Controller` | 四个 `stage*`、`agent_runner`、`artifacts` | 选择可并行任务、维护状态机、处理基线失效与人工恢复 |
+| `Controller` | `Workflow`、组件处理器、`agent_runner`、`artifacts` | 选择可并行任务、维护状态机、处理基线失效与人工恢复 |
 | `stage1_input` | `agent_runner`、`artifacts`/控制器持久化接口 | 调度输入检查并产出基线与问题报告 |
 | `stage2_plan` | `agent_runner`、`plan_checks`、`review`、`artifacts` 和控制器 | 收齐双方方案、循环对齐、判断评审范围、分组裁决与全量一致性检查 |
 | `stage3_verify` | `agent_runner`、`eda_runner`、`review`、`artifacts`/控制器接口 | 编排实现/修复、工具执行、证据报告、结果评审与止损 |
@@ -225,15 +226,18 @@ harness.py (main)
 | 源码文件 | 核心函数 / 类 | 负责什么 |
 | --- | --- | --- |
 | [harness.py](framework/harness.py) | `main`, `doctor` | 唯一 CLI 入口、参数解析、Block 文件锁、静态体检与退出码 |
+| [core/workflow.py](framework/core/workflow.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/flows.json)，校验依赖和交付链，约束滚动补位与组内并发 |
+| [stages/__init__.py](framework/stages/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
+| [stages/hierarchical.py](framework/stages/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
 | [core/controller.py](framework/core/controller.py) | `run`, `begin`, `save`, `invalidate`, `resume` | 全局状态唯一写者、依赖闭包失效、原子检查点、显式恢复 |
 | [stages/stage1_input.py](framework/stages/stage1_input.py) | `definitions`, `execute`, `on_error` | 编排 SPEC 与已启用可选文档检查，确保输入问题回补原文 |
-| [stages/stage23_collab.py](framework/stages/stage23_collab.py) | `definitions`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
+| [stages/stage23_collab.py](framework/stages/stage23_collab.py) | `author_tasks`, `gate_tasks`, `validate_submission`, `resume_route` | 编排两侧同步、工具执行、失败调试、独立审查、重新协商与交付裁决 |
 | [tools/collab.py](framework/tools/collab.py) | 作者容器内的命令行工具 | 读取协作状态，提交消息、白板和认领操作 |
 | [core/collab_channel.py](framework/core/collab_channel.py) | 协作请求与状态发布 | 轮询作者的工作区，在各自的只读输入目录发布最新状态 |
 | [core/collab_workspace.py](framework/core/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
 | [core/collab_audit.py](framework/core/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
 | [core/collab_debug.py](framework/core/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
-| [stages/stage23_dual.py](framework/stages/stage23_dual.py) | `definitions` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
+| [stages/stage23_dual.py](framework/stages/stage23_dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
 | [stages/stage2_plan.py](framework/stages/stage2_plan.py) | `preflight`, `_alignment`, `_choose`, `finish_plan_review` | 双方交稿检查、对齐与分组返修、批准记录复用、实现前版本检查 |
 | [stages/plan_checks.py](framework/stages/plan_checks.py) | `alignment_issues`, `validate`, `feedback` | 校验独立判断、一致性检查与分侧反馈 |
 | [core/plan_history.py](framework/core/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
@@ -249,9 +253,10 @@ harness.py (main)
 
 ### 3.2 控制器与阶段脚本的统一协议
 
-`hierarchical` 在阶段 1 后执行 `2.split` 和 `2.units`，每个子模块有独立的 `collab` 状态机。顶层在汇合后复用协作、回归与审查流程，阶段 4 重核子模块版本和顶层证据。`stage23_collab` 负责编排 `collab` 的作者、同步、执行、调试、独立审查和裁决任务。`stage23_dual.definitions()` 复用原有的作者、实现和 EDA 任务，由原编号对应的阶段脚本执行。阶段脚本共用以下接口。
-1. `definitions()`：声明本阶段每个步骤的 `id`、任务类型（`kind`）、执行角色（`role`）、前置依赖（`deps`）、授权输入白名单（`sources`）、允许产物模式（`outputs`）和任务目标（`purpose`）。
-2. `execute(ctx, task)`：调用对应执行器拿回提交或工具结果，再决定前进、跳过后续执行、打回上游还是进入人工等待。
+[内置编排](framework/flows.json)和 Block 的可选 `workflow.sequence` 使用同一个构造器。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
+
+1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。分层流程的 `foreach` 必须在顶层循环之前完成。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
+2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，子流程返回实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。
 3. `on_error(ctx, task, reason)` 处理异常。阶段 2 的任务执行或提交异常在对应任务等待人工处理，已并行启动的任务继续收件。阶段 3 按流程处理提交和工具异常。`collab` 的作者、调试或独立审查提交错误会留在对应任务等待处理。宿主机无法保存报告时，CLI 抛出 I/O 错误。
 
 控制器在每个任务启动前调用 `Controller.begin` 固定角色身份与 `basis_hash`（当前输入集合的哈希指纹），并落盘任务开始检查点：
@@ -357,14 +362,17 @@ harness.py (main)
 | **checkpoint** | 原子落盘的可恢复状态快照 | 只存不可变内容对象的哈希引用，不会每次重复拷贝大波形 |
 | **approved snapshot** | `3.5` 通过后冻结的最终成果集合 | 阶段 4 只能按此清单交付，拒绝混入任何冻结后的未授权改动 |
 
-### 4.2 十五份 JSON Schema 校验合同
+### 4.2 JSON Schema 校验合同
 
 | Schema 文件 | 校验什么 |
 | --- | --- |
 | `config.schema.json` | 5 份配置合并后的结构；`inputs.spec` 必填，其他 3 项可省略或为 `null`，填了路径就必须启用 |
 | `state.schema.json` | 全局运行状态、任务表、角色会话、资源计数、等待点与冻结快照引用 |
 | `task.schema.json` | 下发给执行器的任务合同、授权输入、输出模式与评审选项（读原始输入的任务附带本侧 `input_scope`） |
-| `submission.schema.json` | Agent 提交的 `packet` 结构（落盘的 `submission.json` 外层再包一层产物哈希与提交哈希） |
+| `submission.schema.json` | 基本提交格式，普通角色只允许 `review=null`。下发和收件共用 `artifacts.submission_schema`，评审角色由 `review.schema.json` 生成严格的 7 字段和 11 字段两种票型 |
+| `module-plan.schema.json` | 子模块接口、条款拆分和集成场景 |
+| `integration-tests.schema.json` | 集成黑盒回归场景与检查项 |
+| `integration-routing.schema.json` | 集成问题的归属与回派 |
 | `tool-result.schema.json` | 单个工具结果与宿主机汇总结果两类结构，含状态、检查项、覆盖率与自检证据字段 |
 | `artifact.schema.json` | 单条正式产物索引（逻辑名、哈希、来源任务与尝试编号） |
 | `issue.schema.json` | 问题账本条目（根因、修复计数、目标进展与历史） |

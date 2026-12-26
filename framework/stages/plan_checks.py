@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from core import artifacts as a, review, scope
-from .stage1_input import ORIGINALS, task
+from . import ORIGINALS, task
 from . import stage2_plan as plan
 
 

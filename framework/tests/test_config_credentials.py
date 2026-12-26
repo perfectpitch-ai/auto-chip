@@ -32,6 +32,42 @@ class ConfigCredentialsTests(unittest.TestCase):
         self.path = self.block / "config/cli.json"
         self.cli = dict(cli="codex", api_base_url=GATEWAY, api_key=KEY, model="test-model")
 
+    def test_old_explicit_policy_and_minimal_config_produce_the_same_baseline(self):
+        baseline = configs(self.block)
+        fixed = {
+            "workflow": dict(reviewers=3, minimum_score=5, majority=2, max_supplement_rounds=1,
+                             stagnant_repair_limit=2, total_repair_limit=3),
+            "retention": dict(policy="preserve_referenced", evidence_days=None, max_bytes=None,
+                              automatic_evidence_deletion=False),
+        }
+        for group, defaults in fixed.items():
+            path = self.block / "config" / (group + ".yaml")
+            minimal = read_json(path)
+            self.assertFalse(defaults.keys() & minimal.keys())
+            self.assertEqual(baseline[group], dict(minimal, **defaults))
+            for name, value in defaults.items():
+                # bool 等于整数 0/1，但在配置中不能混用。
+                bad = True if value == 1 else 0
+                write_json(path, {**minimal, name: bad})
+                with self.subTest(name=name), self.assertRaises(HarnessError):
+                    configs(self.block)
+            write_json(path, baseline[group])
+        self.assertEqual(configs(self.block), baseline)
+
+    def test_tool_names_and_entries_are_both_checked(self):
+        path = self.block / "config/tools.yaml"
+        cfg = read_json(path)
+        tools = cfg["tools"]
+        optional = tools.pop("check_rdc")
+        write_json(path, cfg)
+        self.assertEqual(configs(self.block)["tools"], cfg)
+        for bad in (dict(tools, unknown=optional), dict(tools, check_rdc=dict(optional, extra=1)),
+                    dict(tools, build=dict(optional, timeout_seconds=0)),
+                    {k: v for k, v in tools.items() if k != "build"}):
+            write_json(path, dict(cfg, tools=bad))
+            with self.assertRaises(HarnessError):
+                configs(self.block)
+
     def test_blank_template_and_override_of_legacy_configuration(self):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(read_json(self.path), dict(cli="codex", api_base_url=None, api_key=None, model=None))

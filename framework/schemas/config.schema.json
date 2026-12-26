@@ -150,12 +150,13 @@
           "const": "preserve_referenced"
         },
         "evidence_days": {
-          "type": "null"
+          "const": null
         },
         "max_bytes": {
-          "type": "null"
+          "const": null
         },
         "automatic_evidence_deletion": {
+          "type": "boolean",
           "const": false
         },
         "cleanup_completed_eda_work_only": {
@@ -163,10 +164,6 @@
         }
       },
       "required": [
-        "policy",
-        "evidence_days",
-        "max_bytes",
-        "automatic_evidence_deletion",
         "cleanup_completed_eda_work_only"
       ],
       "additionalProperties": false
@@ -183,27 +180,27 @@
         },
         "reviewers": {
           "type": "integer",
-          "minimum": 0
+          "const": 3
         },
         "minimum_score": {
           "type": "integer",
-          "minimum": 0
+          "const": 5
         },
         "majority": {
           "type": "integer",
-          "minimum": 0
+          "const": 2
         },
         "max_supplement_rounds": {
           "type": "integer",
-          "minimum": 0
+          "const": 1
         },
         "stagnant_repair_limit": {
           "type": "integer",
-          "minimum": 0
+          "const": 2
         },
         "total_repair_limit": {
           "type": "integer",
-          "minimum": 0
+          "const": 3
         },
         "max_auto_steps": {
           "type": "integer",
@@ -213,15 +210,13 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 6
+        },
+        "sequence": {
+          "type": "array",
+          "minItems": 1
         }
       },
       "required": [
-        "reviewers",
-        "minimum_score",
-        "majority",
-        "max_supplement_rounds",
-        "stagnant_repair_limit",
-        "total_repair_limit",
         "max_auto_steps"
       ],
       "additionalProperties": false
@@ -436,296 +431,6 @@
         },
         "tools": {
           "type": "object",
-          "properties": {
-            "build": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "verification_selftest": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "simulate": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "coverage": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "check_lint": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "check_cdc": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "check_formal": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "check_synthesis": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            },
-            "check_rdc": {
-              "type": "object",
-              "properties": {
-                "command": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 0
-                },
-                "timeout_seconds": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "command",
-                "timeout_seconds",
-                "enabled"
-              ],
-              "additionalProperties": false
-            }
-          },
           "required": [
             "build",
             "verification_selftest",
@@ -736,7 +441,51 @@
             "check_formal",
             "check_synthesis"
           ],
-          "additionalProperties": false
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 0
+              },
+              "timeout_seconds": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "command",
+              "timeout_seconds",
+              "enabled"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "enum": [
+              "build",
+              "verification_selftest",
+              "simulate",
+              "coverage",
+              "check_lint",
+              "check_cdc",
+              "check_formal",
+              "check_synthesis",
+              "check_rdc"
+            ]
+          }
         },
         "license_vendor_port": {
           "type": "integer",

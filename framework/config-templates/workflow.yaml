@@ -1,12 +1,6 @@
 {
   "flow": "collab",
   "max_sync_rounds": 6,
-  "reviewers": 3,
-  "minimum_score": 5,
-  "majority": 2,
-  "max_supplement_rounds": 1,
-  "stagnant_repair_limit": 2,
-  "total_repair_limit": 3,
   "max_auto_steps": 100,
   "max_parallel_agents": 3
 }

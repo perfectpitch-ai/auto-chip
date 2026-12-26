@@ -6,7 +6,6 @@
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -14,7 +13,8 @@ from core import VERSION
 from core.artifacts import clean, inventory, input_scope, read_inputs, read_input_images
 from core.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from core import agent_runner, eda_runner, scope
-from core.controller import CLI_PROFILES, FLOWS, Controller, framework_hash
+from core.controller import CLI_PROFILES, Controller
+from core.workflow import FLOWS, Workflow
 
 FRAMEWORK=Path(__file__).resolve().parent
 
@@ -23,6 +23,7 @@ def doctor(block, flow=None):
     cfg=configs(block)
     problems=[]
     flow=Controller(block,FRAMEWORK).selected_flow(flow, cfg)
+    Workflow(flow, cfg['workflow'].get('sequence'), framework=FRAMEWORK)
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
                                                            check_reviewers=flow=='classic')]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]

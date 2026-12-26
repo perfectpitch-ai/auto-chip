@@ -1,18 +1,14 @@
 """合并方案与实现。两位作者各自从 SPEC 做到定稿，复用原有对齐与 EDA 返修逻辑。"""
 from . import stage2_plan as plan, stage3_verify as verify
-from .stage1_input import ORIGINALS, task
+from . import ORIGINALS, task
 
 
 CHECK = '3.5.check'
 
 
-def definitions():
-    authors = plan.author_tasks()
-    implementations = verify.implementation_tasks()
+def paired(items):
     # 同一侧沿用角色标识和会话。role_type 只选择当前工作的操作说明。
-    for item in authors + implementations:
-        if item['kind'] != 'agent':
-            continue
+    for item in items:
         side = item['role_type'].split('_')[0]
         item.update(role=side, role_base=side)
         originals = ORIGINALS[:3] if side == 'design' else ORIGINALS
@@ -32,13 +28,17 @@ def definitions():
             item['purpose'] = ('对照 SPEC、本侧方案与双方确认的接口逐项复核已有工程，完成必要调整。'
                                '不受影响的文件原样保留，交付完整工程和本侧实现问题清单。')
 
+    return items
+
+
+def diagnosis():
     # 验证作者可以用真实执行证据归因，不能接收设计源码、私有方案或修复记录。
     sources = ORIGINALS + [plan.VP, plan.OBS, plan.ACC, 'engineering/verification:*',
                            'diagnostic-evidence:*', '?'+verify.VERIFICATION_ISSUES, '?docs/验证修复记录.md',
                            'issues/design-status.json', '?issues/verification-impl.json',
                            '?docs/构建与接口检查记录.md', '?docs/验证环境自检记录.md',
                            '?docs/执行结果报告.md', '?docs/覆盖率报告.md']
-    return authors + implementations + [
+    return [
         task(CHECK, 'review', 'verification', 'verification_check',
              ['3.1','3.2','3.3','3.4'], sources, [],
              '由原验证作者对照 SPEC、观测约定、本侧工程和本轮执行证据逐项诊断，提出修复归因或确认就绪。',

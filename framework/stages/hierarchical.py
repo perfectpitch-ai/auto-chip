@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from core import agent_runner, artifacts as a, hierarchy_plan, hierarchy_integration as integration
-from . import stage1_input, stage23_collab as collab
+from . import ORIGINALS, task, stage23_collab as collab
 
 SPLIT = '2.split'
 UNITS = '2.units'
@@ -19,14 +19,18 @@ def summary(state):
     return {k: state['hierarchy'][k] for k in ('top', 'units', 'routes', 'integration_requirements', 'scenarios')}
 
 
-def definitions():
-    items = [
-        stage1_input.task(SPLIT, 'agent', 'planner', 'module_planner', ['1'],
-                          stage1_input.ORIGINALS[:3], [hierarchy_plan.PLAN],
-                          '按原始需求拆分同级独立模块，确定接口、条款归属和顶层黑盒场景。'),
-        stage1_input.task(UNITS, 'decision', 'scheduler', '', [SPLIT], [hierarchy_plan.PLAN], [],
-                          '并行驱动各子模块的设计、验证、调试、回归和审查。全部通过后锁定模块。')]
-    for task in collab.definitions():
+def module_tasks():
+    return [
+        task(SPLIT, 'agent', 'planner', 'module_planner', ['1'],
+             ORIGINALS[:3], [hierarchy_plan.PLAN],
+             '按原始需求拆分同级独立模块，确定接口、条款归属和顶层黑盒场景。'),
+        task(UNITS, 'decision', 'scheduler', '', [SPLIT], [hierarchy_plan.PLAN], [],
+             '并行驱动各子模块的设计、验证、调试、回归和审查。全部通过后锁定模块。')]
+
+
+def integrate(items):
+    """为顶层组件添加分侧的集成权限，子线仍按原始合同运行。"""
+    for task in items:
         key = task['id']
         if key in collab.AUTHORS:
             task['deps'] = [UNITS]
@@ -42,7 +46,6 @@ def definitions():
             task['outputs'].append(integration.ROUTING)
         if key == '3.5':
             task['sources'].append('?' + integration.ROUTING)
-        items.append(task)
     return items
 
 
@@ -89,13 +92,17 @@ def _create(ctx, child, plan, unit):
             a.Store(ctx.block).materialize(sha, a.safe_file(child.block, 'inputs/assets/'+name, must_exist=False))
     spec = hierarchy_plan.unit_spec(ctx.block, ctx.state, plan, unit)
     a.atomic_write(child.block/'inputs/BlockSPEC.md', spec)
-    workflow = dict(ctx.state['baseline']['configs']['workflow'], flow='collab')
+    workflow = dict(ctx.state['baseline']['configs']['workflow'], flow=ctx.program.subflow)
+    # 子模块默认使用内置流程，不能递归继承父级拆分。
+    workflow.pop('sequence', None)
+    if ctx.program.child_sequence is not None:
+        workflow['sequence'] = ctx.program.child_sequence
     for key, value in [('project', project), ('workflow', workflow)]:
         a.write_json(child.block/'config'/(key + '.yaml'), value)
     for name in ('agents', 'tools', 'retention'):
         rel = 'config/' + name + '.yaml'
         a.atomic_write(child.block/rel, a.safe_file(ctx.block, rel).read_bytes())
-    child.start(flow='collab')
+    child.start(flow=ctx.program.subflow)
     child.state['unit_context'] = dict(id=unit['id'], requirements=hierarchy_plan.unit_ids(unit),
                                        witnesses=bool(ctx.state['baseline'].get('scope_sha')),
                                        parent=ctx.state['run_id'], epoch=ctx.state['epoch'],
@@ -152,7 +159,7 @@ def _prepare(ctx, row, plan, unit):
         marker = state.get('unit_context', {})
         if (marker.get('parent') != ctx.state['run_id'] or marker.get('epoch') != ctx.state['epoch']
                 or marker.get('id') != row['id'] or marker.get('plan') != a.digest(plan)
-                or row['run_id'] not in (None, state['run_id']) or state['flow'] != 'collab'):
+                or row['run_id'] not in (None, state['run_id']) or state['flow'] != ctx.program.subflow):
             raise a.HarnessError('子线与当前拆分版本不一致 '+row['id'])
         if marker['revision'] != row['revision']:
             fixes = ctx.state['hierarchy'].get('repairs', {}).get(row['id'])

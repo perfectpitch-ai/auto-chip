@@ -3,11 +3,14 @@
 真实工具未配置时返回人工阻塞，不使用假 PASS 或内置模型替代电路验证。
 """
 import json
+import os
 from pathlib import Path
-from .artifacts import Store
-from .artifacts import allowed_sources
-from .artifacts import HarnessError, NeedsHuman, digest, read_json, safe_file, write_json
-from .artifacts import validate
+import re
+import shutil
+import subprocess
+import time
+from .artifacts import (HarnessError, NeedsHuman, Store, allowed_sources, atomic_write,
+                        digest, now, read_json, safe_file, validate, write_json)
 from . import execution_matrix as matrix
 from tools.tool_driver import INFRA_KINDS, error_kind
 
@@ -223,24 +226,11 @@ def acceptance_gate(block,state):
     return gate
 
 
-# 以下为本 runner 私有的隔离后端；不经另一个 runner 或共享 isolation 模块。
+# 本执行器独立管理固定镜像和授权挂载，禁止回退到宿主执行。
 JOB_KIND = 'eda'
-"""容器边界与可恢复外部作业。
-
-禁止静默退回宿主执行。镜像必须按摘要固定；只挂载本任务输入和输出。
-网络是否仅允许模型端点/许可证服务由部署者落实并明确确认。
-"""
-import json
-import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
-import time
-from .artifacts import HarnessError, NeedsHuman, digest, now, read_json, write_json
 
 
-def preflight(config, agent=False):
+def preflight(config):
     errors = []
     runtime = config.get("runtime")
     if runtime == "singularity":
@@ -262,15 +252,6 @@ def preflight(config, agent=False):
         errors.append("禁止 host/default/共享容器网络")
     if runtime != "singularity" and network != "none" and not config.get("network_reviewed"):
         errors.append("需确认专用网络的出口限制，不能直接开放宿主网络")
-    if agent:
-        if network == "none":
-            errors.append("Codex 需要已审查的模型服务网络")
-        if not config.get("model"):
-            errors.append("尚未配置模型")
-        if not config.get("timeout_seconds") or config["timeout_seconds"] <= 0:
-            errors.append("尚未配置 Agent 运行时限")
-        if not config.get("allow_secret_mount") or not config.get("auth_file"):
-            errors.append("尚未配置专用 Codex 认证文件及使用许可")
     return errors
 
 
@@ -302,6 +283,13 @@ def inspect(runtime, name):
     if result.returncode:
         return None
     return json.loads(result.stdout)[0]
+
+
+def _save_logs(runtime, name, record_path):
+    # 运行事件只存调度器私有目录，不作为跨角色输入。
+    logs = subprocess.run([runtime, "logs", name], capture_output=True)
+    atomic_write(record_path.with_suffix(".stdout"), logs.stdout)
+    atomic_write(record_path.with_suffix(".stderr"), logs.stderr)
 
 
 def execute(config, record_path, mounts, command, timeout, env=None):
@@ -344,10 +332,7 @@ def execute(config, record_path, mounts, command, timeout, env=None):
                 raise NeedsHuman("无法查询外部作业状态；保留容器与检查点")
         except subprocess.TimeoutExpired as exc:
             subprocess.run([runtime, "stop", "--time", "10", name], capture_output=True)
-            logs = subprocess.run([runtime, "logs", name], capture_output=True)
-            from .artifacts import atomic_write
-            atomic_write(record_path.with_suffix(".stdout"), logs.stdout)
-            atomic_write(record_path.with_suffix(".stderr"), logs.stderr)
+            _save_logs(runtime, name, record_path)
             stopped = inspect(runtime, name)
             record["state"] = "TIMEOUT" if stopped and stopped['State']['Status'] in ('exited','dead') else "STOP_UNCONFIRMED"
             write_json(record_path, record)
@@ -355,11 +340,7 @@ def execute(config, record_path, mounts, command, timeout, env=None):
     current = inspect(runtime, name)
     if current is None:
         raise NeedsHuman("作业结束状态未知，禁止重复启动")
-    logs = subprocess.run([runtime, "logs", name], capture_output=True)
-    # 运行事件只存调度器私有目录，不作为跨角色输入。
-    from .artifacts import atomic_write
-    atomic_write(record_path.with_suffix(".stdout"), logs.stdout)
-    atomic_write(record_path.with_suffix(".stderr"), logs.stderr)
+    _save_logs(runtime, name, record_path)
     record.update(state="EXITED", exit_code=current["State"]["ExitCode"], finished_at=now())
     write_json(record_path, record)
     return record

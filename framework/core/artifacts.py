@@ -11,11 +11,13 @@
 import contextlib
 import datetime
 import fcntl
+import fnmatch
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 from . import agent_auth
 
@@ -121,11 +123,20 @@ def lock(block):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def config_schema():
+    return read_json(Path(__file__).resolve().parents[1] / 'schemas/config.schema.json')
+
+
 def configs(block, *, owner=None):
     values = {name: read_json(Path(block) / "config" / (name + ".yaml"))
               for name in ("project", "workflow", "agents", "tools", "retention")}
-    schema = read_json(Path(__file__).resolve().parents[1]/'schemas/config.schema.json')
+    schema = config_schema()
     validate(values, schema)
+    # 旧项目显式写入的固定规则仍须通过校验。新配置省略时补齐，保持基线与调度语义一致。
+    for group in ("workflow", "retention"):
+        for key, spec in schema["properties"][group]["properties"].items():
+            if "const" in spec:
+                values[group].setdefault(key, spec["const"])
     try:
         agent_auth.apply_cli_config(owner or block, values["agents"])
     except ValueError as exc:
@@ -138,10 +149,8 @@ def configs(block, *, owner=None):
 支持类型、必填、额外字段、枚举、范围、数组、anyOf；无需下载依赖。
 若扩展 schemas/ 使用新关键字，必须同步扩展验证器和测试。
 """
-import re
-
 KEYS = {"$schema", "title", "description", "type", "properties", "required",
-        "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
+        "propertyNames", "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
         "minimum", "maximum", "minLength", "maxLength", "pattern", "anyOf"}
 
 
@@ -172,6 +181,8 @@ def validate(value, spec, path="$"):
         if missing:
             raise HarnessError(path + " 缺少字段: " + str(sorted(missing)))
         for key, child in value.items():
+            if "propertyNames" in spec:
+                validate(key, spec["propertyNames"], path + "." + str(key))
             if key in properties:
                 validate(child, properties[key], path + "." + key)
             elif spec.get("additionalProperties") is False:
@@ -197,8 +208,6 @@ def validate(value, spec, path="$"):
 
 
 """不可变内容存储与保守清理：先固定哈希，历史只保存引用。"""
-from pathlib import Path
-import shutil
 
 
 class Store:
@@ -262,10 +271,6 @@ def clean(block, state, apply=False):
 
 
 """输入快照、按角色准备材料、版本指纹以及正式产物索引。"""
-import os
-from pathlib import Path
-import re
-import shutil
 
 INPUTS = {"requirements": "Block需求.md", "spec": "BlockSPEC.md",
           "design_constraints": "设计约束.md", "verification_constraints": "验证约束.md"}
@@ -503,6 +508,19 @@ TB 用 $value$plusargs("HARNESS_MODE=%s", mode) 取模式。自检另读 HARNESS
 """
 
 
+def submission_schema(framework, task):
+    """下发与收件共用同一合同。评审票只允许原有必填字段，或完整的逐项评审。"""
+    root = Path(framework) / "schemas"
+    schema = read_json(root / "submission.schema.json")
+    if task["kind"] == "review":
+        review = read_json(root / "review.schema.json")
+        fields = review["properties"]
+        legacy = dict(review, properties={k: fields[k] for k in review["required"]})
+        full = dict(review, required=list(fields))
+        schema["properties"]["review"] = {"anyOf": [legacy, full]}
+    return schema
+
+
 def prepare(block, framework, state, task):
     """只挂载这里生成的输入包，源工程、历史、其他角色目录均不进入容器。"""
     base = task_workspace(block, task)
@@ -573,7 +591,8 @@ def prepare(block, framework, state, task):
         template = Path(framework) / "templates" / Path(name).name
         if template.is_file():
             atomic_write(input_dir / "templates" / template.name, template.read_bytes())
-    schemas = ["submission", "review", "acceptance", "observation", "task"]
+    write_json(input_dir / "schemas/submission.schema.json", submission_schema(framework, task))
+    schemas = ["acceptance", "observation", "task"]
     if state.get('flow') == 'hierarchical':
         if task['id'] == '2.split':
             schemas.append('module-plan')
@@ -634,10 +653,6 @@ def original_requirement_ids(block, state):
 
 此模块不判断设计语义正确性；不可把 COMPLETE 当作评审 PASS。
 """
-from pathlib import Path
-import fnmatch
-import json
-import re
 
 
 def check_contract(name, value, framework, block, state):
@@ -722,12 +737,12 @@ def check_contract(name, value, framework, block, state):
 
 
 def collect(block, framework, state, task, packet, outbox):
-    validate(packet, read_json(Path(framework)/"schemas/submission.schema.json"))
+    validate(packet, submission_schema(framework, task))
     for key, expected in (("task_id", task["id"]), ("role_id", task["role"]), ("attempt", task["attempt"]), ("basis_hash", task["basis_hash"])):
         if packet[key] != expected:
             raise HarnessError("提交身份或版本不匹配: " + key)
     if task["kind"] == "review":
-        if packet["review"] is None or packet["artifacts"]:
+        if packet["artifacts"]:
             raise HarnessError("评审只能提交独立评分")
         review = packet["review"]
         if review["verdict"] not in task["review_options"]:
@@ -735,16 +750,10 @@ def collect(block, framework, state, task, packet, outbox):
         available = allowed_sources(state, task)
         from .review import validate_submission
         validate_submission(block, state, task, packet, available)
-        if not set(review["evidence_refs"]).issubset(available):
-            raise HarnessError("评审引用了未提供或不存在的证据")
         if packet["status"] != "COMPLETE":
             raise HarnessError("评审未完成：评审执行失败，不自动重试")
-        if not review["evidence_refs"]:
-            raise HarnessError("评审必须引用现有材料或任务问题记录")
         if task['review_group']=='3.5' and review['verdict'] in ('design','verification') and not review['check_ids']:
             raise HarnessError('修复归因必须关联具体检查、覆盖目标或任务阻塞编号')
-    elif packet["review"] is not None:
-        raise HarnessError("普通角色不得提交评审票")
     store = Store(block)
     entries = {}
     total = 0
@@ -809,8 +818,6 @@ def collect(block, framework, state, task, packet, outbox):
 
 
 """按统一模版生成报告；原始独立提交完整保留，全文不分发给作者。"""
-import json
-from pathlib import Path
 
 
 def json_block(value):

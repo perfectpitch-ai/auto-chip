@@ -1,0 +1,30 @@
+{
+  "classic": [
+    "input",
+    {"parallel": "plans"}, "align", {"parallel": "plan_review"},
+    {"loop": [{"parallel": "implement"}, "eda", {"parallel": "result_review"}]},
+    "delivery"
+  ],
+  "dual": [
+    "input",
+    {"parallel": "drafts"}, "align",
+    {"loop": [{"parallel": "finalize"}, "eda", "diagnosis"]},
+    "delivery"
+  ],
+  "collab": [
+    "input",
+    {"loop": [
+      {"parallel": "authors"}, "sync", "eda",
+      {"switch": {"FAIL": "debug", "PASS": "audit"}}, "resolve"
+    ]},
+    "delivery"
+  ],
+  "hierarchical": [
+    "input", {"foreach": "collab"},
+    {"loop": [
+      {"parallel": "authors"}, "sync", "eda",
+      {"switch": {"FAIL": "debug", "PASS": "audit"}}, "resolve"
+    ]},
+    "delivery"
+  ]
+}

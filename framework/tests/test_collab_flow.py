@@ -40,6 +40,23 @@ class CollabFlow(unittest.TestCase):
         self.assertEqual(result['acceptance']['acceptance_status'], 'PASS', result['acceptance'])
         self.assertEqual(result['tasks']['4'], 'DONE')
 
+    def test_custom_sequence_is_checked_pinned_and_resumable(self):
+        workflow = self.block/'config/workflow.yaml'
+        config = a.read_json(workflow)
+        steps = a.read_json(F/'flows.json')['collab']
+        steps[1]['loop'][0] = 'authors'
+        a.write_json(workflow, dict(config, sequence=steps))
+        self.s.run(1)
+        self.assertEqual(len(self.s.next_batch(10)), 1)
+        self.assertEqual(a.read_json(self.s.run_dir/'config.snapshot.json')['workflow']['sequence'], steps)
+        a.write_json(workflow, config)
+        self.assertEqual(self.controller().run(1)['wait']['category'], 'changed')
+        a.write_json(workflow, dict(config, sequence=steps))
+        self.s = self.controller()
+        self.s.resume('恢复原流程')
+        self.assertEqual(len(self.s.next_batch(10)), 1)
+        self.passed()
+
     def test_default_direct_pass_and_fourth_stage(self):
         self.assertEqual(self.s.selected_flow(), 'collab')
         self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4'})
