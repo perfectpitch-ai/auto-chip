@@ -1,6 +1,13 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
+// 工作流链接重新加载页面。每个标签页固定一个已登记的 Block，所有详情 API 都按它取数。
+const monitorKey = new URLSearchParams(location.search).get('block');
+async function monitorFetch(path, options) {
+  const suffix = monitorKey===null ? '' : '?block='+encodeURIComponent(monitorKey);
+  return await fetch(path+suffix, options);
+}
+
 const svgNS = 'http://www.w3.org/2000/svg';
 const labels = {
   NOT_STARTED: '尚未运行', READY: '待执行', RUNNING: '执行中', PAUSED: '已暂停',
@@ -114,6 +121,9 @@ function summary() {
   $('flow-name').hidden = false;
   $('flow-name').textContent = data.retired ? '流程已移除' : hierarchical ? 'hierarchical · 历史记录' :
     collab ? 'collab · 协作' : dual ? 'dual · 历史记录' : 'classic · 独立评审';
+  if (data.workflow_id && data.workflow_id !== data.flow && !data.retired) {
+    $('flow-name').textContent = data.workflow_id+' · '+data.flow;
+  }
   const timing = collab ? '协作时间轴' : dual ? '双 Agent 时间轴' : '评审时间轴';
   $('pair-timing').lastChild.textContent = timing;
   $('timing-title').textContent = $('review-link').textContent = timing;
@@ -554,6 +564,15 @@ function drawCollab(bounds, edges) {
   if (rail+36 < bounds.width) edges.push(label);
 }
 
+// 紧凑流程图和无限画布共用同一套依赖关系，按当前检查点选取流程版本。
+function workflowParents(view) {
+  const audited = isCollaborative(view.flow) && !!auditNode(view);
+  const base = {...(audited ? auditedParents : collabParents), ...(view.collab?.reviews ? reviewParents(view) : {}),
+    ...(view.collab?.assurance ? assuranceParents : {})};
+  return view.flow === 'hierarchical' ? moduleGraph(base) : view.flow === 'collab' ? base :
+    view.flow === 'dual' ? dualParents : hasAudit(view) ? parents : legacyParents;
+}
+
 let drawnWidth, drawnHeight;
 function drawEdges() {
   if (!data || $('workflow').hidden) return;
@@ -563,10 +582,7 @@ function drawEdges() {
   const edges = [];
   const loop = currentLoop();
   const audited = isCollaborative(data.flow) && !!auditNode(data);
-  const base = {...(audited ? auditedParents : collabParents), ...(data.collab?.reviews ? reviewParents(data) : {}),
-    ...(data.collab?.assurance ? assuranceParents : {})};
-  const graphParents = data.flow === 'hierarchical' ? moduleGraph(base) : data.flow === 'collab' ? base :
-    data.flow === 'dual' ? dualParents : hasAudit(data) ? parents : legacyParents;
+  const graphParents = workflowParents(data);
   for (const [child, sources] of Object.entries(graphParents)) {
     const target = $('step-' + child);
     const b = target.getBoundingClientRect();
@@ -853,7 +869,7 @@ async function preview(file, line) {
   $('notice').textContent = '仅预览文件开头的 256 KiB';
   $('preview').showModal();
   try {
-    const response = await fetch('/api/files/' + file.id);
+    const response = await monitorFetch('/api/files/' + file.id);
     const result = await response.json();
     if (openFile !== file.id) return;
     $('notice').hidden = !result.truncated;
@@ -1021,6 +1037,7 @@ function render(update, animate = true) {
     switchView();
   }
   collaboration.sync();
+  studio.sync(sameRun && animate ? previous : null);
   insights.sync();
   stats?.render();
   if (!$('inbox').hidden) {
@@ -1204,11 +1221,12 @@ function playDemo(fromLoop = false) {
 $('replay').onclick = () => demoTimer ? stopDemo() : playDemo();
 
 async function refresh() {
-  if (loading) return;
+  if (loading || atlasRoute()) return;
   loading = true;
   try {
-    const response = await fetch('/api/status', {signal:AbortSignal.timeout(5000)});
+    const response = await monitorFetch('/api/status', {signal:AbortSignal.timeout(5000)});
     const update = await response.json();
+    if (atlasRoute()) return;
     if (!response.ok) throw new Error(update.error);
     insights.stamp(response.headers.get('Date'));
     const first = !latest;
@@ -1229,6 +1247,7 @@ async function refresh() {
     $('connection').textContent = latest.status === 'RUNNING' ? '自动刷新 · 1 秒' : '自动刷新 · 3 秒';
     $('connection').parentElement.classList.remove('offline');
   } catch {
+    if (atlasRoute()) return;
     document.body.classList.add('stale');
     insights.offline();
     $('connection').textContent = '正在重连';
@@ -1251,7 +1270,7 @@ $('reset').onclick = () => selectNode(null);
 for (const button of document.querySelectorAll('#files .tabs button')) {
   button.onclick = () => { kind = button.dataset.kind; files(); };
 }
-$('reload').onclick = () => { $('reload').classList.add('spin'); refresh(); };
+$('reload').onclick = () => { $('reload').classList.add('spin'); atlasRoute() ? fleet.refresh() : refresh(); };
 $('reload').onanimationend = () => $('reload').classList.remove('spin');
 new ResizeObserver(() => {
   // loop 栏首次出现也会触发布局通知，保留刚刚沿回退线发出的光点。
@@ -1269,6 +1288,9 @@ const insights = createInsights();
 const structure = createStructure();
 const collaboration = createCollaboration();
 const reviewStatus = createReviewStatus();
+const studio = createStudio();
+const fleet = createFleet();
+const atlas = createAtlas(fleet);
 document.addEventListener('pointerdown', event => {
   const h = $('health');
   if (h.open && h.classList.contains('compact') && !h.contains(event.target)) h.open = false;
@@ -1289,9 +1311,16 @@ function switchView() {
   const reviews = location.hash === '#reviews';
   const rtl = location.hash === '#rtl';
   const quality = !!qualityPage();
-  const hash = collab ? '#collab' : agents ? '#agents' : metrics ? '#metrics' : quality ? '#quality' : '#overview';
+  const spatial = location.hash === '#canvas';
+  const multi = atlasRoute();
+  const leavingAtlas = !multi && !$('atlas').hidden;
+  const hash = multi ? '#atlas' : spatial ? location.hash : collab ? '#collab' : agents ? '#agents' : metrics ? '#metrics' : quality ? '#quality' : '#overview';
   $('views').hidden = !inbox && !stats;
-  $('workflow').hidden = !!agents || !!metrics || quality || rtl || collab;
+  $('atlas').hidden = !multi;
+  document.body.classList.toggle('in-atlas',multi);
+  $('workflow').hidden = multi || !!agents || !!metrics || quality || rtl || collab || spatial;
+  $('studio').hidden = !spatial;
+  document.body.classList.toggle('in-studio',spatial);
   $('collab-view').hidden = !collab;
   collaboration.sync();
   $('rtl-view').hidden = !rtl;
@@ -1313,9 +1342,20 @@ function switchView() {
   stopTrace();
   $('transfers').replaceChildren();
   if (data && location.hash.startsWith('#loop')) roundIndex = requestedRound(data);
+  studio.sync();
+  if (multi && demoTimer) stopDemo();
+  fleet.sync(multi ? atlas : null);
   insights.sync();
+  if (multi) return;
+  if (leavingAtlas) {
+    document.title = data ? data.block + ' · Auto-Chip' : 'Auto-Chip · 执行监控';
+    $('connection').textContent='正在同步';
+    refresh();
+  }
   if (!data) return;
-  if (collab) {
+  if (spatial) {
+    window.scrollTo(0,0);
+  } else if (collab) {
     const unit = location.hash.startsWith('#collab/units/') && matchMedia('(max-width:800px)').matches;
     if (!unit && $('collab-view').getBoundingClientRect().top < 0) $('collab-view').scrollIntoView({block:'start'});
   } else if (agents) {

@@ -109,7 +109,7 @@ function createInsights() {
         pending = true;
         if (!matches(report)) notice('正在读取记录…');
         try {
-          const response = await fetch(url,{signal:AbortSignal.timeout(15000)});
+          const response = await monitorFetch(url,{signal:AbortSignal.timeout(15000)});
           if (!response.ok) throw new Error();
           const next = await response.json();
           if (!matches(next)) return;

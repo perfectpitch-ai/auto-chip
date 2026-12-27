@@ -250,7 +250,7 @@ function createStats() {
         latest.status !== 'RUNNING' && !running(report) && !error) return;
     pending = true;
     try {
-      const response = await fetch('/api/metrics',{signal:AbortSignal.timeout(10000)});
+      const response = await monitorFetch('/api/metrics',{signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw new Error();
       const next = await response.json();
       if (next.run_id !== latest.run_id || next.flow !== latest.flow || next.updated !== latest.updated) return;

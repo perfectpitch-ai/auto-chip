@@ -124,7 +124,9 @@ python3 -B framework/harness.py run --block "$B" --max-steps 1
 
 ## 独立评估
 
-`framework/benchmark.py` 读取已完成且 PASS 的冻结 VCS 工程，在 Block 之外创建私有副本。每个组合用验证方 `vcs.json` 的默认配置和种子执行一次功能仿真。报告独立存放，不重新签发验收结论，不运行模型、全种子矩阵或 URG。
+比较不同版本对同一组需求的实现效果时，使用 [RTL8 外部评分器](../benchmarks/rtl8/README.md)。比较专项策略时，用 `harness.py compare --trial` 对照独立回执。以下实验专门检验冻结工程中的测试台。
+
+`framework/benchmark.py` 读取已完成且 PASS 的 `classic` 或 `collab` 冻结 VCS 工程，在 Block 之外创建私有副本。每个组合用验证方 `vcs.json` 的默认配置执行一次功能仿真。有回归矩阵时采用该配置的首个种子，同时检查 `HARNESS_RUN` 和激励采样证据，否则使用清单种子，缺省为 1。检查器、场景、见证和完成标记由同一 VCS 适配器协议核对。报告独立存放，原验收结论保持不变。实验不运行模型、全种子矩阵或 URG。
 
 ```sh
 python3 -B framework/benchmark.py --block blocks/run_a --out ../assessment --mutations ../mutations.json
@@ -142,6 +144,8 @@ python3 -B framework/benchmark.py --block blocks/run_a --block blocks/run_b --bl
 先跑未改动的对照组。只有完整运行且预期检查器报错才算 `DETECTED`。另列 `SURVIVED`、`WRONG_CHECKER`、`INCONCLUSIVE`。人工识别的等价变异需填写 `equivalent_reason`，标记 `EQUIVALENT` 并从有效样本扣除。编译和执行异常不计检出。查看 `assessment-*/report.json` 及各副本的作业记录。少量变异检出率无法代表全体缺陷的检出概率。
 
 第二条命令需要同一组输入、附图、确认范围、观测事件和采样语义、工具配置下独立生成的三份真实工程，运行号和冻结摘要必须不同。三个 RTL 分别配三套 TB，共九对。生成过程独立性需审计运行来源。分歧须按 SPEC、合法延迟和独立参考分析，不能凭交叉通过数量判责。
+
+`classic` 的 `contracts/observation.json` 固定观测和采样协议。默认 `collab` 在同一工程内协商设计与验证，未生成此协议时仅支持第一条命令。共享相同的 SPEC 和场景编号不足以证明不同工程的 TB 能互换。单工程的 `report.json` 可通过[监控页](../GUIDE.md#monitor)的 `--benchmark` 查看。
 
 <a id="collab-scenarios"></a>
 ## 独立 collab 的验收场景和变异

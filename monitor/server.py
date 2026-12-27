@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""只读查看一个 Block 的当前检查点及已发布文本产物。Python 3.9+。"""
+"""只读查看一个或多个 Block 的当前检查点及已发布文本产物。Python 3.9+。"""
 import argparse
 from collections import Counter
 from fnmatch import fnmatchcase
@@ -12,17 +12,22 @@ import socketserver
 import stat
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
 if __package__:
-    from . import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, verification
+    from . import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, portfolio, verification
 else:
-    import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, verification
+    import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, portfolio, verification
 
 ROOT = Path(__file__).resolve().parent
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/atlas.js": ("atlas.js", "text/javascript"), "/atlas.css": ("atlas.css", "text/css"),
+          "/panorama.js": ("panorama.js", "text/javascript"),
+          "/fleet.js": ("fleet.js", "text/javascript"),
+          "/studio.js": ("studio.js", "text/javascript"), "/studio.css": ("studio.css", "text/css"),
+          "/canvas.js": ("canvas.js", "text/javascript"),
           "/collab.js": ("collab.js", "text/javascript"), "/collab.css": ("collab.css", "text/css"),
           "/hierarchy.js": ("hierarchy.js", "text/javascript"), "/hierarchy.css": ("hierarchy.css", "text/css"),
           "/interactions.js": ("interactions.js", "text/javascript"),
@@ -134,7 +139,11 @@ def task_activity(block, state, key):
     if task["kind"] not in ("agent", "review"):
         return {"2.units": "processing", "3.3": "checking", "3.4": "testing",
                 "3.mutation": "testing", "4": "packing"}.get(key, "deciding")
-    job = f'state/jobs/agent/{state["run_id"]}-{key}-{int(task["attempt"])}'
+    return job_activity(block, state["run_id"], key, int(task["attempt"]))
+
+
+def job_activity(block, run, key, attempt, prefix=""):
+    job = f'{prefix}state/jobs/agent/{run}-{key}-{attempt}'
     try:
         with open_file(block, job + ".json") as stream:
             record = json.loads(stream.read(128 * 1024))
@@ -419,9 +428,12 @@ def progress(node, state, spec, results, space=None, units=None):
 
 
 def load_state(block):
+    entry = portfolio.base_entry(block, open_file)
     try:
         stream = open_file(block, "state/state.json")
     except FileNotFoundError:
+        if entry is not None:
+            raise ValueError("Base 已启动，尚未发布状态导出")
         state = dict(status="NOT_STARTED", run_id=None, tasks={}, artifacts={}, flow="collab", paired_reviews=True)
         # 运行前展示初始化选择。启动后只看锁定的状态，避免新配置改写历史流程。
         try:
@@ -449,6 +461,7 @@ def load_state(block):
     else:
         with stream:
             state = json.load(stream)
+        portfolio.check_entry(state, entry)
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", state["run_id"]):
             raise ValueError
     return state
@@ -511,7 +524,7 @@ def snapshot(block):
                       and (not collab.paired(state) or all(tasks["3.plan." + name]["status"] == "PENDING"
                                                           for name in collab.reviewers(state))))
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
-                flow=flow, **extra,
+                flow=flow, workflow_id=state.get("workflow_id", flow), **extra,
                 demo=flow in ("classic", "collab") and not state.get("retired") and (block / "DEMO_ONLY.txt").is_file(),
                 retired=bool(state.get("retired")), status=state["status"],
                 updated=events[-1].get("at") if events else None,
@@ -564,6 +577,17 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             filename, mime = STATIC[path]
             return self.respond(200, (ROOT / filename).read_bytes(), mime)
+        # 请求只可选择启动时登记的代号，路径、工作目录和缓存不在请求之间共享。
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        if path == "/api/atlas":
+            focus = tuple(query.get(k, [""])[0] for k in ("focus", "unit", "task"))
+            if focus[0] and focus[0] not in self.server.views:
+                return self.respond(404, {"error": "未登记的 Block"})
+            return self.respond(200, self.server.portfolio.collect(focus))
+        keys = query.get("block", [self.server.primary])
+        view = self.server.views.get(keys[0]) if len(keys) == 1 else None
+        if view is None:
+            return self.respond(404, {"error": "未登记的 Block"})
         file_route = re.fullmatch(r"/api/files/([0-9a-f]{64})", path)
         diff_route = re.fullmatch(r"/api/diffs/([0-9a-f]{64})", path)
         if not (file_route or diff_route or path in ("/api/status", "/api/interactions", "/api/metrics",
@@ -571,9 +595,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(404, {"error": "未找到"})
         try:
             if diff_route:
-                state = load_state(self.server.block)
+                state = load_state(view.block)
                 try:
-                    versions = self.server.comparisons.versions(state, diff_route[1])
+                    versions = view.comparisons.versions(state, diff_route[1])
                     result = filediff.render(versions)
                 except FileNotFoundError:
                     return self.respond(404, {"error": "未找到本次运行的文件变动，请重新选择轮次。"})
@@ -581,29 +605,32 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(422, {"error": str(exc)})
                 return self.respond(200, result)
             if path == "/api/rtl":
-                state = load_state(self.server.block)
-                return self.respond(200, rtl.collect(state, files_for(state), self.server.read))
+                state = load_state(view.block)
+                return self.respond(200, rtl.collect(state, files_for(state), view.read))
             if path == "/api/quality":
-                state = load_state(self.server.block)
-                read = self.server.read
+                state = load_state(view.block)
+                read = view.read
                 report = quality.collect(state, acceptance_matrix(state, read), read, public_path, files_for(state))
                 report["urg"] = evidence.urg(state, read)
-                report["benchmark"] = evidence.benchmark(state, self.server.benchmark)
-                report["benchmark_unmatched"] = self.server.benchmark is not None and report["benchmark"] is None
+                report["benchmark"] = evidence.benchmark(state, view.benchmark)
+                report["benchmark_unmatched"] = view.benchmark is not None and report["benchmark"] is None
+                report["external_score"] = evidence.external_score(state, view.scores)
+                report["scores_unmatched"] = (view.scores is not None and state["status"] == "COMPLETE"
+                                              and report["external_score"] is None)
                 return self.respond(200, report)
             if path == "/api/comparisons":
-                return self.respond(200, self.server.comparisons.collect(load_state(self.server.block)))
+                return self.respond(200, view.comparisons.collect(load_state(view.block)))
             if path == "/api/metrics":
-                return self.respond(200, self.server.metrics.collect(load_state(self.server.block)))
+                return self.respond(200, view.metrics.collect(load_state(view.block)))
             if path == "/api/interactions":
-                state = load_state(self.server.block)
-                return self.respond(200, self.server.interactions.collect(state, files_for(state)))
-            data = snapshot(self.server.block)
+                state = load_state(view.block)
+                return self.respond(200, view.interactions.collect(state, files_for(state)))
+            data = snapshot(view.block)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             return self.respond(503, {"error": "暂时无法读取运行检查点"})
         if file_route:
             try:
-                data = preview(self.server.block, data, file_route[1])
+                data = preview(view.block, data, file_route[1])
             except (OSError, ValueError):
                 return self.respond(404, {"error": "文件已更新、缺失或无法预览，请刷新后重试"})
         self.respond(200, data)
@@ -612,14 +639,52 @@ class Handler(BaseHTTPRequestHandler):
         pass  # 轮询不刷屏
 
 
-def create_server(block, port=8765, *, socket_path=None, benchmark=None):
-    def read(path, limit):
-        return read_record(block, path, limit)
+class BlockView:
+    def __init__(self, block, benchmark=None, scores=None):
+        self.block = block
+        self.benchmark = benchmark
+        self.scores = scores
+        self.interactions = interactions.Interactions(self.read, TASK_STEP, public_path)
+        self.metrics = metrics.Metrics(self.read, TASK_STEP)
+        self.comparisons = comparison.Comparisons(self.read, self.metrics, public_path)
 
-    block = Path(block).resolve()
-    if not (block / "state").is_dir() or (block / "state").is_symlink():
-        raise ValueError("--block 需要指向已初始化的 Block 目录（含 state/）")
+    def read(self, path, limit):
+        return read_record(self.block, path, limit)
+
+
+def block_paths(paths, listing=None, projects=None):
+    """清单每行一个目录，相对路径以清单所在目录为准。只接受显式指定的目录。"""
+    items = list(paths)
+    if listing is not None:
+        group = ""
+        for line in listing.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]") and not (listing.parent / line).is_dir():
+                group = line[1:-1].strip()
+                if len(group) > 48 or any(c in group for c in "/\\"):
+                    raise ValueError("项目名限 48 个字符，不能包含路径分隔符")
+                continue
+            path = listing.parent / line
+            if group and projects is not None and projects.setdefault(path.resolve(), group) != group:
+                raise ValueError("同一个 Block 不能同时属于两个项目")
+            items.append(path)
+    blocks = list(dict.fromkeys(Path(item).resolve() for item in items))
+    if not blocks:
+        raise ValueError("请用 --block 或 --blocks-file 指定至少一个 Block")
+    for block in blocks:
+        if not (block / "state").is_dir() or (block / "state").is_symlink():
+            raise ValueError(f"{block} 需要指向已初始化的 Block 目录（含 state/）")
+    return blocks
+
+
+def create_server(block, port=8765, *, socket_path=None, benchmark=None, scores=None, extra_blocks=(), projects=None):
+    blocks = block_paths([block, *extra_blocks])
     assessment = evidence.load_report(benchmark)
+    grading = evidence.load_report(scores, scores=True)
+    views = {hashlib.sha256(os.fsencode(b)).hexdigest()[:20]: BlockView(b, assessment if i == 0 else None, grading)
+             for i, b in enumerate(blocks)}
     if socket_path is None:
         server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     else:
@@ -629,19 +694,20 @@ def create_server(block, port=8765, *, socket_path=None, benchmark=None):
             raise ValueError("--socket 所在目录须归当前用户所有且权限为 0700")
         server = socketserver.ThreadingUnixStreamServer(str(socket_path), Handler)
         server.daemon_threads = True
-    server.block = block
-    server.read = read
-    server.benchmark = assessment
-    server.interactions = interactions.Interactions(read, TASK_STEP, public_path)
-    server.metrics = metrics.Metrics(read, TASK_STEP)
-    server.comparisons = comparison.Comparisons(read, server.metrics, public_path)
+    server.block = blocks[0]
+    server.views = views
+    server.primary = next(iter(views))
+    server.portfolio = portfolio.Portfolio({k: v.block for k, v in views.items()}, open_file, TASK_STEP,
+                                           job_activity, projects, grading)
     return server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--block", required=True, type=Path, help="已初始化的 Block 目录")
+    parser.add_argument("--block", action="append", default=[], type=Path, help="已初始化的 Block 目录，可重复")
+    parser.add_argument("--blocks-file", type=Path, help="UTF-8 清单，每行一个 Block 目录")
     parser.add_argument("--benchmark", type=Path, help="可选，绑定到同一冻结版本的独立故障注入实验 report.json")
+    parser.add_argument("--scores", type=Path, help="可选，按运行和冻结快照匹配各 Block 的 RTL8 外测 scores.json")
     listen = parser.add_mutually_exclusive_group()
     listen.add_argument("--port", type=int, default=8765, help="本地端口，默认 8765")
     listen.add_argument("--socket", type=Path, help="共享主机上供 SSH 转发的私有 Unix 套接字")
@@ -649,9 +715,14 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("端口范围为 1–65535")
     try:
-        with create_server(args.block, args.port, socket_path=args.socket, benchmark=args.benchmark) as server:
+        projects = {}
+        blocks = block_paths(args.block, args.blocks_file, projects)
+        with create_server(blocks[0], args.port, socket_path=args.socket, benchmark=args.benchmark,
+                           scores=args.scores, extra_blocks=blocks[1:], projects=projects) as server:
             address = args.socket or f"http://127.0.0.1:{server.server_port}/"
-            print(f"Auto-Chip · {server.block.name}  {address}  (Ctrl+C 停止)", flush=True)
+            if len(blocks) > 1 and not args.socket:
+                address += "#atlas"
+            print(f"Auto-Chip · {server.block.name} · {len(blocks)} Block  {address}  (Ctrl+C 停止)", flush=True)
             try:
                 server.serve_forever()
             finally:

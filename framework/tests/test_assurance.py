@@ -251,6 +251,38 @@ class ScopeTests(unittest.TestCase):
 
 
 class StaticAndBenchmarkTests(unittest.TestCase):
+    def test_collab_single_assessment_never_infers_sampling_for_cross_pairs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            block = Path(folder).resolve() / 'block'
+            backend = test_harness.SyntheticBackend()
+            ctl = test_harness.Controller(block,F,backend.agent,backend.eda)
+            ctl.initialize('test', flow='collab')
+            (block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成场景。')
+            cfg = block/'config/project.yaml'
+            a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=100, max_storage_bytes=100_000_000))
+            self.assertEqual(ctl.run(100)['acceptance']['acceptance_status'], 'PASS')
+            snap = benchmark.frozen(block)
+            self.assertIsNone(snap['semantics'])
+            self.assertIn('engineering/design/dut.sv', benchmark.pair(snap, snap))
+            with self.assertRaisesRegex(a.HarnessError, '采样协议'):
+                benchmark.pair(snap, dict(snap, run='other'))
+            pointer = block/'state/base/current.json'
+            a.write_json(pointer, dict(run_id='stale', epoch=0))
+            with self.assertRaisesRegex(a.HarnessError, 'Base'):
+                benchmark.frozen(block)
+
+    def test_assessment_uses_current_vcs_marker_protocol(self):
+        compile(benchmark._WORKER, 'worker', 'exec')
+        profile = dict(config='default', seed=7)
+        log = ('HARNESS_RUN default 7\nHARNESS_STIMULUS 2\nHARNESS_SCENARIO SC-001 A 1\n'
+               'HARNESS_WITNESS SPEC-001 A 1\nHARNESS_CHECK A FAIL\nHARNESS_DONE simulate\n')
+        self.assertEqual(benchmark.classify(log, ['A'], 'A', profile)[0], 'DETECTED')
+        self.assertIn('stimulus_sha256', profile)
+        for bad in (log.replace('default 7', 'default 8'), log.replace('SC-001 A', 'SC-001 B'),
+                    log.replace('HARNESS_CHECK', 'HARNESS_SCENARIO SC-001 A 2\nHARNESS_CHECK'),
+                    log+'UVM_ERROR: bad\n', log+'HARNESS_UNKNOWN after\n'):
+            self.assertEqual(benchmark.classify(bad, ['A'], 'A', profile)[0], 'INCONCLUSIVE')
+
     def test_design_set_used_for_static_check_and_child_mutation(self):
         spec=test_harness.acceptance_spec({'spec'})
         files={'contracts/acceptance.json':json.dumps(spec).encode(),
@@ -291,6 +323,7 @@ class StaticAndBenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(benchmark,'trial',return_value={'status':'PASS'}) as trial, \
                 patch.object(eda_runner,'preflight',return_value=[]):
             report=benchmark.run([snap],[case],Path(root))
+            self.assertEqual(report['mutations'][0]['design'],report['mutations'][0]['verification'])
             self.assertEqual((report['equivalent'],report['evaluable'],trial.call_count),(1,0,1))
             with self.assertRaisesRegex(a.HarnessError,'同一个变异'):
                 benchmark.run([snap],[case,dict(case,id='another')],Path(root))

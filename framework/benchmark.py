@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 from adapters import vcs_adapter
@@ -14,24 +13,41 @@ from capabilities.eda import eda_runner
 
 def frozen(block):
     block = Path(block).resolve()
+    if (block/'DEMO_ONLY.txt').exists():
+        raise a.HarnessError('演示工程不参与真实评估')
     state = a.read_json(a.safe_file(block,'state/state.json'))
     approved = state['approved_snapshot']
-    if (state['status']!='COMPLETE' or state.get('acceptance',{}).get('acceptance_status')!='PASS'
+    receipt = state.get('acceptance') or {}
+    if (state['status']!='COMPLETE' or receipt.get('acceptance_status')!='PASS'
+            or receipt.get('workflow_status')!='COMPLETE' or receipt.get('run_id')!=state['run_id']
+            or receipt.get('flow')!=state.get('flow','classic')
             or not approved or a.digest({k:v for k,v in approved.items() if k!='hash'})!=approved['hash']
             or approved['baseline_hash']!=state['baseline']['hash']
             or approved['hash']!=state['acceptance']['approved_snapshot']
             or approved['run_id']!=state['run_id']):
         raise a.HarnessError('评估只接收已冻结的完整 PASS 工程')
     base=state['baseline']
+    current = a.safe_file(block, 'state/base/current.json', must_exist=False)
+    if current.exists():
+        pointer = a.read_json(current)
+        if (pointer.get('run_id') != state['run_id'] or pointer.get('epoch') != state['epoch']
+                or pointer.get('baseline_ref') != a.digest(base)):
+            raise a.HarnessError('Base 运行入口与检查点不符')
     material={k:v for k,v in base.items() if k not in ('config_hash','hash','framework_hash')}
     if a.digest(material)!=base['hash']:
         raise a.HarnessError('基线摘要不符')
     store=a.Store(block)
     files={name:store.get(info['sha256']) for name,info in approved['artifacts'].items()
            if name.startswith('engineering/') or name in ('contracts/acceptance.json','contracts/observation.json')}
-    events=json.loads(files['contracts/observation.json'])['events']
-    # Bind sampling and ordering as well as port fields. Ignore request/version metadata.
-    semantics=a.digest(sorted(events,key=lambda row:row['id']))
+    # A single project keeps its own TB. A cross-pair needs a shared sampling contract.
+    semantics = None
+    if 'contracts/observation.json' in files:
+        events=json.loads(files['contracts/observation.json'])['events']
+        if not events:
+            raise a.HarnessError('观测事件为空')
+        semantics=a.digest(sorted(events,key=lambda row:row['id']))
+    elif state.get('flow') != 'collab':
+        raise a.HarnessError('缺少冻结的观测协议')
     cfg=base['configs']['tools']
     if cfg!=a.read_config(a.safe_file(block,'config/tools.yaml')):
         raise a.HarnessError('工具配置已变化，拒绝沿用旧证据')
@@ -41,6 +57,8 @@ def frozen(block):
 
 
 def pair(design,verification):
+    if design['run'] != verification['run'] and not (design['semantics'] and verification['semantics']):
+        raise a.HarnessError('交叉评估需要明确的观测与采样协议。无协议的 collab 仅支持单工程评估')
     if design['inputs']!=verification['inputs'] or design['images']!=verification['images']:
         raise a.HarnessError('交叉评估要求相同的输入及附图')
     if design['tools']!=verification['tools']:
@@ -66,7 +84,7 @@ def mutate(files, spec, case):
 
 # Only run inside the EDA sandbox. Log samples are bounded even for a very noisy mutant.
 _WORKER = r"""
-import json, subprocess, sys
+import re, subprocess, sys
 top,seed,config,*sources=sys.argv[1:]
 with open("compile.log","wb") as f:
     status=subprocess.call(["vcs","-full64","-sverilog","-top",top,"-o","simv",*sources],
@@ -77,26 +95,25 @@ cmd=["./simv","+HARNESS_MODE=simulate","+ntb_random_seed="+seed,
      "+HARNESS_CONFIG="+config,"+HARNESS_SEED="+seed]
 proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
 with open("simulate.log","wb") as f:
-    count=0
     for line in proc.stdout:
-        if line.startswith((b"HARNESS_CHECK ",b"HARNESS_DONE ",b"Fatal:",b"Error-")) or (line.startswith(b"ERROR ") and count<8):
-            if line.startswith(b"ERROR "): count+=1
-            if f.tell()>1048576: proc.kill(); sys.exit(3)
-            f.write(line[:8192])
+        if line.lstrip().startswith(b"HARNESS_") or re.match(rb"__DIAGNOSTIC__",line,re.I):
+            if len(line)>8192 or f.tell()+len(line)>1048576: proc.kill(); sys.exit(3)
+            f.write(line)
 sys.exit(proc.wait())
-"""
+""".replace("__DIAGNOSTIC__", vcs_adapter.DIAGNOSTIC.pattern)
 
 
-def classify(log, checks, expected=None):
-    rows=re.findall(r'^HARNESS_CHECK (\S+) (PASS|FAIL)$',log,re.M)
-    failures=sorted(name for name,status in rows if status=='FAIL')
-    complete=(sorted(name for name,status in rows)==sorted(checks) and
-              log.splitlines().count('HARNESS_DONE simulate')==1 and
-              log.rstrip().endswith('HARNESS_DONE simulate') and
-              sum(line.startswith('HARNESS_CHECK') for line in log.splitlines())==len(rows) and
-              not re.search(r'^(?:Fatal:|Error-)',log,re.M))
-    if not complete:
-        return 'INCONCLUSIVE',failures
+def classify(log, checks, expected=None, profile=None):
+    lines = log.splitlines()
+    events = [line.strip() for line in lines if line.strip().startswith('HARNESS_')]
+    if (any(vcs_adapter.DIAGNOSTIC.match(line) for line in lines)
+            or not events or events.pop() != 'HARNESS_DONE simulate'):
+        return 'INCONCLUSIVE', []
+    try:
+        rows = vcs_adapter.check_events(events, checks, profile)
+    except vcs_adapter.Failure:
+        return 'INCONCLUSIVE', []
+    failures=sorted(name for name,status in rows.items() if status=='FAIL')
     if expected:
         if expected in failures:
             return 'DETECTED',failures
@@ -118,6 +135,13 @@ def trial(site,design,verification,case=None):
     config,sources,signature=vcs_adapter.project(site/'copy',job)
     seed=config.get('seed',1)
     conf=config.get('config','default')
+    profile=None
+    if 'regression_matrix' in spec:
+        seeds = next((r['seeds'] for r in spec['regression_matrix'] if r['config']==conf), None)
+        if not seeds:
+            raise a.HarnessError('回归矩阵缺少默认配置的种子')
+        seed = seeds[0]
+        profile = dict(config=conf, seed=seed)
     cmd=['python3','-c',_WORKER,config['top'],str(seed),conf]+['/job/'+p for p in sources]
     result=eda_runner.execute(design['tools'],site/'runner.json',[(job,'/job',True),(work,'/work',False)],cmd,300)
     data=dict(design=design['run'],verification=verification['run'],signature=signature,seed=seed,
@@ -130,7 +154,9 @@ def trial(site,design,verification,case=None):
         raw=a.safe_file(work,'simulate.log').read_bytes()
         data['log_sha256']=a.digest(raw)
         data['status'],data['failed_checks']=classify(raw.decode(errors='replace'),spec['required_checks'],
-                                                       case['checker'] if case else None)
+                                                       case['checker'] if case else None, profile)
+        if profile and data['status'] != 'INCONCLUSIVE':
+            data['stimulus_sha256'] = profile['stimulus_sha256']
     return data
 
 
@@ -175,7 +201,8 @@ def run(snapshots,mutations,folder):
         raise a.HarnessError('未通过未变异的对照组，停止变异测试')
     for n,case in enumerate(mutations,1):
         if 'equivalent_reason' in case:
-            row=dict(status='EQUIVALENT',reason=case['equivalent_reason'],mutation=case['id'],
+            row=dict(status='EQUIVALENT',design=base['run'],verification=base['run'],
+                     reason=case['equivalent_reason'],mutation=case['id'],
                      expected=case['checker'],requirement_id=case['requirement_id'],mutation_hash=a.digest(case))
         else:
             row=trial(folder/('mutant-%02d'%n),base,base,case)

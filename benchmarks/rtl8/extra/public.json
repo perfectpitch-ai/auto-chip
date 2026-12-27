@@ -1,0 +1,116 @@
+{
+  "ref": "public-26b722797e25",
+  "problems": {
+    "Pluto/pluto_second_largest": {
+      "classification": "public",
+      "level": "U",
+      "golden": "golden/unopt.v",
+      "top": "unopt_model",
+      "tests": [
+        {
+          "name": "official",
+          "top": "tb",
+          "files": [
+            "official.sv",
+            "unopt.v"
+          ],
+          "pass_regex": "(?m)^0 mismatches over [1-9][0-9]* vectors\\s*$",
+          "fail_regex": "(?im)(?:^[1-9][0-9]* mismatches over|TIMEOUT|FATAL|ERROR|NO SAMPLES)"
+        }
+      ],
+      "sha256": {
+        "golden/unopt.v": "82ec61902cedc9e322a4eb2addd112f734ea935ec9de5633c8ee04381b5d27c2",
+        "tb/directed/official.sv": "d478231882da2ea7f90400c63aaa1a7dfe2cf6ee3034fe02d2df2e27d2132ee1",
+        "tb/directed/unopt.v": "82ec61902cedc9e322a4eb2addd112f734ea935ec9de5633c8ee04381b5d27c2"
+      }
+    },
+    "RTLLM/rtllm_sequence_detector": {
+      "classification": "public",
+      "level": "U",
+      "golden": "golden/verified_sequence_detector.v",
+      "top": "sequence_detector",
+      "tests": [
+        {
+          "name": "official",
+          "top": "tb_sequence_detector",
+          "files": [
+            "official.sv"
+          ],
+          "pass_regex": "Your Design Passed",
+          "fail_regex": "(?i)(\\b(error|failed|failure|fatal|timeout)\\b|Test completed with\\s+[1-9][0-9]*(?:\\s*/\\s*[0-9]+)?\\s+failures)"
+        }
+      ],
+      "sha256": {
+        "golden/verified_sequence_detector.v": "a4cc0144891bfeccffdbc9a3725b04d45d6ef3f4e07f028b750f4209b96cd965",
+        "tb/directed/official.sv": "b3f41b22003d03a835e2a37a7ee1536c2d1724a58d5021fc4864e19af86e645a"
+      }
+    },
+    "ArchXBench/divider_restoring": {
+      "classification": "public",
+      "level": "C",
+      "golden": "golden/golden.v",
+      "top": "restoring_div",
+      "tests": [
+        {
+          "name": "archxbench_reference",
+          "top": "tb_restoring_div_benchmark",
+          "files": [
+            "archxbench_tb.v"
+          ],
+          "pass_regex": "PPTBENCH DIRECTED PASS",
+          "fail_regex": "PPTBENCH DIRECTED FAIL"
+        }
+      ],
+      "sha256": {
+        "golden/golden.v": "02627e24c80ab48b5b32155171676f5f1e594fa66fae1820f63f9175312ee16e",
+        "tb/directed/archxbench_tb.v": "96ddad50f2fa028279460cf8334704a8a357fa7c9784a41e70522ecc329cf4ca"
+      }
+    },
+    "Pluto/pluto_prob144_conwaylife": {
+      "classification": "public",
+      "level": "U",
+      "golden": "golden/unopt.v",
+      "top": "unopt_model",
+      "tests": [
+        {
+          "name": "official",
+          "top": "tb",
+          "files": [
+            "official.sv",
+            "unopt.v"
+          ],
+          "pass_regex": "(?m)^0 mismatches over [1-9][0-9]* vectors\\s*$",
+          "fail_regex": "(?im)(?:^[1-9][0-9]* mismatches over|TIMEOUT|FATAL|ERROR|NO SAMPLES)"
+        }
+      ],
+      "sha256": {
+        "golden/unopt.v": "949e85b52f3353fcc8806f2b35e334acc9f36679abb8d4d6cfe4ac7ee2f52661",
+        "tb/directed/official.sv": "5d4ec3efd175a5188b1f97aeaecb4f45b95ad3d2ad84720aa6d853db29901e4c",
+        "tb/directed/unopt.v": "949e85b52f3353fcc8806f2b35e334acc9f36679abb8d4d6cfe4ac7ee2f52661"
+      }
+    },
+    "VerilogEval/verilogeval_prob153_gshare": {
+      "classification": "public",
+      "level": "U",
+      "golden": "golden/Prob153_gshare_ref.sv",
+      "top": "RefModule",
+      "tests": [
+        {
+          "name": "official",
+          "top": "tb",
+          "files": [
+            "official.sv",
+            "Prob153_gshare_ref.sv"
+          ],
+          "pass_regex": "(?m)^0 mismatches over [1-9][0-9]* vectors\\s*$",
+          "fail_regex": "(?im)(?:^[1-9][0-9]* mismatches over|TIMEOUT|FATAL|ERROR|NO SAMPLES)"
+        }
+      ],
+      "sha256": {
+        "golden/Prob153_gshare_ref.sv": "12d54877b5d0a2e71bc084cbc79c8b68363d2a739b073969f7e2221da6b38a98",
+        "tb/directed/Prob153_gshare_ref.sv": "12d54877b5d0a2e71bc084cbc79c8b68363d2a739b073969f7e2221da6b38a98",
+        "tb/directed/official.sv": "8fb4e6a217e46146bee1c9857a66250ef8d3f7b4547343aa790e1c0ec0087c68"
+      }
+    }
+  }
+}

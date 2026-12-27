@@ -360,7 +360,7 @@ function createStructure() {
     note.hidden=false;
     note.textContent='正在读取当前设计版本…';
     try {
-      const response=await fetch('/api/rtl',{signal:request.signal});
+      const response=await monitorFetch('/api/rtl',{signal:request.signal});
       if (!response.ok) throw new Error();
       const next=await response.json();
       if (loading!==request || current()!==fingerprint || latest.run_id!==next.run_id ||

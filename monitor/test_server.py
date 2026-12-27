@@ -59,6 +59,19 @@ class MonitorTests(unittest.TestCase):
     def statuses(self):
         return {node['id']: node['status'] for node in self.get()['nodes']}
 
+    def test_studio_assets_are_local_and_read_only(self):
+        code, index = self.request('/')
+        self.assertEqual(code, 200)
+        for view in (b'#canvas', b'#atlas'):
+            self.assertIn(b'href="' + view + b'"', index)
+        for path in ('/studio.css', '/studio.js', '/canvas.js', '/atlas.js', '/atlas.css', '/panorama.js'):
+            self.assertIn(path.encode(), index)
+            code, body = self.request(path)
+            self.assertEqual(code, 200)
+            self.assertNotIn(b'fetch(', body)
+        self.assertEqual(self.request('/test_studio.cjs')[0], 404)
+        self.assertFalse(self.controller.state_path.exists())
+
     def through(self, key):
         """到指定任务已完成为止，避免把整个流程的绝对步数写死。"""
         for _ in range(60):

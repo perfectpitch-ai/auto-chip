@@ -225,7 +225,7 @@ function createFileDiff({onBack}={}) {
     request = controller;
     const timer = setTimeout(()=>controller.abort(),20000);
     try {
-      const response = await fetch('/api/diffs/'+id,{signal:controller.signal});
+      const response = await monitorFetch('/api/diffs/'+id,{signal:controller.signal});
       const payload = await response.json();
       if (request !== controller) return;
       if (!response.ok) {

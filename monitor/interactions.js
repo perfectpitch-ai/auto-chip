@@ -52,7 +52,7 @@ function createInbox() {
     if (feed && feed.run_id === latest.run_id && feed.updated === latest.updated && !feed.preparing) return;
     pending = true;
     try {
-      const response = await fetch('/api/interactions', {signal:AbortSignal.timeout(12000)});
+      const response = await monitorFetch('/api/interactions', {signal:AbortSignal.timeout(12000)});
       if (!response.ok) throw new Error();
       const next = await response.json();
       if (next.run_id !== latest.run_id || next.updated !== latest.updated) return;

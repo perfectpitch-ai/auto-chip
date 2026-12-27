@@ -126,6 +126,28 @@ function createQuality() {
     return container;
   }
 
+  function externalScore(q) {
+    const result = q.external_score;
+    if (!result && !q.scores_unmatched) return document.createDocumentFragment();
+    const box = el('section','blindspot panel');
+    box.dataset.tone = !result ? 'muted' : result.status==='pass' ? 'mint' : 'amber';
+    const detail = el('div','blind-info');
+    box.append(detail);
+    if (!result) {
+      detail.append(el('h2','','独立外测 · 未匹配'),
+        el('p','soft-note','报告中没有与本次运行、题面和冻结工程一致的成绩。'));
+      return box;
+    }
+    const label = {pass:'全部通过',mismatch:'输出不符',interface:'接口不符',compile:'编译失败',
+      runtime:'运行异常',timeout:'超时',incomplete:'证据不完整'}[result.status];
+    detail.append(el('h2','','独立外测 · 第 '+result.case+' 题 · '+label),
+      el('p','soft-note','评分器 '+result.grader+' · 仅核对外部端口行为，原验收结论保持不变。'));
+    const meter = el('div','q-bench');
+    meter.append(el('span','','RTL 得分'),el('strong','',fmt(result.score)+' / 100'));
+    box.append(meter);
+    return box;
+  }
+
   function benchmark(q) {
     const internal = !q.benchmark && q.review?.mutation;
     const b = q.benchmark || internal;
@@ -151,6 +173,8 @@ function createQuality() {
       '在冻结版 RTL 副本中注入故障，检验测试台的检测能力。') +
       (risk ? '漏检不代表原 RTL 存在缺陷。' : '结论仅适用于本次样本。') +
       (invalid ? '无效 '+b.invalid+' 项，异常 '+b.errors+' 项，均未计为检出。' : '') +
+      (b.wrong_checker ? '其中 '+b.wrong_checker+' 项由其他检查器报错，按目标检查器漏检计。' : '') +
+      (q.benchmark_unmatched ? '外部实验与冻结版本不匹配，未纳入统计。' : '') +
       (b.excluded ? '另有 '+b.excluded+' 项未计入。' : '')));
     const meter = el('div','blind-meter');
     const row = el('div','q-bench');
@@ -325,7 +349,7 @@ function createQuality() {
       (scope.pairs != null ? '　'+scope.configs+' 个配置 · '+scope.seeds+' 个种子' : '')),
       link('Block验收报告.md','查看验收报告'));
     if (latest.flow==='hierarchical') heading.append(link('分层集成报告.md','查看分层集成报告'));
-    body.replaceChildren(heading,benchmark(report),summaryRow(report),grid);
+    body.replaceChildren(heading,externalScore(report),benchmark(report),summaryRow(report),grid);
     body.querySelector('.q-items').scrollTop = scroll;
   }
   return {draw,notice};

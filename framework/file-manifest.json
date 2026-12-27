@@ -59,8 +59,8 @@
     {
       "path": "benchmark.py",
       "type": "support",
-      "sha256": "00172182153b5db939281db23664a236e89c9aaad8d119867d9e2db4dac99c3b",
-      "bytes": 10699
+      "sha256": "b7d2a025628ee414c46ad2c80ac2107e84e3c371fb5e734367f9db402ea625af",
+      "bytes": 12294
     },
     {
       "path": "capabilities/__init__.py",
@@ -1067,8 +1067,8 @@
     {
       "path": "tests/test_assurance.py",
       "type": "test",
-      "sha256": "0621a36ff8e969c902afde066c718525320161180a125be5227eeb5f9dd14dcd",
-      "bytes": 18781
+      "sha256": "049e62eb540ede861e97a929c17487eb93e74d4d8fb12e8785c9e4eeff32497e",
+      "bytes": 20961
     },
     {
       "path": "tests/test_author_compile.py",
@@ -1447,13 +1447,13 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "f47a9c54ae69d471630d49dd447cfbefd0d843cc35ef93da190199b031fd9734",
-        "bytes": 5026
+        "sha256": "27f2ce8036c7257a9a2ab78c3ff3b3d126e9dec8d3036381aad2e6e0fceeb902",
+        "bytes": 5357
       },
       {
         "path": "GUIDE.md",
-        "sha256": "0eb5eda375f167c630b1c7c19126fdfa36c41539b5318595b76600c3284b7cf0",
-        "bytes": 116886
+        "sha256": "326e4f2ec39e3686461f3c34c41cacc95c6dfbb692fa583aea96019a4b7005d8",
+        "bytes": 120168
       },
       {
         "path": "IMPLEMENTATION.md",
@@ -1517,8 +1517,8 @@
       },
       {
         "path": "docs/assurance.md",
-        "sha256": "960cb728ef592f4e9c6eeb8e62645d730dd991b9b2d2a8423afbed0331cdd745",
-        "bytes": 14394
+        "sha256": "f093f1e4124ecd68177fec111ca451e8eafbcf71da2e60bfc3f00c0c5307786d",
+        "bytes": 15249
       },
       {
         "path": "docs/autochip-six-flows.pdf",

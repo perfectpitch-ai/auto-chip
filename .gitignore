@@ -37,3 +37,6 @@ gemini-api-key*
 .env
 .env.local
 *.log
+# 私有题包与含私有来源信息的原始清单只在授权环境使用。
+/benchmarks/rtl8/extra/11_*/
+/benchmarks/rtl8/extra/manifest.json

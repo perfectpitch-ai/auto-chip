@@ -48,37 +48,86 @@ def benchmark(state, report):
         run = state["run_id"]
         snapshot = state["acceptance"]["approved_snapshot"]
         base = state["baseline"]
-        if not (state["status"] == "COMPLETE" and snapshot and state["approved_snapshot"]["hash"] == snapshot
+        if not (state["status"] == "COMPLETE" and state["acceptance"]["acceptance_status"] == "PASS"
+                and snapshot and state["approved_snapshot"]["hash"] == snapshot
                 and report["assessment_only"] is True and report["mode"] == "single"
                 and report["frozen"] == [snapshot] and report["inputs"] == base["inputs"]
-                and report["scope"] == base["scope_sha"]):
+                and report["scope"] == base.get("scope_sha")):
             return None
         pair, = report["pairs"]
         records = report["mutations"]
         if pair["status"] != "PASS" or not records or len(records) > 4096:
             return None
         for row in [pair, *records]:
+            # Older reports omitted the binding only on excluded, unexecuted equivalent mutations.
+            if row.get("status") == "EQUIVALENT" and "design" not in row and "verification" not in row:
+                continue
             if row["design"] != run or row["verification"] != run:
                 return None
+        if any(r["status"] not in ("DETECTED", "SURVIVED", "WRONG_CHECKER", "EQUIVALENT", "INCONCLUSIVE")
+               for r in records):
+            return None
         detected = sum(r["status"] == "DETECTED" for r in records)
-        missed = [r["mutation"] for r in records if r["status"] == "SURVIVED"]
+        missed = [r["mutation"] for r in records if r["status"] in ("SURVIVED", "WRONG_CHECKER")]
         total = detected + len(missed)
         if (total != report["evaluable"] or detected != report["detected"]
                 or len({r["mutation"] for r in records}) != len(records)
                 or not all(re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", k) for k in missed)):
             return None
-        return dict(total=total, detected=detected, missed=missed, excluded=len(records) - total)
+        result = dict(total=total, detected=detected, missed=missed, excluded=len(records) - total)
+        wrong = sum(r["status"] == "WRONG_CHECKER" for r in records)
+        if wrong:
+            result["wrong_checker"] = wrong
+        return result
     except ERRORS:
         return None
 
 
-def load_report(path):
+def external_score(state, report):
+    """Select one frozen RTL8 result. Never serve traces, source names or other Blocks' scores."""
+    if report is None:
+        return None
+    try:
+        run = state["run_id"]
+        receipt = state["acceptance"]
+        frozen = state["approved_snapshot"]
+        if (report["mode"] != "score" or state["status"] != "COMPLETE" or not run
+                or not frozen["hash"] or frozen["hash"] != receipt["approved_snapshot"]
+                or frozen["run_id"] != run or receipt["run_id"] != run
+                or not re.fullmatch("[0-9a-f]{64}", report["suite"])):
+            return None
+        row, = [r for r in report["cases"] if r["harness"].get("run_id") == run]
+        h = row["harness"]
+        sources = h["sources"]
+        if (h["spec_verified"] is not True or h["approved_snapshot"] != frozen["hash"]
+                or h["flow"] != state["flow"] or h["acceptance"] != receipt["acceptance_status"]
+                or h["workflow_id"] != state.get("workflow_id", state["flow"])
+                or state["baseline"]["inputs"] != {"spec": row["spec_hash"]} or state["baseline"].get("input_images")
+                or not sources or any(frozen["artifacts"]["engineering/design/" + name]["sha256"] != digest
+                                     for name, digest in sources.items())):
+            return None
+        status, score = row["status"], row["score"]
+        if (status not in ("pass", "mismatch", "interface", "compile", "runtime", "timeout", "incomplete")
+                or type(score) not in (int, float) or not 0 <= score <= 100 or status == "pass" and score != 100
+                or not re.fullmatch(r"[0-9]{2}_[A-Za-z0-9_]+", row["name"])):
+            return None
+        return dict(case=row["name"][:2], status=status, score=score, grader=report["suite"][:12])
+    except ERRORS:
+        return None
+
+
+def load_report(path, *, scores=False):
     if not path:
         return None
     if not path.is_file() or path.is_symlink():
-        raise ValueError("--benchmark 需要指向独立实验的 report.json 文件")
+        raise ValueError("请指定独立实验或外测报告的普通 JSON 文件")
+    limit = (16 if scores else 2) * 1024 * 1024
     with path.open("rb") as f:
-        report = json.loads(f.read(2 * 1024 * 1024))
-    if not isinstance(report, dict):
-        raise ValueError("无效的独立实验报告")
+        raw = f.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("外部报告过大")
+        report = json.loads(raw)
+    if not isinstance(report, dict) or (scores and (report.get("mode") != "score"
+            or not isinstance(report.get("cases"), list))):
+        raise ValueError("请选择与参数对应的报告。--scores 只接受 score 生成的 scores.json")
     return report
