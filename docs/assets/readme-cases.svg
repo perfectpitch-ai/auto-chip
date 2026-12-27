@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="385" viewBox="0 0 1080 385" role="img" aria-labelledby="t d">
+<title id="t">设计质量与协作方式如何评估？</title><desc id="d">交付、专项分析和协作实验有各自的研究对象与评价依据，设计通过验收不等于某种组织方式更优。</desc>
+<rect x="0" y="0" width="1080" height="385" rx="16" fill="#F6F9FD" stroke="none" stroke-width="1"/>
+<rect x="30" y="24" width="48" height="36" rx="6" fill="#006B61" stroke="none" stroke-width="1"/>
+<text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#FFFFFF" text-anchor="middle">04</text>
+<text x="96" y="52" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700" fill="#132D44" text-anchor="start">设计质量与协作方式如何评估？</text>
+<path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#006B61" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="939" cy="47" r="3.5" fill="#006B61"/>
+<text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#48627A" text-anchor="end">AUTO-CHIP</text>
+<path d="M32 81 H1048" fill="none" stroke="#CEDBE7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="52" y="122" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="600" fill="#48627A" text-anchor="start">评价对象</text>
+<text x="296" y="122" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="600" fill="#48627A" text-anchor="start">核心问题</text>
+<text x="742" y="122" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="600" fill="#48627A" text-anchor="start">判断依据</text>
+<rect x="32" y="141" width="1016" height="64" rx="8" fill="#FFFFFF" stroke="#D9E3ED" stroke-width="1"/>
+<rect x="32" y="141" width="213" height="64" rx="8" fill="#D8F2EC" stroke="none" stroke-width="1"/>
+<text x="138" y="181" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#006B61" text-anchor="middle">模块交付</text>
+<text x="296" y="181" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">这版设计满足了哪些要求？</text>
+<text x="742" y="181" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">规格与独立验证结果</text>
+<rect x="32" y="217" width="1016" height="64" rx="8" fill="#FFFFFF" stroke="#D9E3ED" stroke-width="1"/>
+<rect x="32" y="217" width="213" height="64" rx="8" fill="#DFEDFF" stroke="none" stroke-width="1"/>
+<text x="138" y="257" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#135AA1" text-anchor="middle">专项分析</text>
+<text x="296" y="257" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">某项改动带来了什么收益？</text>
+<text x="742" y="257" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">相同条件下的性能与代价</text>
+<rect x="32" y="293" width="1016" height="64" rx="8" fill="#FFFFFF" stroke="#D9E3ED" stroke-width="1"/>
+<rect x="32" y="293" width="213" height="64" rx="8" fill="#EEE7FC" stroke="none" stroke-width="1"/>
+<text x="138" y="333" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#6846A6" text-anchor="middle">协作实验</text>
+<text x="296" y="333" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">怎样分工更容易发现问题？</text>
+<text x="742" y="333" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">同一任务下的漏检、返修与成本</text>
+</svg>

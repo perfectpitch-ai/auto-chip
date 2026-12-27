@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="419" viewBox="0 0 1080 419" role="img" aria-labelledby="t d">
+<title id="t">三层架构，分离组织方式、工程规则与事实</title><desc id="d">团队在上层改变协作方式，中层复用专业能力和验收规则，底层独立记录工作条件和结果。</desc>
+<rect x="0" y="0" width="1080" height="419" rx="16" fill="#F6F9FD" stroke="none" stroke-width="1"/>
+<rect x="30" y="24" width="48" height="36" rx="6" fill="#006B61" stroke="none" stroke-width="1"/>
+<text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#FFFFFF" text-anchor="middle">02</text>
+<text x="96" y="52" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700" fill="#132D44" text-anchor="start">三层架构，分离组织方式、工程规则与事实</text>
+<path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#006B61" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="939" cy="47" r="3.5" fill="#006B61"/>
+<text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#48627A" text-anchor="end">AUTO-CHIP</text>
+<path d="M32 81 H1048" fill="none" stroke="#CEDBE7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="32" y="104" width="1016" height="89" rx="11" fill="#D8F2EC" stroke="none" stroke-width="1"/>
+<rect x="52" y="123" width="59" height="51" rx="8" fill="#006B61" stroke="none" stroke-width="1"/>
+<text x="81.5" y="157" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#FFFFFF" text-anchor="middle">L3</text>
+<text x="132" y="157" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#006B61" text-anchor="start">工作流层</text>
+<path d="M325 121 v55" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="355" y="157" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="600" fill="#006B61" text-anchor="start">组织方式</text>
+<text x="555" y="140" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">团队如何分工与决策？</text>
+<text x="555" y="172" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">划分职责，安排协作与独立审查</text>
+<rect x="32" y="206" width="1016" height="89" rx="11" fill="#DFEDFF" stroke="none" stroke-width="1"/>
+<rect x="52" y="225" width="59" height="51" rx="8" fill="#135AA1" stroke="none" stroke-width="1"/>
+<text x="81.5" y="259" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#FFFFFF" text-anchor="middle">L2</text>
+<text x="132" y="259" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#135AA1" text-anchor="start">引擎与能力层</text>
+<path d="M325 223 v55" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="355" y="259" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="600" fill="#135AA1" text-anchor="start">工程规则</text>
+<text x="555" y="242" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">什么依据足以支持结论？</text>
+<text x="555" y="274" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">复用专业方法，维持共同的验收标准</text>
+<rect x="32" y="308" width="1016" height="89" rx="11" fill="#EEE7FC" stroke="none" stroke-width="1"/>
+<rect x="52" y="327" width="59" height="51" rx="8" fill="#6846A6" stroke="none" stroke-width="1"/>
+<text x="81.5" y="361" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#FFFFFF" text-anchor="middle">L1</text>
+<text x="132" y="361" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#6846A6" text-anchor="start">执行与存储层</text>
+<path d="M325 325 v55" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="355" y="361" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="600" fill="#6846A6" text-anchor="start">工程事实</text>
+<text x="555" y="344" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#132D44" text-anchor="start">当时的条件和结果是什么？</text>
+<text x="555" y="376" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#48627A" text-anchor="start">执行工作，保留可供复核的原始记录</text>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="455" viewBox="0 0 1080 455" role="img" aria-labelledby="t d">
+<title id="t">从模块目标到交付，谁做哪些决定？</title><desc id="d">工程负责人确定目标并裁决取舍，专业角色独立提出和检验方案，框架根据工程事实核对验收条件。</desc>
+<rect x="0" y="0" width="1080" height="455" rx="16" fill="#102539" stroke="none" stroke-width="1"/>
+<rect x="30" y="24" width="48" height="36" rx="6" fill="#62E6C4" stroke="none" stroke-width="1"/>
+<text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#102539" text-anchor="middle">01</text>
+<text x="96" y="52" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="start">从模块目标到交付，谁做哪些决定？</text>
+<path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="939" cy="47" r="3.5" fill="#62E6C4"/>
+<text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#D3E4F4" text-anchor="end">AUTO-CHIP</text>
+<path d="M32 81 H1048" fill="none" stroke="#314A60" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="32" y="107" width="240" height="310" rx="14" fill="#17354C" stroke="none" stroke-width="1"/>
+<text x="152" y="164" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700" fill="#80C6FF" text-anchor="middle">工程负责人</text>
+<text x="152" y="214" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="400" fill="#FFFFFF" text-anchor="middle">定义目标</text>
+<text x="152" y="255" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="400" fill="#FFFFFF" text-anchor="middle">明确约束</text>
+<text x="152" y="296" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="400" fill="#FFFFFF" text-anchor="middle">权衡代价</text>
+<path d="M64 330 H240" fill="none" stroke="#314A60" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="152" y="377" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#D3E4F4" text-anchor="middle">保留最终决策权</text>
+<path d="M273 201 L453 201" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M458 201 L448 206 L448 196 Z" fill="#62E6C4" stroke="#62E6C4" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="365" y="182" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="600" fill="#62E6C4" text-anchor="middle">目标与边界</text>
+<path d="M458 323 L278 323" fill="none" stroke="#80C6FF" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M273 323 L283 318 L283 328 Z" fill="#80C6FF" stroke="#80C6FF" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="365" y="303" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="600" fill="#80C6FF" text-anchor="middle">待裁决的取舍</text>
+<rect x="460" y="107" width="588" height="310" rx="14" fill="#0C1D2E" stroke="#314A60" stroke-width="1.5"/>
+<text x="754" y="148" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#FFFFFF" text-anchor="middle">Auto-Chip</text>
+<rect x="483" y="172" width="174" height="110" rx="9" fill="#133D43" stroke="none" stroke-width="1"/>
+<text x="570" y="213" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#62E6C4" text-anchor="middle">设计</text>
+<text x="570" y="254" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#FFFFFF" text-anchor="middle">提出方案</text>
+<path d="M570 283 V310" fill="none" stroke="#62E6C4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="570" cy="310" r="3.5" fill="#62E6C4"/>
+<rect x="667" y="172" width="174" height="110" rx="9" fill="#133D43" stroke="none" stroke-width="1"/>
+<text x="754" y="213" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#62E6C4" text-anchor="middle">验证</text>
+<text x="754" y="254" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#FFFFFF" text-anchor="middle">寻找反例</text>
+<path d="M754 283 V310" fill="none" stroke="#62E6C4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="754" cy="310" r="3.5" fill="#62E6C4"/>
+<rect x="851" y="172" width="174" height="110" rx="9" fill="#133D43" stroke="none" stroke-width="1"/>
+<text x="938" y="213" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#62E6C4" text-anchor="middle">评审</text>
+<text x="938" y="254" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#FFFFFF" text-anchor="middle">审视假设</text>
+<path d="M938 283 V310" fill="none" stroke="#62E6C4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="938" cy="310" r="3.5" fill="#62E6C4"/>
+<rect x="483" y="310" width="542" height="84" rx="9" fill="#1B3553" stroke="none" stroke-width="1"/>
+<text x="754" y="346" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#80C6FF" text-anchor="middle">框架核对工程证据</text>
+<text x="754" y="377" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#D3E4F4" text-anchor="middle">明确哪些要求已满足，哪些仍有疑问</text>
+</svg>

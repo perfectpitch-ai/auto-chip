@@ -1429,13 +1429,19 @@
     "root": "..",
     "manuals": [
       "README.md",
+      "GUIDE.md",
       "IMPLEMENTATION.md"
     ],
     "files": [
       {
         "path": "README.md",
-        "sha256": "df9540c97ef0155c4ccd36570bb2adfc801357a826d08e8d9bbf0053a4f81940",
-        "bytes": 119832
+        "sha256": "bc37ab21deef25fbb220c85d08353b59b760d5c1f568da2e7c3b8b8463d33640",
+        "bytes": 4739
+      },
+      {
+        "path": "GUIDE.md",
+        "sha256": "16f3271b9c7babe948f971acd40fdea9ce74048a1826b915d23a1d64a79563c3",
+        "bytes": 119890
       },
       {
         "path": "IMPLEMENTATION.md",
@@ -1461,6 +1467,26 @@
         "path": "docs/assets/execution-flow.svg",
         "sha256": "49718ca271f10c6891ff052d92fd7e467e130e74091bada6e7d4607b8caabacb",
         "bytes": 24703
+      },
+      {
+        "path": "docs/assets/readme-architecture.svg",
+        "sha256": "2e62c21072e0ced756db5c62fecee108bae28cdda567aec051cfb1eac158831c",
+        "bytes": 5353
+      },
+      {
+        "path": "docs/assets/readme-cases.svg",
+        "sha256": "1216cb9cccba3f4e50ca6afa8eab4004cf9dd1937d7be74c80f02d8105068a20",
+        "bytes": 4407
+      },
+      {
+        "path": "docs/assets/readme-collab.svg",
+        "sha256": "a5190e021ad45a6d3decf320866e4b8f5fc384d7ba35229e03ca5f97e47f1959",
+        "bytes": 6262
+      },
+      {
+        "path": "docs/assets/readme-flows.svg",
+        "sha256": "960cef3445fed02b767a85d9a456825a32622d870684da19f1467e50d0dd4927",
+        "bytes": 5810
       },
       {
         "path": "docs/assets/script-calls.png",
