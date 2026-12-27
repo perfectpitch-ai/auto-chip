@@ -1,6 +1,6 @@
 {
   "framework_version": "0.3.0",
-  "core_script_count": 72,
+  "core_script_count": 74,
   "files": [
     {
       "path": "AGENTS.md",
@@ -23,14 +23,14 @@
     {
       "path": "adapters/README.md",
       "type": "support",
-      "sha256": "cbad590edd5c4763280f1752befe5c6a9307d6523cf9c288e964cfd67b03815e",
-      "bytes": 10482
+      "sha256": "b0a637bd222aa7054686a9a6ab1d5d16a53c6d90ed79b5d6be2f54046d3cf4de",
+      "bytes": 11489
     },
     {
       "path": "adapters/vcs_adapter.py",
       "type": "adapter",
-      "sha256": "2723d1964617bf6cf86966a7c63e8283abd407800e6848b06966d608b8030254",
-      "bytes": 25747
+      "sha256": "320b0aebb3bb47e349ea0e23bdd3e65c702dd85bbbaaff920ca20ba9d66353c8",
+      "bytes": 25954
     },
     {
       "path": "base-launch.yaml",
@@ -89,8 +89,8 @@
     {
       "path": "capabilities/agents/agent_runner.py",
       "type": "script",
-      "sha256": "56823ae97cd8c307e354527f9280cd8fab6f33080fa01f477d8c3de721cb4253",
-      "bytes": 33910
+      "sha256": "f1e71ad6cf30e96d6e584e30c857977d9420061371f14f31e528c3b7411f63bf",
+      "bytes": 34136
     },
     {
       "path": "capabilities/agents/collab_channel.py",
@@ -131,8 +131,8 @@
     {
       "path": "capabilities/artifacts.py",
       "type": "script",
-      "sha256": "7659ce407102e1b4e90e43ee06cf300e0e69d2c16f5b231682fc04a9aef94229",
-      "bytes": 57289
+      "sha256": "2f58ad35f60158e2d4a30bf987a6fc84fc06fd58f8a78de13ec46ee736759667",
+      "bytes": 58280
     },
     {
       "path": "capabilities/config_yaml.py",
@@ -145,6 +145,12 @@
       "type": "support",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "bytes": 0
+    },
+    {
+      "path": "capabilities/eda/author_compile.py",
+      "type": "script",
+      "sha256": "159a2036a1332089d1279a3ca4ced0cd36134cf2410afa458ef045fa269f05ca",
+      "bytes": 9114
     },
     {
       "path": "capabilities/eda/eda_runner.py",
@@ -581,8 +587,8 @@
     {
       "path": "plugins/runtime_worker.py",
       "type": "script",
-      "sha256": "b7432827095060368de363ffc8658bddd2639da9245413ccb9f371d119064997",
-      "bytes": 5626
+      "sha256": "628bd4fd81c96745addefa9a1affdaa3de44d7598ea03b0431171920750314a2",
+      "bytes": 6288
     },
     {
       "path": "requirements.txt",
@@ -1041,6 +1047,12 @@
       "bytes": 18781
     },
     {
+      "path": "tests/test_author_compile.py",
+      "type": "test",
+      "sha256": "0c1989f4faa3bcb67bcb53722ef35f209beb1b0ec6cb6ad8f18f799c3725b2d2",
+      "bytes": 8825
+    },
+    {
       "path": "tests/test_base_server.py",
       "type": "test",
       "sha256": "2b7f03aed0b36d85272b9b69411e58b0ca9650d30b4a01c7e39936dd9dbb0708",
@@ -1369,6 +1381,12 @@
       "type": "script",
       "sha256": "4ae0de5c01328ff93e1cfb6dfd13ef58d6ec3965adca6e8034e40df6c0d211bc",
       "bytes": 4307
+    },
+    {
+      "path": "tools/vcs_check.py",
+      "type": "script",
+      "sha256": "8b6094d0e549ff4076990b475411364cf61162ce74612d76ed8122172cf9b344",
+      "bytes": 1647
     },
     {
       "path": "workflows/README.md",

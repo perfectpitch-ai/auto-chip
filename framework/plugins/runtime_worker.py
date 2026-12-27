@@ -90,6 +90,16 @@ def dispatch(kind, request):
         raise a.NeedsHuman("作业与当前派发的任务不匹配")
     if kind == "agent" and task["kind"] in ("agent", "review") and key["slot"] == "agent":
         return _agent(block, Path(os.environ["HARNESS_BASE_OWNER"]).resolve(), state, task, request["payload"], request["bundle"])
+    if kind == "eda" and task["kind"] == "agent":
+        from capabilities.eda import author_compile
+        slot = key["slot"]
+        if not author_compile.side_for(state, task) or slot not in author_compile.SLOTS:
+            raise a.NeedsHuman("作业类型与授权任务不匹配")
+        check_workspace(block, state, task, framework=FRAMEWORK)
+        root = eda_runner.workspace(block, state, task) / slot
+        files = _input(block, root/"job/job.json", request["payload"])
+        bundle.verify(block, {"job": root/"job", "source": root/"source"}, request["bundle"])
+        return author_compile.execute_prepared(block, state, task, slot, files)
     if kind == "eda" and task["kind"] == "eda" and task["id"] in ("3.3", "3.4", "3.mutation"):
         return _eda(block, state, task, key["slot"], request["payload"], request["bundle"])
     raise a.NeedsHuman("作业类型与授权任务不匹配")

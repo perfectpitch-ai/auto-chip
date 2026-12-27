@@ -124,13 +124,7 @@ def expand_design(config, files):
                 dut_modules=requested + [m for m in modules if m not in requested])
 
 
-def project(source, dest):
-    """Stage plain HDL under generated names. No project shell, make, flags or filelists."""
-    root = source / "engineering"
-    manifest = root / "verification/vcs.json"
-    if root.is_symlink() or manifest.parent.is_symlink():
-        raise ValueError("invalid engineering directory")
-    config = read(manifest)
+def validate_manifest(config):
     if not isinstance(config, dict) or set(config) - {"top", "sources", "config", "seed", "dut_modules", "config_tops"}:
         raise ValueError("unsupported vcs.json fields")
     if not re.fullmatch(MODULE, config["top"]):
@@ -153,6 +147,32 @@ def project(source, dest):
     names = config["sources"]
     if not isinstance(names, list) or not names or len(set(names)) != len(names):
         raise ValueError("expected a nonempty list of unique sources")
+    for name in names:
+        if name == DESIGN_SET:
+            continue
+        if not re.fullmatch(r"(?:design|verification)/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*"
+                            r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sv|v)", name):
+            raise ValueError("invalid source path or extension")
+
+
+def validate_hdl(name, raw):
+    # Restrict this initial profile to self-contained HDL. The external
+    # simulator still needs the isolated EDA runtime, even with this filter.
+    if not raw.strip() or re.search(
+            rb'\x00|\$system\b|\$fopen\b|"DPI|\x60(?!(?:timescale|default_nettype|resetall|ifdef|ifndef|else|endif)\b)',
+            raw, re.I):
+        raise ValueError("empty input or unsupported HDL directive, DPI or system task: " + name)
+
+
+def project(source, dest):
+    """Stage plain HDL under generated names. No project shell, make, flags or filelists."""
+    root = source / "engineering"
+    manifest = root / "verification/vcs.json"
+    if root.is_symlink() or manifest.parent.is_symlink():
+        raise ValueError("invalid engineering directory")
+    config = read(manifest)
+    validate_manifest(config)
+    names = config["sources"]
     original = config
     if DESIGN_SET in names:
         design = root / "design"
@@ -162,19 +182,11 @@ def project(source, dest):
         names = config["sources"]
     hashes, staged = {}, []
     for index, name in enumerate(names):
-        if not re.fullmatch(r"(?:design|verification)/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*"
-                            r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sv|v)", name):
-            raise ValueError("invalid source path or extension")
         path = root / name
         if path.resolve() != path:
             raise ValueError("source path contains a link")
         raw = regular(path).read_bytes()
-        # Restrict this initial profile to self-contained HDL. The external
-        # simulator still needs the isolated EDA runtime, even with this filter.
-        if not raw.strip() or re.search(
-                rb'\x00|\$system\b|\$fopen\b|"DPI|\x60(?!(?:timescale|default_nettype|resetall|ifdef|ifndef|else|endif)\b)',
-                raw, re.I):
-            raise ValueError("empty input or unsupported HDL directive, DPI or system task: " + name)
+        validate_hdl(name, raw)
         hashes[name] = hashlib.sha256(raw).hexdigest()
         local = f"src_{index:04d}{path.suffix}"
         if dest:

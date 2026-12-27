@@ -271,13 +271,15 @@ def run(block, framework, state, task, *, authorize, owner=None):
     try:
         from capabilities.runtime import current
         runtime = current(block, state)
-        if runtime is None:
-            record = execute_prepared(state, config, key, record_path, base, outbox, scope)
-        else:
-            # RPC 中没有凭据、宿主路径或可执行的命令。worker 在宿主重新核对基线后取密钥。
-            payload = {"input_sha256": digest((base/"input/task.json").read_bytes())}
-            from plugins.bundle import files
-            record = runtime.execute(task, "agent", "agent", payload, files(block, {"input": base/"input"}))
+        from capabilities.eda import author_compile
+        with author_compile.relay(block, state, task):
+            if runtime is None:
+                record = execute_prepared(state, config, key, record_path, base, outbox, scope)
+            else:
+                # RPC 中没有凭据、宿主路径或可执行的命令。worker 在宿主重新核对基线后取密钥。
+                payload = {"input_sha256": digest((base/"input/task.json").read_bytes())}
+                from plugins.bundle import files
+                record = runtime.execute(task, "agent", "agent", payload, files(block, {"input": base/"input"}))
     except (HarnessError, OSError, ValueError):
         task["model_audit"]["error"] = "job_not_completed"
         raise
@@ -558,7 +560,8 @@ def _collect(ctx, task, packet, outbox):
     from capabilities import agent_report
     if task_basis(ctx.state,task)!=task['basis_hash']:
         raise HarnessError('任务执行期间依赖改变，拒绝接收过期提交')
-    record=collect(ctx.block,ctx.framework,ctx.state,task,packet,outbox)
+    from capabilities.eda import author_compile
+    record = collect(ctx.block, ctx.framework, ctx.state, task, packet, outbox, before_lock=author_compile.require)
     task['record']=record
     task['outcome']=agent_report(ctx.state, task, record)['code']
     ctx.publish(task,record['artifacts'])

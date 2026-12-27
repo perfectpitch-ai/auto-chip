@@ -635,6 +635,17 @@ def prepare(block, framework, state, task):
     instructions += "\n" + safe_file(framework, role_file).read_text()
     instructions += _rtl_instructions(framework, task)
     instructions += _vcs_instructions(state, task)
+    from capabilities.eda import author_compile
+    side = author_compile.side_for(state, task)
+    if side:
+        atomic_write(input_dir / 'vcs_check.py', safe_file(framework, 'tools/vcs_check.py').read_bytes())
+        instructions += f"""
+### 发布前必须通过本侧 VCS 编译
+首次实现和每轮修复都把本侧完整交付文件放入 /outbox/engineering/{side}/，提交前执行 python3 /input/vcs_check.py。
+只分析本侧代码，不需要另一侧源码或临时桩。若报错，按错误码和行号一次修完同类问题，再执行一次。
+每次任务最多检查两个版本。通过后保持源码与清单不变，才可提交 COMPLETE 并声明就绪。仍失败或环境不可用时提交 BLOCKED 并写明原因。
+仅讨论、尚未交付的 ready=false 可暂缓检查。预编译不运行仿真，不能代替汇合后的构建、自检和回归。
+"""
     if '2.criteria' in state.get('tasks', {}):
         from capabilities.verification.scenario_mapping import instructions as assurance_instructions
         instructions += assurance_instructions(state, task)
@@ -819,7 +830,7 @@ def check_contract(name, value, framework, block, state):
                 raise HarnessError("观测提案不对应当前请求")
 
 
-def collect(block, framework, state, task, packet, outbox):
+def collect(block, framework, state, task, packet, outbox, *, before_lock=None):
     packet = _submission_packet(task, packet)
     validate(packet, submission_schema(framework, task))
     for key, expected in (("task_id", task["id"]), ("role_id", task["role"]), ("attempt", task["attempt"]), ("basis_hash", task["basis_hash"])):
@@ -881,6 +892,8 @@ def collect(block, framework, state, task, packet, outbox):
         for pattern in patterns:
             if not any(fnmatch.fnmatchcase(name, pattern) for name in entries):
                 raise HarnessError("缺少必须产物: " + pattern)
+        if before_lock:
+            before_lock(block, state, task, entries)
     submission_hash = store.put(json.dumps(packet, ensure_ascii=False, sort_keys=True))
     # 每次尝试独立路径，已有锁定提交只允许完全一致的幂等重放。
     target = task_directory(block, state, task)
