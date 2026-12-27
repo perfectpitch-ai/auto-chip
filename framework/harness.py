@@ -7,6 +7,7 @@
 import argparse
 from contextlib import nullcontext
 import json
+import sqlite3
 from pathlib import Path
 import sys
 
@@ -15,12 +16,82 @@ from capabilities.artifacts import clean, inventory, input_scope, read_inputs, r
 from capabilities.artifacts import HarnessError, NeedsHuman, configs, lock, now, read_json, write_json
 from capabilities.agents import agent_runner
 from capabilities.eda import eda_runner
-from capabilities import scope
+from capabilities import scope, evidence
 from engine import driver
 from engine.controller import CLI_PROFILES, Controller
 from engine.recipes import ids, profile
+from engine import cases, strategies
+from plugins import catalog
 
 FRAMEWORK=Path(__file__).resolve().parent
+
+
+def workflows(selected=None):
+    from engine.scheduler import Workflow
+    from capabilities.methods import cards
+    blocks = ids(FRAMEWORK)
+    trials = strategies.library(FRAMEWORK)
+    extra = cases.ids(FRAMEWORK)
+    if selected in blocks:
+        flow = Workflow(selected, framework=FRAMEWORK)
+        return dict(mode='run', workflow_id=selected, phases=flow.phases, repair_from=flow.repair_from,
+                    tasks={k: dict(role=v['role'], deps=v['deps'], purpose=v['purpose'])
+                           for k, v in flow.tasks.items()})
+    if selected:
+        doc = cases.recipe(selected, FRAMEWORK)
+        pins = {p: catalog.load(p, FRAMEWORK).digest for p in doc.get('plugins', [])}
+        return dict(doc, workflow_id=selected, mode='trial' if selected in trials else 'case', pins=pins)
+    rows = []
+    for name in extra:
+        mode = 'trial' if name in trials else 'case'
+        try:
+            doc = cases.recipe(name, FRAMEWORK)
+            for plugin in doc.get('plugins', []):
+                catalog.load(plugin, FRAMEWORK)
+        except (HarnessError, OSError, ValueError) as exc:
+            rows.append(dict(flow=name, mode=mode, problems=[str(exc)]))
+            continue
+        rows.append(dict(flow=name, mode=mode, question=doc['question'], patterns=doc['patterns'],
+                         plugins=doc.get('plugins', []), max_rounds=doc['max_rounds'], problems=[]))
+    return dict(run=blocks, cases=rows, methods=cards(FRAMEWORK))
+
+
+def follow_up(args):
+    if args.command == 'evidence':
+        block = args.block.resolve()
+        if args.rebuild:
+            if not (block/'state/state.json').is_file():
+                raise HarnessError('没有可索引的运行')
+            with lock(block):
+                evidence.rebuild(block)
+        return evidence.query(block, limit=args.limit, verify=args.verify,
+                              **{k: getattr(args, k) for k in evidence.FILTERS})
+    if args.command == 'workflows':
+        return workflows(args.flow)
+    if args.command == 'plugins':
+        if args.id:
+            bundle = catalog.load(args.id, FRAMEWORK)
+            return dict(bundle.describe(), knowledge=bundle.knowledge)
+        plugins, problems = [], {}
+        for name in catalog.names(FRAMEWORK):
+            try:
+                plugins.append(catalog.load(name, FRAMEWORK).describe())
+            except (HarnessError, OSError, ValueError) as exc:
+                problems[name] = str(exc)
+        return dict(plugins=plugins, problems=problems)
+    if args.command == 'case':
+        return cases.advance(args.flow, args.case.resolve(), block=args.block, framework=FRAMEWORK)
+    reports, seen = [], set()
+    for entry in args.trial:
+        name, _, directory = entry.partition('=')
+        if not directory or name not in strategies.library(FRAMEWORK):
+            raise HarnessError('对比项需要 策略名=运行目录')
+        path = Path(directory).resolve()
+        if path in seen:
+            raise HarnessError('每条对照记录必须使用独立目录')
+        seen.add(path)
+        reports.append(cases.advance(name, path, framework=FRAMEWORK))
+    return strategies.compare(reports)
 
 
 def doctor(block, flow=None):
@@ -75,6 +146,23 @@ def main(argv=None):
     parser.add_argument('--version',action='version',version=VERSION)
     workflows=ids(FRAMEWORK)
     sub=parser.add_subparsers(dest='command',required=True)
+    listing = sub.add_parser('workflows', help='列出工作流、策略与方法，或展开单条编排')
+    listing.add_argument('--flow')
+    plugins = sub.add_parser('plugins', help='发现插件及其版本，不启动工具')
+    plugins.add_argument('--id', help='读取指定插件的知识和入口')
+    follow = sub.add_parser('case', help='用外部回执推进专项工作流，返回就绪任务及交接合同')
+    follow.add_argument('--flow', required=True, help='选择 workflows 列表中的 cases 项，专项结果不签核 Block')
+    follow.add_argument('--case', required=True, type=Path, help='含 case.yaml 的独立目录')
+    follow.add_argument('--block', type=Path, help='只读引用已冻结的 Block 文件')
+    compare = sub.add_parser('compare', help='以相同输入、保留集、判据和插件版本比较协作策略')
+    compare.add_argument('--trial', action='append', required=True, metavar='FLOW=DIR')
+    index = sub.add_parser('evidence', help='按运行、任务、工具或摘要检索历史，支持校验和重建')
+    index.add_argument('--block', required=True, type=Path)
+    for key in evidence.FILTERS:
+        index.add_argument('--'+key.replace('_','-'), type=int if key in ('epoch','attempt','seed') else str)
+    index.add_argument('--verify', action='store_true', help='按 SHA-256 复核命中行所指的原始对象')
+    index.add_argument('--rebuild', action='store_true', help='从检查点原子重建派生索引')
+    index.add_argument('--limit', type=int, default=50)
     for name in ('init','doctor','status','run','pause','resume','archive','isolation-probe','scope-draft','add-seeds'):
         command=sub.add_parser(name)
         command.add_argument('--block',required=True,type=Path,help='独立 Block 工作区路径')
@@ -92,9 +180,8 @@ def main(argv=None):
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
         if name=='run':
             command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
-            command.add_argument('--until-stage',choices=['1','2'],help='1 在输入通过时返回，2 在 hierarchical 子线全部通过、collab 双方 Ready、dual 对齐或 classic 终检后返回')
+            command.add_argument('--until-stage',choices=['1','2'],help='1 在输入通过时返回，2 在 collab 双方 Ready 或 classic 终检后返回')
         if name=='resume':
-            command.add_argument('--unit',help='hierarchical 恢复指定子模块，其余子线保留检查点')
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
             command.add_argument('--upgrade-reviews-from', type=Path, metavar='OLD_FRAMEWORK',
@@ -108,6 +195,10 @@ def main(argv=None):
         if name=='archive':command.add_argument('--apply',action='store_true',help='真正清理已完成运行的 EDA 临时区；默认仅预览')
     args=parser.parse_args(argv)
     try:
+        if args.command in ('workflows', 'plugins', 'case', 'compare', 'evidence'):
+            result = follow_up(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+            return 2 if result.get('status') == 'NEEDS_HUMAN' else 0
         block=args.block.resolve()
         if args.command=='status':
             result=Controller(block,FRAMEWORK).summary()
@@ -134,7 +225,7 @@ def main(argv=None):
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
                     result=scheduler.run(args.max_steps, until_stage=args.until_stage, flow=args.flow)
-                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,unit=args.unit,upgrade_reviews_from=args.upgrade_reviews_from)
+                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,upgrade_reviews_from=args.upgrade_reviews_from)
                 elif args.command=='archive':
                     if not scheduler.state:raise HarnessError('尚未启动')
                     result=clean(block,scheduler.state,args.apply)
@@ -154,7 +245,7 @@ def main(argv=None):
     except driver.Interrupted as exc:
         print(json.dumps({'error':str(exc),'status':'NEEDS_HUMAN'},ensure_ascii=False),file=sys.stderr)
         return 2
-    except (HarnessError,OSError,ValueError) as exc:
+    except (HarnessError,OSError,ValueError,sqlite3.Error) as exc:
         print(json.dumps({'error':str(exc),'status':'NEEDS_HUMAN' if isinstance(exc,NeedsHuman) else 'ERROR'},ensure_ascii=False),file=sys.stderr)
         return 2 if isinstance(exc,NeedsHuman) else 1
 

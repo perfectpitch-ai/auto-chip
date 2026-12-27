@@ -1,6 +1,6 @@
 # 评审模型路由与 Agent 隔离自测
 
-独立 `collab` 的方案评审和出口评审均只派发 GPT，各用一次独立会话。三模型独立评审只用于 `classic`，`init --assured` 固定选择该流程。`dual` 仍由验证作者在 `3.5.check` 归因。`hierarchical` 保留子模块和顶层各自的独立审查。
+独立 `collab` 的方案评审和出口评审均只派发 GPT，各用一次独立会话。三模型独立评审只用于 `classic`，`init --assured` 固定选择该流程。
 
 ## 在 Fastone 上运行 GPT 单席评审
 

@@ -1,13 +1,14 @@
 # 工作流配置
 
-每个工作流对应一个 YAML 文件。发布包中的文件名决定 CLI 的 `--flow` 参数，`profile` 决定作者、材料权限与最低验收要求。任务记录中的 `1`、`3.plan`、`4` 等编号用于对齐历史证据、监控和恢复。执行顺序来自命名节点的编排及其依赖。
+[六条内置工作流](../../docs/workflows.md)分两类。`run` 加载本目录的两份正式设计 YAML。`case` 加载 [_strategies.yaml](_strategies.yaml) 中的四条专项流程，支持在 `case.yaml` 中用 `plugins` 选择工具知识。两种入口的验收权限分开，扩展方式见[回执和编排合同](../../docs/cases.md)。
+
+每个正式设计流程对应一个 YAML 文件。发布包中的文件名决定 CLI 的 `--flow` 参数，`profile` 决定作者、材料权限与最低验收要求。任务记录中的 `1`、`3.plan`、`4` 等编号用于对齐历史证据、监控和恢复。执行顺序来自命名节点的编排及其依赖。
 
 | 文件 | 适用场景 | 关键检查 |
 |---|---|---|
 | [collab.yaml](collab.yaml) | 两位作者共享白板，独立完成设计和验证 | 冻结场景、方案评审、EDA、变异、独立功能审查、出口评审 |
 | [classic.yaml](classic.yaml) | 设计与验证分开出方案 | 对齐、三席评审、实现、结果评审 |
-| [dual.yaml](dual.yaml) | 两位作者连续承担初稿和定稿 | 对齐、EDA、验证作者归因 |
-| [hierarchical.yaml](hierarchical.yaml) | 子模块和集成分开验收 | 子线汇合后才做顶层验证 |
+| [_strategies.yaml](_strategies.yaml) | `parallel` 并行检查、`test-first` 测试先行、`critic` 独立评审、`ablation` 单变量对照 | 独立保留集评估，只返回专项结论 |
 
 ## 读懂流程
 
@@ -38,10 +39,10 @@ on_failure:
 
 在仓库根目录执行 `python3 framework/harness.py init --block blocks/demo --name demo --flow small-ip`。首次运行固定工作流 ID、执行策略和框架摘要。新增或修改发布文件会触发运行版本检查，继续旧运行时请使用原发布目录。
 
-- **编排**可继承同一策略的全部阶段，也可复制完整的 `phases` 调整分组和并发。用 `parallel` 的 `limit` 限制并发，用 `foreach` 运行子模块。引擎会核对组件权限、上下游依赖和必需的证据。删除检查、颠倒审查分支或指定 Python 路径、命令与挂载会被拒绝。
+- **编排**可继承同一策略的全部阶段，也可复制完整的 `phases` 调整分组和并发。用 `parallel` 的 `limit` 限制并发。引擎会核对组件权限、上下游依赖和必需的证据。删除检查、颠倒审查分支或指定 Python 路径、命令与挂载会被拒绝。
 - **失败处理**可选 `pause` 或安全返修入口。方案评审、场景、变异存活与出口评审失败可回到 `authors`。`invalid_mutant` 可回到 `mutants` 重新出题一次。流程的 `max_repairs` 和工程上限取较小者。
 - **交接**在流程或 Block 的 `handoffs` 中增加 `from`、`to` 和 `files`。任务编号须加引号。可要求 JSON Schema、必填键或 Markdown 章节。[公共交接规则](_handoffs.yaml) 始终保留，附加规则不能扩大角色权限。
-- **迁移旧配置**时，在 Block 的 `config/workflow.yaml` 用 `flow` 选择文件。旧 `sequence` 仅在操作次序、返修入口和授权一致时保留兼容的并发或子线偏好。早于评审的完整旧版 Block 启用评审时自动采用完整验收链。部分删除检查会被拒绝。新文件请直接使用 `phases`，不要同时写 `sequence`。
+- **迁移旧配置**时，在 Block 的 `config/workflow.yaml` 用 `flow` 选择文件。旧 `sequence` 仅在操作次序、返修入口和授权一致时保留兼容的并发偏好。早于评审的完整旧版 Block 启用评审时自动采用完整验收链。部分删除检查会被拒绝。新文件请直接使用 `phases`，不要同时写 `sequence`。
 
 ## 协作评审怎样收敛
 

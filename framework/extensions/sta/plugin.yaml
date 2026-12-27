@@ -1,0 +1,5 @@
+api: 1
+id: sta
+version: 1.0.0
+summary: 后端 STA 路径归因、ECO 分派与多模式多角复核
+methods: [debug, optimization, closure]

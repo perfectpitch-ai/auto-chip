@@ -1,0 +1,7 @@
+api: 1
+id: dc
+version: 1.0.0
+summary: Design Compiler 单场景 RTL 综合、约束核对与时序面积报告
+methods: [design, verification, debug, optimization, closure]
+tool: check_synthesis
+runtime: [adapter.py, synth.tcl]

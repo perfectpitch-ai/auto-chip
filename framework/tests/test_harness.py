@@ -661,8 +661,8 @@ class HarnessTests(unittest.TestCase):
         write_config(self.block/'config/project.yaml',value)
         with self.assertRaises(HarnessError):configs(self.block)
         sections=read_json(F/'templates/sections.json')
-        self.assertEqual(len(sections),22)
-        self.assertIn('验证结果归因报告',sections)
+        self.assertEqual(len(sections),21)
+        self.assertIn('验证结果评分与归因报告',sections)
         self.assertTrue(all((F/'templates'/(n+'.md')).is_file() for n in sections))
         self.assertFalse((F/'capabilities/isolation.py').exists())
 

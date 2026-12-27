@@ -1,5 +1,7 @@
 """Exercise base/v1 across the real stdio boundary with a local profile only."""
+from contextlib import closing
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -96,7 +98,10 @@ class BaseTest(unittest.TestCase):
         client = self.client()
         data = bytes(range(256))*5000
         ref = client.put(data)
+        saved = self.home/'objects'/ref
+        identity = saved.stat()
         self.assertEqual((client.put(data), client.get(ref)), (ref, data))
+        self.assertTrue(identity.st_ino == saved.stat().st_ino and identity.st_mtime_ns == saved.stat().st_mtime_ns)
         args = dict(ticket='t', bytes=len(data), sha256=ref)
         path = self.home/'in'/'t'
         path.symlink_to(self.manifest)
@@ -114,6 +119,7 @@ class BaseTest(unittest.TestCase):
         self.assertEqual(client.get(ref), data)
         (self.home/'objects'/ref).write_bytes(b'tampered')
         self.error('INVALID', client.get, ref)
+        self.error('INVALID', client.put, data)
         self.assertEqual(list((self.home/'out').iterdir()), [])
 
     def test_execution_replay_and_event_cursor(self):
@@ -144,6 +150,13 @@ class BaseTest(unittest.TestCase):
         self.assertEqual(client.submit(KEY), job_id)
         self.assertEqual(client.job(KEY), job)
         self.assertEqual(client.events(0), events)
+        with closing(sqlite3.connect(self.home/'journal.sqlite')) as db:
+            changes = db.execute('SELECT seq,at_ns,state,exit_code,output_ref FROM events '
+                                 'JOIN job_changes USING(seq) WHERE key=? ORDER BY seq', (dumps(KEY),)).fetchall()
+        self.assertEqual([c[0] for c in changes], [1, 2, 3])
+        self.assertTrue(all(c[1] > 0 for c in changes))
+        self.assertEqual([c[2] for c in changes], ['QUEUED', 'RUNNING', 'EXITED'])
+        self.assertEqual(changes[-1][3:], (0, job['output_ref']))
         self.assertEqual((self.home/'started').read_text().splitlines(), [KEY['slot']])
 
     def test_atomic_plan_validation_and_retirement(self):

@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import tempfile
+import time
 
 from contracts import ProtocolError, dumps, loads, validate, validate_bundle
 
@@ -88,13 +89,22 @@ class Blobs:
     def put(self, raw):
         ref = digest(raw)
         path = self._path('objects', ref)
-        self._transfer(io.BytesIO(raw), ref, len(raw), path)
+        if os.path.lexists(path):
+            self.verify(ref, len(raw))
+        else:
+            self._transfer(io.BytesIO(raw), ref, len(raw), path)
         return ref
 
     def upload(self, args):
         ref = args['sha256']
         with regular(self._path('in', args['ticket'])) as src:
-            self._transfer(src, ref, args['bytes'], self._path('objects', ref))
+            target = self._path('objects', ref)
+            if os.path.lexists(target):
+                # A hash hit saves the rewrite and fsync, never the two integrity checks.
+                self._transfer(src, ref, args['bytes'])
+                self.verify(ref, args['bytes'])
+            else:
+                self._transfer(src, ref, args['bytes'], target)
         return {'ref': ref}
 
     def download(self, args):
@@ -176,6 +186,9 @@ class Journal:
                                                    revision INTEGER UNIQUE, state TEXT);
               CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, spec TEXT NOT NULL, job TEXT);
               CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, key TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS job_changes (seq INTEGER PRIMARY KEY, at_ns INTEGER NOT NULL,
+                  state TEXT NOT NULL, exit_code INTEGER, output_ref TEXT);
+              CREATE INDEX IF NOT EXISTS by_job ON events(key,seq);
               CREATE TABLE IF NOT EXISTS requests (seq INTEGER PRIMARY KEY, key TEXT NOT NULL,
                   n INTEGER NOT NULL, payload TEXT NOT NULL, reply TEXT, UNIQUE(key,n));
             """)
@@ -256,7 +269,9 @@ class Journal:
     def record(self, key, job):
         validate('Job', job)
         self.db.execute('UPDATE jobs SET job=? WHERE key=?', (dumps(job), key))
-        self.db.execute('INSERT INTO events (key) VALUES (?)', (key,))
+        seq = self.db.execute('INSERT INTO events (key) VALUES (?)', (key,)).lastrowid
+        self.db.execute('INSERT INTO job_changes VALUES (?,?,?,?,?)',
+                        (seq, time.time_ns(), job['state'], job['exit_code'], job['output_ref']))
 
     def last_seq(self):
         return self.db.execute('SELECT coalesce(max(seq),0) FROM events').fetchone()[0]

@@ -41,7 +41,7 @@ def attach_pending(ctx, pending):
 
 
 def resume_route(ctx, route, issue_id, feedback):
-    """恢复方案与定稿流程，先核对返修范围，再失效相关任务。"""
+    """恢复方案与实现流程，先核对返修范围，再失效相关任务。"""
     tasks = ctx.state['tasks']
     wait = ctx.state.get('wait') or {}
     if route in ('repair-design', 'repair-verification'):
@@ -52,9 +52,6 @@ def resume_route(ctx, route, issue_id, feedback):
               'replan-both': list(plan.AUTHORS.values()), 'replan-interface': ['2.3.request'], 'retest': ['3.3']}
     if route not in routes:
         raise a.HarnessError('不允许绕过评审或直接路由至交付')
-    if route == 'retest' and '3.5.check' in tasks and any(
-            tasks[k].get('outcome') != 'COMPLETE' for k in ctx.program.loop_heads):
-        raise a.HarnessError('双方尚未提交完整定稿，不能用首版工程重跑验证')
     roots = routes[route]
     if any(tasks[k]['status'] == 'WAITING' and k not in roots for k in plan.AUTHORS.values()):
         raise a.HarnessError('返修范围必须覆盖尚未交稿的作者')

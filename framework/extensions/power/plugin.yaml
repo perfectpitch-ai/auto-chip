@@ -1,0 +1,5 @@
+api: 1
+id: power
+version: 1.0.0
+summary: PowerArtist 或 PrimePower 同工况窗口核对、热点归因和能效比较
+methods: [optimization, verification, closure]

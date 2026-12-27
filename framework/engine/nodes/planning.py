@@ -131,10 +131,6 @@ def _alignment(ctx,item):
         '现有成果与未完成项':a.json_block(public),
         '问题及影响':'已核对请求与提案中的功能、事件及采样等字段。该记录不代表实现或仿真已通过。',
         '处理状态与评审请求':'设计已提供，验证已逐项确认。按本轮实际约定核查方案与实现。'}),item)
-    if state.get('flow') == 'dual':
-        checks.check_alignment(ctx.block, state)
-        item['frozen'] = _hashes(state, (DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
-        return
     approvals={}
     for group,side in GROUPS.items():
         pending=[dict(issue_id=i['id'],target=i['target']) for i in state['issues'].values()
@@ -223,15 +219,6 @@ def preflight(ctx, item):
     key = item['id']
     if key=='2.3.request':
         _check_pair(ctx)
-    if ctx.state.get('flow') == 'dual':
-        if key in ('3.1','3.2'):
-            confirmation = ctx.state['tasks']['2.3.confirm']
-            frozen = confirmation.get('frozen')
-            if not frozen or confirmation['status']!='DONE' or frozen!=_hashes(ctx.state,frozen):
-                raise a.HarnessError('双侧对齐版本已失效，请重新对齐')
-            verify_files(ctx,frozen)
-            checks.check_alignment(ctx.block,ctx.state)
-        return
     if key in (checks.JUDGE,checks.AUDIT):
         verify_files(ctx,(DP,VP,ACC,REQ,OBS,ACK,checks.ALIGNMENT))
     if key in (checks.AUDIT,'3.1','3.2'):

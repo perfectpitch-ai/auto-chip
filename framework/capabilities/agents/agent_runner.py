@@ -110,7 +110,7 @@ def task_config(config, task):
             raise NeedsHuman("协作评审仅允许已授权的 GPT 席位")
         model = collab_reviewer(config)
     else:
-        if "reviewer_models" not in config or task["id"] == "3.5.check":
+        if "reviewer_models" not in config:
             return config
         match = re.fullmatch(r"(2\.4|2\.5|3\.5)\.r([123])", task["id"])
         if not match and task.get("kind") != "review":
@@ -195,7 +195,7 @@ def record_file(block, state, task):
 def session_scope(block, state, task, config, key):
     isolated, standalone = _isolated(state), independent(task)
     # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
-    paired = state.get("flow") in ("collab","hierarchical","dual") and task.get("role_base") in ("design", "verification", "debug")
+    paired = state.get("flow") == "collab" and task.get("role_base") in ("design", "verification", "debug")
     fresh = standalone or (isolated and not paired and task.get("mode") == "repair")
     scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
     if fresh:
@@ -572,7 +572,7 @@ def _collect(ctx, task, packet, outbox):
 def _backend(ctx):
     if ctx.agent_backend:
         return ctx.agent_backend
-    # 子线只在宿主读取父 Block 的凭据与探针，不把密钥复制到子工程。
+    # 凭据与探针由宿主读取。
     from functools import partial
     return partial(run, authorize=ctx.authorize_workspace, owner=getattr(ctx, 'owner', None))
 

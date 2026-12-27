@@ -12,6 +12,7 @@ import time
 from capabilities.artifacts import (HarnessError, NeedsHuman, Store, allowed_sources, atomic_write,
                         digest, now, read_json, safe_file, task_key, validate, write_json)
 from capabilities.eda import execution_matrix as matrix
+from plugins import catalog
 from tools.tool_driver import INFRA_KINDS, error_kind
 
 
@@ -21,7 +22,7 @@ def source_fingerprint(state):
                'contracts/mutants.json'}
     reports.update({'contracts/3.plan.gpt.json', 'contracts/3.exit.gpt.json'})
     return digest({key:value['sha256'] for key,value in state['artifacts'].items()
-                   if not (state.get('flow') in ('collab','hierarchical') and key in reports)
+                   if not (state.get('flow') == 'collab' and key in reports)
                    if key.startswith(('engineering/','contracts/')) or key in ('docs/详细设计方案.md','docs/验证方案.md')})
 
 
@@ -97,6 +98,8 @@ def job_manifest(state, acceptance, name, pair):
         raise HarnessError('工具入口、启用状态或时限未配置: '+name)
     job = {'tool':name,'command':item['command'],'timeout_seconds':item['timeout_seconds'],
            'source_fingerprint':source_fingerprint(state),'acceptance':acceptance}
+    if 'plugin' in item:
+        job.update(plugin=item['plugin'], plugin_sha256=item['plugin_sha256'])
     if pair:
         job.update(config=pair[0],seed=pair[1])
         if pair[1] in state.get('additional_seeds',{}).get(pair[0],[]):
@@ -110,6 +113,7 @@ def execute_prepared(block, framework, state, task, name, pair, *, mutation_slot
     label = mutation_slot or matrix.job_name(name, pair)
     base = workspace(block, state, task)
     source = base/label/'source' if mutation_slot else base/'source'
+    catalog.stage(config['tools'][name], framework, base/label/'job', verify=True)
     record = Path(block)/'state/jobs/eda'/(state['run_id']+'-'+task_key(task)+'-'+label+'.json')
     mounts = [(source,'/source',True),(base/label/'job','/job',True),(base/label/'work','/work',False),
               (Path(framework)/'tools','/harness-tools',True),(Path(framework)/'adapters','/adapters',True)]
@@ -158,6 +162,7 @@ def run(block, framework, state, task, *, combinations=None):
             label=matrix.job_name(name,pair)
             jobdir=base/label/'job';work=base/label/'work'
             jobdir.mkdir(parents=True,exist_ok=True);work.mkdir(parents=True,exist_ok=True)
+            catalog.stage(config['tools'][name], framework, jobdir)
             write_json(jobdir/'job.json',job)
             if use_vcs and name == 'coverage':
                 simulation = simulations.get(pair)

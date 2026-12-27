@@ -54,10 +54,6 @@ def finish(ctx,item,extra=None):
                 problems.append('invalid_scenario_or_mutation:' + str(exc))
         try:
             audit = collab_audit.current(ctx.block, expected)
-            if ctx.program.subflow:
-                from capabilities.verification import hierarchy_integration as integration
-                integration.verify(ctx.block, expected)
-                gate.setdefault('assurance', {})['hierarchy'] = integration.read(ctx.block, expected['artifacts'], integration.PROOFS)
             if audit['verdict'] != 'PASS':
                 problems.append('spec_audit_failed')
             else:
@@ -87,8 +83,6 @@ def finish(ctx,item,extra=None):
     gate['failures']=sorted(set(gate['failures']+problems))
     gate['passed']=not gate['failures']
     delivery=ctx.block/'delivery'/ctx.state['run_id']
-    if ctx.state.get('unit_context'):
-        delivery = delivery / ('r%d' % ctx.state['unit_context']['revision'])
     delivery.mkdir(parents=True,exist_ok=True)
     try:
         spec=json.loads(available.get('contracts/acceptance.json',b'{}'))

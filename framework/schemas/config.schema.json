@@ -176,6 +176,7 @@
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
         },
         "paired_reviews": {"type": "boolean"},
+        "plugins": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}},
         "required_scenarios": {"type": "array", "items": {"type": "object"}},
         "max_sync_rounds": {
           "type": "integer",
@@ -466,6 +467,8 @@
           "additionalProperties": {
             "type": "object",
             "properties": {
+              "plugin": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+              "plugin_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
               "command": {
                 "type": "array",
                 "items": {

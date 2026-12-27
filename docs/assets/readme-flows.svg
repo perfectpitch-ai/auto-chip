@@ -1,43 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="420" viewBox="0 0 1080 420" role="img" aria-labelledby="t d">
-<title id="t">三种组织方式，各自防范什么风险？</title><desc id="d">协作式保留独立判断，分层式保留整体责任，分阶段式在重大投入前审视方案。</desc>
-<rect x="0" y="0" width="1080" height="420" rx="16" fill="#102539" stroke="none" stroke-width="1"/>
-<rect x="30" y="24" width="48" height="36" rx="6" fill="#62E6C4" stroke="none" stroke-width="1"/>
-<text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#102539" text-anchor="middle">03</text>
-<text x="96" y="52" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="start">三种组织方式，各自防范什么风险？</text>
-<path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="939" cy="47" r="3.5" fill="#62E6C4"/>
-<text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#D3E4F4" text-anchor="end">AUTO-CHIP</text>
-<path d="M32 81 H1048" fill="none" stroke="#314A60" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="32" y="104" width="330" height="286" rx="13" fill="#153E41" stroke="none" stroke-width="1"/>
-<text x="197" y="146" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700" fill="#62E6C4" text-anchor="middle">协作式</text>
-<text x="197" y="177" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#D3E4F4" text-anchor="middle">collab</text>
-<path d="M197 206 L133 248" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="133" cy="248" r="9" fill="#62E6C4"/>
-<path d="M197 206 L261 248" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="261" cy="248" r="9" fill="#62E6C4"/>
-<circle cx="197" cy="206" r="8" fill="#FFFFFF"/>
-<path d="M153 248 H241" fill="none" stroke="#62E6C4" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 6"/>
-<text x="197" y="305" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#D3E4F4" text-anchor="middle">不同角色有相同的盲点</text>
-<path d="M62 324 h270" fill="none" stroke="#314A60" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="197" y="362" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#62E6C4" text-anchor="middle">让设计与验证独立判断</text>
-<rect x="375" y="104" width="330" height="286" rx="13" fill="#183B58" stroke="none" stroke-width="1"/>
-<text x="540" y="146" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700" fill="#80C6FF" text-anchor="middle">分层式</text>
-<text x="540" y="177" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#D3E4F4" text-anchor="middle">hierarchical</text>
-<rect x="450" y="201" width="180" height="59" rx="10" fill="none" stroke="#80C6FF" stroke-width="2"/>
-<rect x="468" y="216" width="38" height="29" rx="5" fill="#80C6FF" stroke="none" stroke-width="1"/>
-<rect x="521" y="216" width="38" height="29" rx="5" fill="#80C6FF" stroke="none" stroke-width="1"/>
-<rect x="574" y="216" width="38" height="29" rx="5" fill="#80C6FF" stroke="none" stroke-width="1"/>
-<text x="540" y="305" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#D3E4F4" text-anchor="middle">局部正确，整体仍有冲突</text>
-<path d="M405 324 h270" fill="none" stroke="#314A60" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="540" y="362" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#80C6FF" text-anchor="middle">让顶层对整体行为负责</text>
-<rect x="718" y="104" width="330" height="286" rx="13" fill="#302E51" stroke="none" stroke-width="1"/>
-<text x="883" y="146" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700" fill="#C3AEFF" text-anchor="middle">分阶段式</text>
-<text x="883" y="177" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#D3E4F4" text-anchor="middle">classic</text>
-<path d="M798 231 H968" fill="none" stroke="#C3AEFF" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="798" cy="231" r="6" fill="#C3AEFF"/>
-<path d="M851 231 l23 -23 l23 23 l-23 23 Z" fill="#302E51" stroke="#C3AEFF" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M968 231 L958 236 L958 226 Z" fill="#C3AEFF" stroke="#C3AEFF" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="883" y="305" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#D3E4F4" text-anchor="middle">早期误判让返工代价高昂</text>
-<path d="M748 324 h270" fill="none" stroke="#314A60" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="883" y="362" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="600" fill="#C3AEFF" text-anchor="middle">在实现之前审视方案</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="450" viewBox="0 0 1080 450" role="img" aria-labelledby="t d">
+  <title id="t">六条工作流，什么时候用哪一条？</title>
+  <desc id="d">正式交付选 classic 或默认的 collab。独立专项可用 parallel、test-first、critic、ablation。</desc>
+  <rect width="1080" height="450" rx="16" fill="#102539"/>
+  <g font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+    <rect x="30" y="24" width="48" height="36" rx="6" fill="#62E6C4"/>
+    <text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#102539" text-anchor="middle">03</text>
+    <text x="96" y="52" font-size="28" font-weight="700" fill="#FFFFFF">六条工作流，什么时候用哪一条？</text>
+    <path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="939" cy="47" r="3.5" fill="#62E6C4"/>
+    <text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#D3E4F4" text-anchor="end">AUTO-CHIP</text>
+    <path d="M32 81 H1048 M32 233 H1048" stroke="#314A60" stroke-width="1.5"/>
+    <g font-size="22" font-weight="700" fill="#FFFFFF">
+      <text x="34" y="146">交付 Block</text>
+      <text x="34" y="321">解决专项问题</text>
+    </g>
+    <g font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700">
+      <text x="34" y="181" fill="#62E6C4">run</text>
+      <text x="34" y="356" fill="#80C6FF">case</text>
+    </g>
+    <g fill="#153E41">
+      <rect x="204" y="102" width="412" height="110" rx="12"/>
+      <rect x="636" y="102" width="412" height="110" rx="12"/>
+    </g>
+    <g fill="#183B58">
+      <rect x="204" y="254" width="412" height="76" rx="10"/>
+      <rect x="636" y="254" width="412" height="76" rx="10"/>
+      <rect x="204" y="344" width="412" height="76" rx="10"/>
+      <rect x="636" y="344" width="412" height="76" rx="10"/>
+    </g>
+    <g font-family="Menlo, Consolas, monospace" font-weight="700" font-size="23" fill="#62E6C4">
+      <text x="228" y="144">classic</text>
+      <text x="660" y="144">collab</text>
+    </g>
+    <g fill="#FFFFFF" font-size="21" font-weight="600" text-anchor="end">
+      <text x="590" y="144">四阶段独立评审</text>
+      <text x="1022" y="144">双向协作 · 默认</text>
+    </g>
+    <g font-size="20" fill="#D3E4F4">
+      <text x="228" y="184">先对齐两侧方案，经三席评审后实现</text>
+      <text x="660" y="184">设计与验证通过消息和白板协调接口</text>
+    </g>
+    <g font-family="Menlo, Consolas, monospace" font-weight="700" font-size="22" fill="#80C6FF">
+      <text x="228" y="300">parallel</text>
+      <text x="660" y="300">test-first</text>
+      <text x="228" y="390">critic</text>
+      <text x="660" y="390">ablation</text>
+    </g>
+    <g font-size="21" fill="#FFFFFF" text-anchor="end">
+      <text x="590" y="300">并行排查多类风险</text>
+      <text x="1022" y="300">先证明检查器能报错</text>
+      <text x="590" y="390">独立找反例，复核补丁</text>
+      <text x="1022" y="390">只改一处，量化收益</text>
+    </g>
+  </g>
 </svg>

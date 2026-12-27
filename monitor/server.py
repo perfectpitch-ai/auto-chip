@@ -437,8 +437,12 @@ def load_state(block):
                 with open_file(block, "config/project.yaml") as stream:
                     strict = yaml.safe_load(stream).get("assurance", {}).get("multi_model")
                 flow = "classic" if strict is True else "collab"
-            if flow in (*collab.FLOWS, "dual", "classic"):
+            if flow in ("collab", "classic"):
                 state["flow"] = flow
+            elif flow in ("dual", "hierarchical"):
+                # Continue to read historical checkpoints, never offer this profile on a new run.
+                state.update(status="NEEDS_HUMAN", retired=True, wait={
+                    "reason": "原流程已移除。请选择 collab 或 classic，以下为默认流程预览。"})
         except (OSError, ValueError, AttributeError, KeyError, IndexError, TypeError,
                 yaml.YAMLError, RecursionError, OverflowError):
             pass
@@ -508,7 +512,8 @@ def snapshot(block):
                                                           for name in collab.reviewers(state))))
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 flow=flow, **extra,
-                demo=(block / "DEMO_ONLY.txt").is_file(), status=state["status"],
+                demo=flow in ("classic", "collab") and not state.get("retired") and (block / "DEMO_ONLY.txt").is_file(),
+                retired=bool(state.get("retired")), status=state["status"],
                 updated=events[-1].get("at") if events else None,
                 wait=hierarchy.wait_message(wait, extra.get("hierarchy", {}).get("units", [])),
                 spec_wait=wait.get("category") == "spec",

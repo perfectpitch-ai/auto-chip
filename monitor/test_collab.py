@@ -246,8 +246,8 @@ class CollabTests(unittest.TestCase):
             self.assertEqual(server.load_state(block)["flow"], "classic")
             project.write_text("assurance:\n  multi_model: false\n")
             self.assertEqual(server.load_state(block)["flow"], "collab")
-            workflow.write_text("flow: dual\n")
-            self.assertEqual(server.load_state(block)["flow"], "dual")
+            workflow.write_text("flow: hierarchical\n")
+            self.assertTrue(server.load_state(block)["retired"])
             self.assertFalse((block / "state").exists())
             (block / "state").mkdir()
             (block / "state/state.json").write_text(json.dumps(dict(

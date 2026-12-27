@@ -437,6 +437,8 @@ class RoutingTests(unittest.TestCase):
         worker = framework / "plugins/runtime_worker.py"
         atomic_write(worker, "worker 1")
         atomic_write(framework / "plugins/bundle.py", "bundle 1")
+        atomic_write(framework / "plugins/catalog.py", "catalog 1")
+        atomic_write(framework / "capabilities/methods.yaml", "methods 1")
         atomic_write(framework / "contracts/contract.schema.json", "contract 1")
         guide = framework / agent_probe.RTL_GUIDE
         atomic_write(guide, "guide 1")
@@ -446,11 +448,11 @@ class RoutingTests(unittest.TestCase):
         atomic_write(helper, "helper 1")
         schema = framework / "schemas/spec-audit.schema.json"
         atomic_write(schema, "schema 1")
-        for name in ("module-plan", "integration-tests", "integration-routing", "collab-review",
+        for name in ("collab-review",
                      "criteria", "scenario-map", "mutants"):
             atomic_write(framework / ("schemas/" + name + ".schema.json"), "schema 1")
-        builtins = ("collab_criteria", "collab_mutants", "plan_judge", "plan_auditor", "verification_check",
-                    "collab_design", "collab_verification", "collab_debug", "collab_audit", "collab_plan_review", "collab_exit_review", "module_planner")
+        builtins = ("collab_criteria", "collab_mutants", "plan_judge", "plan_auditor",
+                    "collab_design", "collab_verification", "collab_debug", "collab_audit", "collab_plan_review", "collab_exit_review")
         for name in builtins:
             atomic_write(framework / ("roles/" + name + ".md"), name)
         config = dict(self.config, role_files={"design_plan": "roles/design.md"})

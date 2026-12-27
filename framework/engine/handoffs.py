@@ -80,7 +80,7 @@ def _validate(raw, spec, schema):
                 raise a.HarnessError('Markdown 缺少必填章节正文 '+title)
 
 
-def _check_publisher(state, store, sender, path, entry):
+def _check_publisher(sender, path, entry):
     source = sender['id']
     original = sender['output_map'][path]
     if entry == original:
@@ -92,20 +92,6 @@ def _check_publisher(state, store, sender, path, entry):
         # approved alignment output before restarting the other side.
         carried = {'2.1': '2.3.offer', '2.2': '2.3.confirm'}
         if source in carried and entry['task_id'] == carried[source]:
-            return
-    # apply_patch consumes the pending request. Only the committed sync receipt
-    # can attest a replacement of this unit's author output.
-    unit = state.get('unit_context')
-    sync = state['tasks'].get('3.sync', {})
-    published = sync.get('output_map', {})
-    proof = published.get('integration/applied-patch.json')
-    if (unit and source == '3.1' and path.startswith('engineering/design/') and proof
-            and sync['status'] == 'DONE' and entry == published.get(path)
-            and entry['task_id'] == proof['task_id'] == '3.sync'
-            and entry['attempt'] == proof['attempt'] == sync['attempt']):
-        receipt = loads(store.get(proof['sha256']))
-        replacement = dict(path=path, base=original['sha256'], sha256=entry['sha256'])
-        if receipt['parent'] == unit['parent'] and replacement in receipt['patches']:
             return
     raise a.HarnessError('文件与上游本轮发布版本不一致')
 
@@ -157,7 +143,7 @@ class Handoffs:
                     raise a.HarnessError('上游缺少必须交接的文件')
                 for path in names:
                     entry = a.require_artifact(state, path)
-                    _check_publisher(state, store, sender, path, entry)
+                    _check_publisher(sender, path, entry)
                     if not check and not _can_read(state['tasks'][target], path):
                         raise a.HarnessError('当前任务无权读取此文件')
                     raw = store.get(entry['sha256'])

@@ -188,34 +188,16 @@ class QualityServerTests(unittest.TestCase):
     request = test_server.MonitorTests.request
     get = test_server.MonitorTests.get
 
-    def test_dual_diagnosis_tracks_dispatches_without_votes(self):
-        self.backend.fail_rounds = 1
-        self.controller.run(100, until_stage='2', flow='dual')
-        test_server.MonitorTests.through(self, '3.5.check')
-        pending = self.get('/api/quality')['review']
-        self.assertIsNone(pending['action'])
-        self.assertEqual(pending['diagnosis']['job'], '3.5.check-a1')
-        self.assertEqual(pending['diagnosis']['decisions'], 0)
-        self.controller.run(1)
-        retry = self.get('/api/quality')['review']
-        self.assertIsNone(retry['diagnosis']['job'])
-        self.assertIsNone(retry['action'])
-        self.assertEqual(retry['diagnosis']['repairs'], 1)
-        self.controller.run(100)
-        result = self.get('/api/quality')
-        report = result['review']
-        self.assertEqual(result['acceptance'], 'PASS')
+    def test_legacy_diagnosis_requires_its_own_report_before_display(self):
+        record = dict(status='DONE', attempt=2, output_map={'docs/验证结果归因报告.md': dict(attempt=1)})
+        state = dict(flow='dual', tasks={'3.5': record, '3.5.check': dict(status='DONE', attempt=2)},
+                     decisions=[dict(stage='3.5', action='repair'), dict(stage='3.5', action='advance')])
+        self.assertIsNone(quality._review(state)['action'])
+        record['output_map']['docs/验证结果归因报告.md']['attempt'] = 2
+        report = quality._review(state)
         self.assertEqual(report['votes'], [])
-        self.assertIsNone(report['approved'])
         self.assertEqual(report['action'], 'advance')
         self.assertEqual(report['diagnosis'], dict(job='3.5.check-a2', status='DONE', decisions=2, repairs=1, revisions=0))
-        jobs = {row['id'] for row in self.get('/api/interactions')['items']}
-        self.assertIn(report['diagnosis']['job'], jobs)
-        issue, = result['issues']['items']
-        self.assertEqual(issue['dispatches'], ['3.1-a2'])
-        self.assertTrue(issue['closed'])
-        self.assertEqual([h['status'] for h in issue['history']], ['confirmed', 'verified'])
-        self.assertNotIn('rationale', json.dumps(result))
 
     def test_initial_and_frozen_results(self):
         empty = self.get("/api/quality")

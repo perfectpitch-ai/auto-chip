@@ -7,7 +7,7 @@ from capabilities import artifacts as a
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES = ROOT / 'workflows'
 DEFAULT_FLOW = 'collab'
-FLOWS = ('classic', 'dual', 'collab', 'hierarchical')
+FLOWS = ('classic', 'collab')
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 FIELDS = {'profile', 'phases', 'repair_from', 'sequence', 'handoffs', 'on_failure', 'checkpoints'}
 

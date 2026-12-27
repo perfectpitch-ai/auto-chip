@@ -1,12 +1,16 @@
 # Block Harness 工程实现说明书（v0.3.0）
 
-本文档说明 Block Harness v0.3.0 的四条运行流程、数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付。新增的严格检查、增量回归和独立实验见[严格验收操作说明](docs/assurance.md)。原流程图描述 `classic`。下表列出各流程入口与共用模块。
+本文档说明 Block Harness v0.3.0 的两条正式设计流程、数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付。新增的严格检查、增量回归和独立实验见[严格验收操作说明](docs/assurance.md)。原流程图描述 `classic`。下表列出各流程入口与共用模块。
+
+新增路径的说明集中在[流程选型](docs/workflows.md)、[方法与指标](docs/methods.md)、[回执和执行器合同](docs/cases.md)、[插件与证据存储](docs/architecture.md)。原设计链路继续执行完整交付检查。
 
 | 入口 | 调用模块 | 负责的判断 |
 | --- | --- | --- |
 | `collab` 自主协作（默认） | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
-| [分层集成 `hierarchical`](docs/hierarchical.md) | `engine/nodes/hierarchical.py`、`capabilities/verification/hierarchy_plan.py`、`capabilities/verification/hierarchy_integration.py` | 子线调度、模块验收、顶层装配、黑盒场景追溯、批次回派和直修后重验 |
-| `dual` 合并阶段 | `dual.py` | 复用两位作者、对齐任务、实现修复和 EDA 步骤，指定验证作者诊断 |
+| `classic` 四阶段流程 | [方案](framework/engine/nodes/planning.py)、[验证](framework/engine/nodes/verification.py)、[评审](framework/capabilities/review/classic.py) | 方案对齐、三席独评、分侧实现、实测复核、结果表决与交付 |
+| `workflows`、`case`、`compare` | `engine/cases.py`、`engine/strategies.py`、`capabilities/closure.py` | 四条专项的依赖调度、回执核验、独立终评、同条件对照 |
+| `plugins` 和工具绑定 | `plugins/catalog.py`、`capabilities/methods.py`、`extensions/` | 可选知识、版本固定和容器适配器 |
+| `evidence` | `capabilities/evidence.py` | 发布检查点后建立每 Block 的 SQLite 查询索引，按原始对象复核 |
 | 阶段 1、方案提交、冻结重算 | `scope.py` | 输入摘要、条款适用性、门槛与组合 |
 | 角色派发与三组评审 | `agent_probe.py`、`agent_runner.py`、`model_proxy.py` | 隔离实测、路由与网关声明 |
 | 2.1 至 2.6 | `plan_history.py`、`plan_checks.py` | 增量底稿、分组累计差异、功能与接口对齐、评审范围和全量一致性 |
@@ -29,7 +33,7 @@
 | **基线（baseline）** | 本轮运行锁定下来的“原始输入文档 + 5 份部署配置和 CLI 非敏感字段 + 框架代码”快照及其哈希指纹。 |
 | **轮次号（`epoch`）** | 基线大版本编号。接受输入/配置/框架变更后 `epoch` 递增，用于区分新旧基线下的角色会话与产物。 |
 | **尝试编号（`attempt`）** | 同一个任务步骤的第几次执行（如 `a1`、`a2`）。每次修复或重试都会递增 `attempt`。 |
-| **内容寻址存储** | 按文件内容计算 SHA-256 哈希，把文件只读存入 `history/objects/`，天然去重且不可篡改。 |
+| **内容寻址存储** | 按文件内容计算 SHA-256 哈希，把文件只读存入 `history/objects/`，按摘要去重并可复核内容是否被改动。 |
 | **物化当前视图** | 把内容库里的当前有效版本单独复制一份到 `runs/<run_id>/` 下供人和工具读取（不用硬链接，防止写坏历史库）。 |
 | **依赖闭包失效** | 上游版本变化时，调度器撤销依赖旧版本的下游任务。方案分侧返修时先保留另一组正在评审的材料，两组结论齐备后统一重启对齐。 |
 | **受控反馈** | 经过严格白名单过滤的报错摘要——只保留条款编号、有限现象分类和约定信号数值，把验证源码、测试计划和完整评审推理挡在边界外。 |
@@ -37,8 +41,8 @@
 
 **贯穿全书的 4 条设计底线**：
 1. **代码守规则，AI 干业务**：状态迁移、权限边界、计票规则、止损上限和验收硬门槛全部由确定性 Python 代码强制执行；Agent 只负责写方案、写代码、修 Bug 和独立评审，不能自己跳阶段或放宽标准。
-2. **文件存在 ≠ 语义正确**：Schema 校验和文件存在检查只能拦住格式错误，四条流程都要重算 EDA 证据。`classic` 还需要独立评审通过。
-3. **设计与验证彻底分家**：设计侧不看独立验证约束、验证代码、参考模型或完整测试计划；`collab` 通过消息、共享白板和问题池交换必要信息，`dual` 与 `classic` 采用接口约定和受控反馈。
+2. **文件存在 ≠ 语义正确**：Schema 校验和文件存在检查只能拦住格式错误，两条正式设计流程都要重算 EDA 证据。`classic` 还需要独立评审通过。
+3. **设计与验证彻底分家**：设计侧不看独立验证约束、验证代码、参考模型或完整测试计划；`collab` 通过消息、共享白板和问题池交换必要信息，`classic` 采用接口约定和受控反馈。
 4. **过程可追溯、交付不可篡改**：所有正式产物、评审提交和工具证据都按哈希锁定；最终交付严格出自程序复核通过的冻结快照。
 
 ---
@@ -81,33 +85,6 @@ flowchart TD
 - 两位作者各自读取获授权的 SPEC、约束、本侧材料和共享消息。双方可在一次调用中多次交流，最后提交本轮同步文件。详细字段与放行规则见[协作协议与执行条件](#collab-protocol)。
 - `3.sync` 汇总本轮两侧状态。若尚未共同就绪，双方下一轮可在 `feedback/thread.json` 读取本次基线内的协作消息。连续未就绪达到 `workflow.max_sync_rounds`（默认 6）时转人工。使用 `run --until-stage 2` 可在同步通过后、构建前返回。
 - 执行未过门槛时，`3.5.debug` 只读分析证据，提交 `contracts/debug-batch.json`。每个问题记录根因、检查点、引用证据和建议处理方。`3.5` 复算证据，将待修根因纳入问题池，本轮参与返修的作者收到 `feedback/batch.json`。问题由作者自行认领，也可共同认领，按批次统一复验。
-
-**`dual` 流程** 保留阶段 2 的首版与对齐、阶段 3 的定稿与返修。
-
-```mermaid
-flowchart TD
-    I["1 输入检查"] --> D["2.1 设计方案与首版 RTL"]
-    I --> V["2.2 验证方案、验收矩阵与首版 TB"]
-    D --> A["2.3 验证请求 → 设计提案 → 验证确认"]
-    V --> A
-    A --> R["3.1 原设计作者定稿或修复"]
-    A --> T["3.2 原验证作者定稿或修复"]
-    R --> B["3.3 构建与自检"]
-    T --> B
-    B -->|通过| E["3.4 执行回归"]
-    B -->|失败| C["3.5.check 原验证作者诊断"]
-    E --> C
-    C --> G{"3.5 程序核对证据和未决问题"}
-    G -->|设计修复| R
-    G -->|验证修复| T
-    G -->|通过| F["4 冻结交付"]
-    G -->|需人工处理| H["等待人工决定"]
-```
-
-- 合并阶段的作者身份为 `design-e<epoch>` 和 `verification-e<epoch>`。各轮工作目录独立，模型会话按侧复用。丢失会话时从已授权的本侧方案、工程快照与反馈继续。初稿、定稿、修复都按侧提交完整工程，失效重建保留最近一次完整快照，换基线时清除。
-- `2.3.confirm` 通过后冻结输入、两份方案、验收矩阵和对齐合同的绑定关系。定稿前重新核对版本。若有分歧，退回对应作者或双方，重新收稿和对齐。中间没有独立判断、三席评审或终检。
-- `3.5.check` 使用现有结构化结果提交格式，沿用原验证作者和主模型。验证侧依据本侧工程、共享约定、设计实现状态和执行证据诊断。执行证据限于汇总、结果和指定日志，异常工作目录与命令归档不进入验证会话。定稿或修复时，任一方以 `BLOCKED` 提交且说明以 `SPEC` 开头的争议直接转人工。
-- 调度器独立重算验收条件，设计侧只收到受控反馈。返修仅派给有问题的一侧或双方，之后统一重跑构建、自检和回归。证据缺失、基础设施异常及轮次上限沿用原规则。
 
 **原流程 classic** 使用四阶段结构。阶段 1 固定原始输入。阶段 2 先对齐功能与接口，再按影响范围评审方案，最后对照全部原始输入复查。阶段 3 编写工程、执行回归并通过三人评审定位问题。阶段 4 核对冻结成果并交付。
 
@@ -201,7 +178,7 @@ harness.py (main)
        │    │     ├─ 冻结工程与 job.json → 容器启动 tool_driver.py → 工具适配器 → 真实 EDA 工具
        │    │     └─ 收集执行结果、原始日志与异常现场 → 交回节点处理器
        │    ├─ collab → collaboration 同步消息和工程 → 执行工具 → 失败查因或通过后独立审查 → 程序裁决
-       │    ├─ review.adjudicate → dual 单份诊断 / classic 三席计票 → 节点处理器执行前进/打回/修复/补证/转人工
+       │    ├─ review.adjudicate → classic 三席计票 → 节点处理器执行前进/打回/修复/补证/转人工
        │    └─ 最终交付 → stage4 核对冻结快照 → 输出报告与交付包 → COMPLETE
        └─ Controller.save → Base 版本提交 → 发布检查点、manifest、history 和 state.json
 ```
@@ -240,7 +217,6 @@ harness.py (main)
 | [engine/handoffs.py](framework/engine/handoffs.py) | `Handoffs`, `verify` | 编译[文件交接要求](README.md#workflow-handoffs)，核对来源、发布内容和文件格式，保留角色权限 |
 | [engine/scheduler.py](framework/engine/scheduler.py) | `Workflow`, `batch` | 展开[四份流程配置](framework/workflows/README.md)，校验依赖和交付链，约束滚动补位与组内并发 |
 | [engine/nodes/__init__.py](framework/engine/nodes/__init__.py) | `task`, `review_group` | 任务合同、三席评审与裁决的公共构造器 |
-| [engine/nodes/hierarchical.py](framework/engine/nodes/hierarchical.py) | `module_tasks`, `integrate` | 子线调度、模块冻结和顶层分侧授权 |
 | [engine/controller.py](framework/engine/controller.py) | `start`, `resume` | 选择工作流、固定基线、显式恢复 |
 | [engine/executor.py](framework/engine/executor.py) | `run`, `next_batch` | 选择就绪任务、并发派发、处理异常 |
 | [engine/state.py](framework/engine/state.py) | `begin`, `save`, `invalidate` | 绑定任务版本、保存检查点、使下游依赖失效 |
@@ -252,7 +228,6 @@ harness.py (main)
 | [capabilities/agents/collab_workspace.py](framework/capabilities/agents/collab_workspace.py) | 协作状态与同步规则 | 管理事件、白板版本、确认和问题认领 |
 | [capabilities/review/collab_audit.py](framework/capabilities/review/collab_audit.py) | `validate`, `current`, `account` | 核对功能点、实测引用与本轮提交，按功能点记录返修与复审 |
 | [capabilities/review/collab_debug.py](framework/capabilities/review/collab_debug.py) | `validate`, `account` | 核对实测失败、根因批次和证据，按检查点记录复验结果 |
-| [engine/nodes/dual.py](framework/engine/nodes/dual.py) | `paired`, `diagnosis` | 保留两位作者的会话，组合首版、对齐、定稿、回归与验证侧归因 |
 | [engine/nodes/planning.py](framework/engine/nodes/planning.py) | `preflight`, `_alignment`, `_choose`, `finish_plan_review` | 双方交稿检查、对齐与分组返修、批准记录复用、实现前版本检查 |
 | [engine/nodes/plan_checks.py](framework/engine/nodes/plan_checks.py) | `alignment_issues`, `validate`, `feedback` | 校验独立判断、一致性检查与分侧反馈 |
 | [capabilities/review/plan_history.py](framework/capabilities/review/plan_history.py) | `attach`, `received`, `rebase` | 维护同侧底稿、累计送审差异与基线变更后的授权输入差异 |
@@ -277,17 +252,17 @@ harness.py (main)
 | [review_upgrade.py](framework/maintenance/review_upgrade.py) | 仅处理兼容的历史评审停点。目录或合同变更后需重建基线，不能沿用旧审批 |
 
 
-[内置编排](framework/workflows/README.md)由 YAML 的 `phases` 与 `repair_from` 确定。旧项目中的 `sequence` 只能保留与发布流程一致的并发和子线偏好。[配置示例](README.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
+[内置编排](framework/workflows/README.md)由 YAML 的 `phases` 与 `repair_from` 确定。旧项目中的 `sequence` 只能保留与发布流程一致的并发偏好。[配置示例](GUIDE.md#workflow-config)给出串行与并行组合。流程名确定兼容的任务与验收约束，组件负责角色权限、产物合同和依赖。配置不能引入任意 Python 函数、命令、材料路径或放宽验收条件。
 
-1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。分层流程的 `foreach` 必须在顶层循环之前完成。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
-2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，子流程返回实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。
+1. `Workflow` 按声明顺序展开任务。先检查所有依赖已经出现，再从交付节点反向检查全部任务均已接入。协作流程的 `switch` 只选择本轮适用的检查，工具异常时两支都跳过并进入补跑处理。返修由 `invalidate` 重开任务，任务图本身无环。
+2. `Controller.ready` 判断依赖。`Workflow.batch` 按组内上限、活动任务和总预算选择任务。控制器通过预先绑定的处理器执行 `execute(ctx, task, remaining)`，并记录实际消耗步数。并发收件仍由主线程提交，阶段处理器负责裁决和返修。
 3. `on_error(ctx, task, reason)` 处理异常。阶段 2 的任务执行或提交异常在对应任务等待人工处理，已并行启动的任务继续收件。阶段 3 按流程处理提交和工具异常。`collab` 的作者、调试或独立审查提交错误会留在对应任务等待处理。宿主机无法保存报告时，CLI 抛出 I/O 错误。
 
 控制器在每个任务启动前调用 `Controller.begin` 固定角色身份与 `basis_hash`（当前输入集合的哈希指纹），并落盘任务开始检查点：
 - **普通角色**身份由 `role_base + epoch` 组成，同一基线轮次内可恢复本侧会话。仅 `classic` 的严格隔离实现修复使用新会话。
 - **三人评审、独立判断和全量一致性检查**的角色身份额外带上 `attempt`，每次新尝试使用独立会话。
 
-**并行调度。** `workflow.max_parallel_agents` 可设为 1 至 6，新建 Block 默认 3，旧配置缺少该字段时按 1 执行。`--max-steps` 与 `max_auto_steps` 按任务数取较小值，每席与每次汇总裁决各占一步。`run --until-stage 2` 在 `hierarchical` 的 `2.units`、`collab` 的 `3.sync`、`dual` 的 `2.3.confirm` 或 `classic` 的 `2.6` 通过后返回。步数提前耗尽时可带相同参数续跑。
+**并行调度。** `workflow.max_parallel_agents` 可设为 1 至 6，新建 Block 默认 3，旧配置缺少该字段时按 1 执行。`--max-steps` 与 `max_auto_steps` 按任务数取较小值，每席与每次汇总裁决各占一步。`run --until-stage 2` 在 `collab` 的 `3.sync` 或 `classic` 的 `2.6` 通过后返回。步数提前耗尽时可带相同参数续跑。
 
 `classic` 的 `2.4` 与 `2.5` 共用并发额度，调度器为每个任务核对调用额度与授权输入。同组三席固定同一版材料，调度器逐项收件并写检查点。组内收齐后即可裁决，剩余步数和并发额度允许时，能在另一组仍评审期间派发本侧修改。对齐步骤和 EDA 仍按依赖执行。
 
@@ -349,7 +324,7 @@ harness.py (main)
 ### 3.3 提交接纳、功能与接口对齐和完整快照
 
 - **提交校验（`artifacts.collect`）**：收回 Agent 提交时，逐项核对任务身份、`attempt`、`basis_hash`、输出路径白名单、单次提交大小、JSON Schema 以及 Markdown 文档必需章节。全部通过才会进入正式产物视图。若 Agent 上报状态为 `BLOCKED`，框架会保留它已完成的部分材料供诊断，但不会拿半成品覆盖已有的正式工程快照。
-- **`dual` 和 `classic` 的方案对齐**按以下顺序执行，方案返修后重新走这三步。
+- **`classic` 的方案对齐**按以下顺序执行，方案返修后重新走这三步。
   1. `2.3.request` 由验证侧在 `observation-request.json` 中列明功能、对应条款、组合行为和最小观测需求。
   2. `2.3.offer` 由设计侧在 `observation.json` 中绑定 `request_hash`，逐项回应功能和事件，更新设计稿。
   3. `2.3.confirm` 由验证侧修订验证稿与验收矩阵，在 `confirmation.json` 中绑定 `offer_hash`。未对齐时标出问题和需返修的一侧或双方。
@@ -362,7 +337,7 @@ harness.py (main)
 
 ### 3.4 过程文档与原始证据约定
 
-- 22 份过程文档的必需章节定义在 `framework/templates/sections.json`。Agent 产出的文档必须内容完整、不能留“待填写”占位；调度器汇总类报告由 `artifacts.render` 渲染生成。文档只保留当前有效正文，历史版本全部由 `history/` 追溯。
+- 21 份过程文档的必需章节定义在 `framework/templates/sections.json`。Agent 产出的文档必须内容完整、不能留“待填写”占位；调度器汇总类报告由 `artifacts.render` 渲染生成。文档只保留当前有效正文，历史版本全部由 `history/` 追溯。
 - `3.3` 只输出《构建与接口检查记录》和《验证环境自检记录》，不另建重复问题清单；`3.4` 的《执行结果报告》同时承载交接状态，《覆盖率报告》在同一份报告中分别列清代码覆盖率和功能覆盖率的目标、实测值与缺失项。
 - 波形、日志、失败复现序列、形式验证反例和覆盖率数据库都只是**待评审的原始证据**，本身不等于“验证通过”；反例必须标明来源、对应工程版本和适用的检查目标。
 
@@ -464,7 +439,7 @@ harness.py (main)
 
 ### 5.2 授权输入打包与会话管理
 
-- `artifacts.prepare` 把[RTL 编码规范](framework/guidelines/rtl-coding-guidelines.md)追加到设计方案、接口导出、设计方案评审、RTL 实现和结果评审任务的只读 `/input/AGENTS.md`。自定义 `role_files` 和更换 EDA 后端时同样生效。`classic` 的首次实现只读取本侧详细设计方案。`collab` 和 `dual` 的设计作者直接依据 SPEC 编写方案和 RTL。每轮修复都复用规范。规范变动会改变运行基线及 Agent 隔离探针指纹。
+- `artifacts.prepare` 把[RTL 编码规范](framework/guidelines/rtl-coding-guidelines.md)追加到设计方案、接口导出、设计方案评审、RTL 实现和结果评审任务的只读 `/input/AGENTS.md`。自定义 `role_files` 和更换 EDA 后端时同样生效。`classic` 的首次实现只读取本侧详细设计方案。`collab` 的设计作者直接依据 SPEC 编写方案和 RTL。每轮修复都复用规范。规范变动会改变运行基线及 Agent 隔离探针指纹。
 - `allowed_sources` 只读打包任务白名单和经过版本核对的历史材料，连同 `task.json`、角色指令、Schema 和模板挂载到 `/input`。
 - **增量修改。** `plan_history.received` 收到完整稿即更新本侧底稿，包括对齐时写回的版本。作者优先读取本轮显式输入，其他授权底稿在 `/input/previous/`。已有的待交付文件在 `/work/` 有独立可编辑副本。作者局部修改后仍向 `/outbox/` 提交完整文件。`/input/diff/last-change.patch` 记录最近一次修订。
 - **复评差异。** `/input/diff/design.patch` 和 `/input/diff/verification.patch` 分别以各组上次正式送审的材料为起点，包含本侧方案、问题清单和双方共享请求与提案。验证侧另含验收矩阵。首次无旧版时直接审阅全文。复用批准记录不会移动比较起点，同轮重试和复核沿用锁定差异。评审员只收本组差异，两个独立角色可读两侧差异。
@@ -582,7 +557,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 3. **失败不可被覆盖**：同一个检查 ID 如果在多次运行中失败过一次，后续再跑出 `PASS` 不能直接把失败抹掉；
 4. **缺失 ≠ 0%**：未采集到覆盖率数据与实测为 0% 必须分开记录，都不能蒙混过关。
 
-阶段 4 会复用这个只读函数做最终复核，但绝不拉起新仿真。四条流程均须通过硬门槛。`collab` 通过后跳过只读调试，进入独立功能点审查。`dual` 还需验证作者确认就绪，`classic` 还需独立评审形成有效多数。
+阶段 4 会复用这个只读函数做最终复核，但绝不拉起新仿真。两条正式设计流程均须通过硬门槛。`collab` 通过后跳过只读调试，进入独立功能点审查。`classic` 还需独立评审形成有效多数。
 
 ---
 
@@ -615,8 +590,6 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 | `pending_verification` | 认领和提交已通过同步，等待对应检查的复验结果。若上游失败导致目标未执行，继续等待证据 |
 | `verified` | 该根因关联的原始检查均已复验通过 |
 | `reopened` | 至少一个关联检查复验失败。旧批次保留结果，后续批次可重新分析和认领 |
-
-`dual` 只接收一份由验证作者提交的诊断。`issue_ballot.diagnose` 检查证据引用和逐项答复，账本以 `diagnosis` 保留依据。若要在执行通过时确认就绪，须引用本轮 `evidence/` 中的证据。未决疑点需复核，确认归因与硬性条件合并决定下一步。该流程生成《验证结果归因报告》。
 
 以下三席计票规则仅适用于 `classic`。
 
@@ -655,7 +628,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 - **常态续跑**：`Controller.save` 原子保存状态，检查点只引用不可变对象哈希，`manifest.json` 记录当前有效产物。普通 `run` 从就绪任务接着跑；若发现已有外部容器作业记录，先按容器名查询结果，不盲目重开第二个容器。
 - **协作中断恢复。** `collab_channel.recover` 在同步前核对运行号、`epoch`、同步轮次、批次和检查点版本，收取已落盘的请求。协作记录损坏或与当前检查点冲突时停止恢复，避免把不同轮次的消息和认领混用。
-- **基线变更。** 接受输入、配置或框架变更后，`resume --accept-changes` 递增 `epoch`，从阶段 1 重新检查。旧会话和旧票不再复用。`collab` 重新建立消息、白板和问题池。原始输入、附图或批准范围变化时重建问题账本。其他配置或框架变化时，保留已计修复次数及前序功能点身份，旧审查结论不复用。历史检查点仍可追溯。`dual` 和 `classic` 保留账本。若仅原文变化，框架、配置、输入范围和输入集合均未变，`plan_history.rebase` 可保留本侧底稿，并按权限提供 `/input/diff/inputs.patch`。
+- **基线变更。** 接受输入、配置或框架变更后，`resume --accept-changes` 递增 `epoch`，从阶段 1 重新检查。旧会话和旧票不再复用。`collab` 重新建立消息、白板和问题池。原始输入、附图或批准范围变化时重建问题账本。其他配置或框架变化时，保留已计修复次数及前序功能点身份，旧审查结论不复用。历史检查点仍可追溯。`classic` 保留账本。若仅原文变化，框架、配置、输入范围和输入集合均未变，`plan_history.rebase` 可保留本侧底稿，并按权限提供 `/input/diff/inputs.patch`。
 - **`collab` 恢复。** `replan-both` 让双方重开协商。`replan-interface` 重开双方，`replan-design` 和 `replan-verification` 优先复核未变一侧并只派另一侧。已共同就绪的工程可用 `retest` 重新执行工具。协作流程不接受 `repair-design` 或 `repair-verification` 单侧指派。
 - **SPEC 决策。** 若 `wait.category=spec`，修改原文后按基线变更处理。维持原要求时，带 `--resolution` 执行 `resume --route replan-both`，也可按具体问题选 `replan-design` 或 `replan-verification`。`wait.category=input` 必须修改原文。示例见 [README 第 5.4 节](README.md#54-典型恢复示例)。
 - **依赖失效。** `Controller.invalidate` 默认撤销受影响的任务及其下游，重建当前视图，保留 `history/objects/` 中的历史对象。阶段 2 允许通过 `local_only` 先重开本侧作者任务，保留另一组评审依据。两组裁决后统一重启对齐。人工指定某侧方案返修时清除该侧批准记录。
@@ -686,7 +659,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 - **Agent 认证测试**使用临时 HOME 和合成凭据，检查旧配置兼容、网关绑定、会话切换、凭据轮换和密钥的传递范围。
 - [协作演示](framework/tests/collab_demo.py) 使用合成后端复现异步聊天、白板确认、两项根因同批修复和审查发现漏检后的第二批修复。按 [README 本地演示](README.md#211-无环境体验跑一次本地模拟演示) 可观察三次仿真、两次独立审查及作者的认领与提交记录。
-- **控制流程回归测试**（使用合成后端）：覆盖四条流程的完整主线、流程选择与恢复、8 种可选输入组合、同侧修复、异常交接、三人独立评审、覆盖率与自检硬门槛、止损条件、版本冻结以及交付缺口检测。
+- **控制流程回归测试**（使用合成后端）：覆盖两条正式设计流程的完整主线、流程选择与恢复、8 种可选输入组合、同侧修复、异常交接、三人独立评审、覆盖率与自检硬门槛、止损条件、版本冻结以及交付缺口检测。
 - **隔离与恢复协议测试**（使用模拟容器命令）：验证容器启动参数、只读挂载边界、崩溃接续与 `STOP_UNCONFIRMED` 防护逻辑。
 
 > **重要边界**：上述合成测试只证明框架控制逻辑正确，**不能替代**真实环境里的容器隔离探针、Agent CLI 认证与参数兼容、受控网络出口、VCS 适配器、EDA 许可证以及具体芯片模块的真实功能与覆盖率验收。

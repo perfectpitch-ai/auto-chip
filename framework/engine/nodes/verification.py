@@ -61,10 +61,6 @@ def implementation_problem(ctx,item,reason):
     value={'task_id':item['id'],'attempt':item['attempt'],'basis_hash':item['basis_hash'],
            'outcome':item.get('outcome'),'reason':reason}
     ctx.artifact('issues/'+side+'-impl.json',a.canonical(value),item)
-    if ctx.state.get('flow') == 'dual' and side == 'design':
-        # 只传实现状态，设计作者的自由文本留在本侧。
-        public = {k:value[k] for k in ('task_id','attempt','outcome')}
-        ctx.artifact('issues/design-status.json',a.canonical(public),item)
     if name not in item.get('output_map',{}):
         ctx.artifact(name,a.issue_document(name[5:-3],item,reason or '未报告阻塞'),item)
     if item.get('mode')=='repair':
@@ -193,10 +189,17 @@ def freeze_delivery(ctx,item, *, submission_hash=None):
         if path.is_file():
             raw=a.safe_file(ctx.framework/'adapters',str(path.relative_to(ctx.framework/'adapters'))).read_bytes()
             ctx.artifact('replay/adapters/'+str(path.relative_to(ctx.framework/'adapters')),raw,item)
+    from plugins import catalog
+    for slot in ctx.state['baseline']['configs']['tools']['tools'].values():
+        package = catalog.pinned(slot, ctx.framework)
+        if package:
+            for name, raw in package.runtime.items():
+                ctx.artifact('replay/plugins/'+slot['plugin']+'/'+name, raw, item)
     ctx.artifact('replay/README.md',
         '# 固定工具执行入口\n\n在原有镜像中运行 python3 /harness-tools/tool_driver.py。\n'
         '只读挂载本目录到 /harness-tools、adapters/ 到 /adapters，冻结工程到 /source，\n'
         '对应 evidence/raw/ 中的 job.json 到 /job/job.json；创建新可写 /work。\n'
+        '若 job.json 指定 plugin，将 plugins/ 下该插件的目录只读挂载到 /job/plugin。\n'
         '镜像、网络和资源配置见 replay.json。工具重放生成新结果，不改本交付验收结论。\n',item)
     ctx.complete(item, submission_hash)
     ctx.state['approved_snapshot']=a.freeze_manifest(ctx.block,ctx.state)
@@ -234,17 +237,6 @@ def result_review(ctx,item):
 
 
 def execute(ctx, item, remaining=1):
-    if item['id']=='3.5.check':
-        # 设计侧的私有说明只交给人。双方已经完成收件，SPEC 争议不消耗实现修复次数。
-        conflicts = []
-        for key in ('3.1','3.2'):
-            author = ctx.state['tasks'][key]
-            notes = author.get('record',{}).get('packet',{}).get('notes','')
-            if author.get('outcome')=='BLOCKED' and notes.lstrip().startswith('SPEC'):
-                conflicts.append(key+' '+notes)
-        if conflicts:
-            ctx.wait(item, '；'.join(conflicts), 'spec')
-            return
     if item['kind']=='decision':
         result_review(ctx,item)
     elif item['kind'] in ('agent','review'):

@@ -12,7 +12,7 @@ import yaml
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
-from plugins import runtime_worker as worker, bundle
+from plugins import runtime_worker as worker, bundle, catalog
 from capabilities.agents import agent_auth, agent_runner
 from capabilities import artifacts as a
 from capabilities.eda import eda_runner
@@ -131,6 +131,11 @@ class WorkerTest(unittest.TestCase):
         invoke("run", "--max-steps", "1")
         self.assertEqual(invoke("run", "--max-steps", "30")["status"], "COMPLETE")
         self.assertTrue((self.block/"state/base/current.json").is_file())
+        indexed = invoke("evidence", "--tool", "simulate", "--kind", "log", "--verify")
+        self.assertGreater(indexed["verified"], 0)
+        self.assertTrue(indexed["current"])
+        self.assertEqual(invoke("evidence", "--tool", "simulate", "--kind", "log", "--verify", "--rebuild"),
+                         indexed)
         state = a.read_json(self.block/"state/state.json")
         events = state["collab"]["workspace"]["events"]
         self.assertEqual([(e["side"], e["text"]) for e in events], [("design", "sample at rising edge")])
@@ -256,6 +261,42 @@ class WorkerTest(unittest.TestCase):
                                 cwd=FRAMEWORK, capture_output=True, text=True, input=json.dumps(req), check=True)
         self.assertEqual(set(json.loads(result.stdout)), {"worker_error"})
         self.assertNotIn("fixture-agent-credential", result.stdout + result.stderr)
+
+    @unittest.skipUnless('dc' in catalog.names(FRAMEWORK), 'optional DC bundle absent')
+    def test_static_plugin_crosses_the_worker_boundary_only_with_matching_frozen_files(self):
+        cfg = self.state['baseline']['configs']
+        cfg.update(workflow={}, tools=dict(tools={
+            'simulate': dict(enabled=True, command=['simulation'], timeout_seconds=1),
+            'coverage': dict(enabled=True, command=['coverage'], timeout_seconds=1),
+            'check_synthesis': dict(enabled=True, command=[], timeout_seconds=10, plugin='dc')}))
+        catalog.bind(cfg, FRAMEWORK)
+        plan = dict(required_tools=list(cfg['tools']['tools']), coverage_targets=[])
+        sha = a.Store(self.block).put(json.dumps(plan))
+        self.state['artifacts']['contracts/acceptance.json'] = {'sha256': sha}
+        task = self.begin('3.4')
+        base = eda_runner.workspace(self.block, self.state, task)
+        job = base/'check_synthesis/job'
+        with patch('capabilities.runtime.current', return_value=self), \
+                patch.object(eda_runner, 'preflight', return_value=[]), \
+                patch.object(eda_runner, 'allowed_sources', return_value={}), \
+                patch.object(eda_runner, 'collect_tool', return_value=(dict(status='PASS'), {})), \
+                patch.object(eda_runner, 'execute', return_value={'exit_code':0}) as launch:
+            aggregate, _ = eda_runner.run(self.block, FRAMEWORK, self.state, task)
+            self.assertEqual(aggregate['status'], 'PASS', aggregate)
+            self.assertEqual(launch.call_count, 3)
+            self.assertIn((job, '/job', True), launch.call_args.args[2])
+            self.assertEqual(a.read_json(job/'job.json')['plugin_sha256'], cfg['plugin_pins']['dc'])
+            self.assertFalse((base/'simulate/job/plugin').exists())
+            self.assertEqual({r['name'] for r in self.last['bundle']['files']},
+                             {'job.json', 'plugin/adapter.py', 'plugin/synth.tcl'})
+            (job/'plugin/synth.tcl').write_text('tampered')
+            with self.assertRaises(a.HarnessError):
+                worker.dispatch('eda', self.last)
+            # A rewritten bundle digest alone cannot override the selected release.
+            refreshed = self.request(task, 'eda', 'check_synthesis', self.last['payload'])
+            with self.assertRaisesRegex(a.HarnessError, '插件执行文件'):
+                worker.dispatch('eda', refreshed)
+            self.assertEqual(launch.call_count, 3)
 
     def test_eda_seed_extension_only_mounts_matching_simulation(self):
         tools = {t: dict(enabled=True, timeout_seconds=10, command=["python3", "/adapters/vcs_adapter.py"])

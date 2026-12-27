@@ -84,7 +84,7 @@ handoffs:
 
     def test_invalid_yaml_does_not_silently_replace_or_retype_rules(self):
         for content in (
-            'flow: classic\nflow: collab', 'handoffs: [', 'flow: dual\n---\nflow: classic',
+            'flow: classic\nflow: collab', 'handoffs: [', 'flow: collab\n---\nflow: classic',
             'handoffs:\n  - from: 3.2\n    to: "3.3"', 'sequence: &cycle [*cycle]',
             '1: input', 'flow: !!python/tuple [classic]', 'flow: 2026-01-01',
             'handoffs: [{files: {a: {}, a: {}}}]', 'flow: !!bool junk',
@@ -92,7 +92,7 @@ handoffs:
             with self.subTest(content=content), self.assertRaisesRegex(a.HarnessError, 'workflow.yaml'):
                 self.path.write_text(content)
                 a.read_config(self.path)
-        self.path.write_text('flow: dual\nmax_auto_steps: 100\nunknown: true')
+        self.path.write_text('flow: collab\nmax_auto_steps: 100\nunknown: true')
         with self.assertRaisesRegex(a.HarnessError, 'unknown'):
             a.configs(self.block)
 

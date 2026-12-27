@@ -1,7 +1,7 @@
 # 交接规则。任务编号用引号括起。check_only 仅由调度器核对，不授予文件读取权限。
 handoffs:
   # 输入检查
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "1"
     to: "2.1"
     check_only: true
@@ -13,7 +13,7 @@ handoffs:
         format: markdown
         sections: [复查结果]
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "1"
     to: "2.2"
     check_only: true
@@ -49,29 +49,8 @@ handoffs:
         format: markdown
         sections: [复查结果]
 
-  - flows: [hierarchical]
-    from: "1"
-    to: "2.split"
-    check_only: true
-    files:
-      docs/共同输入基线.md:
-        format: markdown
-        sections: [检查结论]
-      docs/输入问题清单.md:
-        format: markdown
-        sections: [复查结果]
-
-  # 分层拆分
-  - flows: [hierarchical]
-    from: "2.split"
-    to: "2.units"
-    files:
-      contracts/module-plan.json:
-        format: json
-        schema: module-plan
-
-  # 方案对齐与定稿
-  - flows: [classic, dual]
+  # 方案对齐与实现
+  - flows: [classic]
     from: "2.2"
     to: "2.3.request"
     files:
@@ -82,7 +61,7 @@ handoffs:
         format: json
         schema: acceptance
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.1"
     to: "2.3.offer"
     files:
@@ -90,7 +69,7 @@ handoffs:
         format: markdown
         sections: [外部接口与时序, 行为与状态转换]
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.3.request"
     to: "2.3.offer"
     files:
@@ -98,7 +77,7 @@ handoffs:
         format: json
         schema: observation
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.3.offer"
     to: "2.3.confirm"
     files:
@@ -106,7 +85,7 @@ handoffs:
         format: json
         schema: observation
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.3.offer"
     to: "3.1"
     files:
@@ -114,7 +93,7 @@ handoffs:
         format: markdown
         sections: [外部接口与时序, 行为与状态转换]
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.3.confirm"
     to: "3.2"
     files:
@@ -172,7 +151,7 @@ handoffs:
         required_keys: [results, source_fingerprint, mutants_sha256]
 
   # 协作同步
-  - flows: [collab, hierarchical]
+  - flows: [collab]
     from: "3.1"
     to: "3.sync"
     files:
@@ -180,7 +159,7 @@ handoffs:
         format: json
         schema: collab-sync
 
-  - flows: [collab, hierarchical]
+  - flows: [collab]
     from: "3.2"
     to: "3.sync"
     files:
@@ -189,21 +168,21 @@ handoffs:
         schema: collab-sync
 
   # 构建与回归
-  - flows: [classic, dual, collab, hierarchical]
+  - flows: [classic, collab]
     from: "3.1"
     to: "3.3"
     files:
       engineering/design/*:
         format: nonempty
 
-  - flows: [classic, dual, collab, hierarchical]
+  - flows: [classic, collab]
     from: "3.2"
     to: "3.3"
     files:
       engineering/verification/*:
         format: nonempty
 
-  - flows: [classic, dual]
+  - flows: [classic]
     from: "2.3.confirm"
     to: "3.3"
     files:
@@ -214,7 +193,7 @@ handoffs:
         format: json
         schema: acceptance
 
-  - flows: [collab, hierarchical]
+  - flows: [collab]
     from: "3.2"
     to: "3.3"
     files:
@@ -225,7 +204,7 @@ handoffs:
         format: json
         schema: acceptance
 
-  - flows: [classic, dual, collab, hierarchical]
+  - flows: [classic, collab]
     from: "3.3"
     to: "3.4"
     check_only: true
@@ -235,7 +214,7 @@ handoffs:
         required_keys: [task_id, basis_hash, status, reports]
 
   # 冻结验收
-  - flows: [classic, dual, collab, hierarchical]
+  - flows: [classic, collab]
     from: "3.4"
     to: "4"
     check_only: true
@@ -244,7 +223,7 @@ handoffs:
         format: json
         required_keys: [task_id, basis_hash, status, reports]
 
-  - flows: [collab, hierarchical]
+  - flows: [collab]
     from: "3.5.audit"
     to: "4"
     check_only: true

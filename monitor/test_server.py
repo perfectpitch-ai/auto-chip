@@ -132,71 +132,28 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(view['plan_ready'])
         self.assertEqual(next(n['title'] for n in view['nodes'] if n['id'] == '2.3'), '接口对接')
 
-    def test_dual_flow_tracks_one_diagnosis_and_the_real_repair_loop(self):
-        self.assertEqual(self.get()['flow'], 'classic')
-        self.backend.fail_rounds = 1
-        self.controller.run(100, until_stage='2', flow='dual')
+    def test_legacy_dual_checkpoint_remains_read_only(self):
+        tasks = {'3.5.check': dict(status='DONE', attempt=2, basis_hash='a'*64),
+                 '3.5': dict(status='PENDING', deps=['3.5.check'])}
+        events = [dict(event='task_started:3.5.check', at='2025-01-01T00:00:00Z')] * 2
+        state = dict(flow='dual', status='PAUSED', run_id='run-old', events=events, tasks=tasks, artifacts={})
+        write_json(self.controller.state_path, state)
+        before = self.controller.state_path.read_bytes()
         view = self.get()
         self.assertEqual(view['flow'], 'dual')
-        self.assertTrue(view['plan_ready'])
-        self.assertEqual({f['node'] for f in view['files'] if f['kind'] == 'code'}, {'2.1', '2.2'})
-        self.assertEqual([n['id'] for n in view['nodes']],
-                         ['1', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '3.5', '4'])
-        self.assertEqual(self.statuses()['3.1'], 'READY')
-        self.through('3.5.check')
-        check = next(n for n in self.get()['nodes'] if n['id'] == '3.5')
+        self.assertEqual(len(view['nodes']), 10)
+        check = next(n for n in view['nodes'] if n['id'] == '3.5')
         self.assertEqual((check['status'], check['finished'], check['total']), ('PARTIAL', 1, 2))
-        self.assertNotIn('评审', check['progress']['summary'])
-        result = self.controller.run(100)
-        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
-        self.assertEqual(self.statuses()['3.5'], 'DONE')
+        actor, judge = check['parts']
+        self.assertEqual((actor['actor'], actor['starts'], actor['dispatch']), ('verification', 2, '3.5.check-a2'))
+        self.assertEqual(judge['actor'], 'scheduler')
+        self.assertEqual(self.controller.state_path.read_bytes(), before)
+
+    def test_retired_profile_not_offered_before_start(self):
+        write_config(self.block/'config/workflow.yaml', dict(flow='dual'))
         view = self.get()
-        self.assertEqual({f['node'] for f in view['files'] if f['kind'] == 'code'}, {'3.1', '3.2'})
-        self.assertIn('验证结果归因报告.md', [f['name'] for f in view['files']])
-        loop, = view['loops']
-        self.assertEqual(loop['steps'], [['3.1'], ['3.3'], ['3.4'], ['3.5']])
-        self.assertTrue(loop['closed'])
-        calls = self.get('/api/interactions')['items']
-        diagnosis = [r for r in calls if r['task'] == '3.5.check']
-        self.assertEqual(len(diagnosis), 2)
-        self.assertTrue(all(r['expected'] == ['验证侧归因'] for r in diagnosis))
-        self.assertNotIn('独立评审', json.dumps(calls, ensure_ascii=False))
-        steps = [s for stage in self.get('/api/metrics')['stages'] for s in stage['steps']]
-        self.assertEqual([s['id'] for s in steps], [n['id'] for n in view['nodes']])
-        self.assertEqual(len(next(s for s in steps if s['id'] == '3.5')['tasks']), 4)
-        self.assertEqual(self.get('/api/quality')['review']['votes'], [])
-        self.assertEqual(self.get('/api/comparisons')['items'][0]['after'], '验收门槛已满足')
-
-    def test_dual_author_counts_and_links_follow_dispatches(self):
-        self.backend.fail_rounds = 1
-        self.controller.run(4, flow='dual')
-        def parts():
-            return {p['task']:p for n in self.get()['nodes'] for p in n['parts']}
-        first = parts()
-        self.assertEqual(first['2.3.request']['dispatch'], '2.3.request-a1')
-        self.assertNotIn('dispatch', first['2.3.offer'])
-        self.assertEqual(first['2.3.offer']['starts'], 0)
-        self.assertEqual(self.controller.run(100)['status'], 'COMPLETE')
-        current = parts()
-        self.assertEqual(current['3.5']['actor'], 'scheduler')
-        self.assertEqual(current['3.5.check']['actor'], 'verification')
-        self.assertEqual(current['3.5.check']['dispatch'], '3.5.check-a2')
-        self.assertEqual(current['3.1']['starts'], 2)
-        self.assertEqual(current['3.2']['starts'], 1)
-        for actor,count in [('design',4),('verification',6)]:
-            self.assertEqual(sum(p['starts'] for p in current.values() if p['actor']==actor), count)
-        jobs = {r['id'] for r in self.get('/api/interactions')['items']}
-        for part in current.values():
-            self.assertIn(part['dispatch'], jobs)
-            self.assertEqual(set(part), {'task','actor','status','starts','dispatch'})
-
-    def test_prestart_dual_selection_is_read_only(self):
-        path = self.block / 'config/workflow.yaml'
-        path.write_text("flow: dual  # 尚未启动\nmax_auto_steps: 100\n")
-        self.assertEqual(self.get()['flow'], 'dual')
-        self.assertEqual(len(self.get()['nodes']), 10)
-        self.assertTrue(all(not part['starts'] and 'dispatch' not in part
-                            for node in self.get()['nodes'] for part in node['parts']))
+        self.assertNotEqual(view['flow'], 'dual')
+        self.assertIn('已移除', view['wait'])
         self.assertFalse(self.controller.state_path.exists())
 
     def test_gpt_review_limit_binds_to_current_stop_and_keeps_optional_advice(self):
@@ -500,43 +457,16 @@ class MonitorTests(unittest.TestCase):
         self.assertIn('审查', comparison['reason'])
         self.assertTrue(comparison['issue_links'][0]['closed'])
 
-    def test_hierarchical_children_and_both_repair_routes(self):
-        import hierarchical_demo
-        backend = hierarchical_demo.DemoBackend()
-        self.controller.agent_backend = backend.agent
-        self.controller.eda_backend = backend.eda
-        (self.block / 'inputs/BlockSPEC.md').write_text(hierarchical_demo.SPEC)
-        result = self.controller.run(100, flow='hierarchical', until_stage='2')
-        self.assertTrue(self.get()['plan_ready'], result['wait'])
-        result = self.controller.run(100)
-        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+    def test_archived_hierarchy_is_read_only(self):
+        state = dict(flow='hierarchical', status='PAUSED', run_id='previous',
+                     tasks={}, artifacts={}, events=[], hierarchy=dict(units=[]))
+        write_json(self.controller.state_path, state)
+        before = self.controller.state_path.read_bytes()
         view = self.get()
-        self.assertEqual((view['flow'], view['acceptance']), ('hierarchical', 'PASS'))
+        self.assertEqual(view['flow'], 'hierarchical')
         self.assertEqual([n['id'] for n in view['nodes']][1:3], ['2.split', '2.units'])
-        book = view['hierarchy']
-        self.assertEqual([(u['id'], u['revision']) for u in book['units']], [('counter', 2), ('mask', 1)])
-        self.assertTrue(all(u['audit']['verdict'] == u['verdict'] == 'PASS' for u in book['units']))
-        self.assertEqual([r['route'] for r in book['routes']], ['module', 'integration'])
-        self.assertEqual([r['batch_id'] for r in book['routes']], [b['batch_id'] for b in view['collab']['batches']])
-        module, integration = view['loops']
-        self.assertEqual(module['edges'], [['3.5', '2.units']])
-        self.assertEqual(integration['edges'], [['3.5', '3.1'], ['3.5', '3.2']])
-        self.assertTrue(module['closed'] and integration['closed'])
-        self.assertIn('分层集成报告.md', [f['name'] for f in view['files']])
-        self.assertFalse(any(f['path'].startswith(('modules/', 'integration/', 'units/')) for f in view['files']))
-        calls = self.get('/api/interactions')
-        self.assertEqual(calls['unavailable'], 0)
-        by_id = {r['id']: r for r in calls['items']}
-        self.assertIn('回派子模块', by_id['3.5-a1']['result'])
-        self.assertEqual(by_id['2.units-a2']['batch_id'], module['batch_id'])
-        meter = self.get('/api/metrics')
-        self.assertFalse(meter['timing_incomplete'])
-        self.assertEqual(meter['usage']['jobs'] + sum(u['agent_calls'] for u in book['units']),
-                         view['health']['agent_calls'])
-        self.assertEqual(self.get('/api/quality')['review']['audit']['verdict'], 'PASS')
-        comparison = self.get('/api/comparisons')['items']
-        self.assertIn('2.units-a2', comparison[0]['issue_links'][0]['dispatches'])
-        self.assertEqual(comparison[1]['issue_links'][0]['dispatches'], ['3.1-a3', '3.2-a3'])
+        self.assertFalse(view['demo'])
+        self.assertEqual(self.controller.state_path.read_bytes(), before)
 
     def test_freeze_after_reuse_and_incremental_review(self):
         flow = test_plan_checks.PlanCheckFlow()

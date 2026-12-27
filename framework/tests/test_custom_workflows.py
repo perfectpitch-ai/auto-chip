@@ -1,4 +1,4 @@
-"""A fifth YAML file must work through CLI selection, Base restart and sign-off."""
+"""A derived YAML file must work through CLI selection, Base restart and sign-off."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
@@ -127,7 +127,7 @@ class CustomWorkflow(unittest.TestCase):
         a.write_config(path, dict(a.read_config(path), flow='collab'))
         with self.assertRaisesRegex(a.HarnessError, 'workflow.flow'):
             self.controller().resume('不能更换同类配方', accept_changes=True)
-        a.write_config(self.recipes/'small-ip.yaml', dict(profile='dual'))
+        a.write_config(self.recipes/'small-ip.yaml', dict(profile='classic'))
         with self.assertRaisesRegex(a.HarnessError, '执行策略'):
             self.controller()
 
@@ -137,5 +137,5 @@ class CustomWorkflow(unittest.TestCase):
         case = dict(id='SC-001', requirement_id='SPEC-001', source_ref='sources/BlockSPEC.md#L1',
                     stimulus='同步复位拉高一拍', expected='上升沿后 count=0', mutation=True)
         a.write_config(path, dict(a.read_config(path), required_scenarios=[case]))
-        self.assertIn('required_scenarios', self.invoke('run', '--flow', 'dual', code=1)['error'])
+        self.assertIn('required_scenarios', self.invoke('run', '--flow', 'classic', code=1)['error'])
         self.assertFalse((self.block/'state/state.json').exists())

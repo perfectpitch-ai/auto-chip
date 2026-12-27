@@ -3,9 +3,9 @@ from copy import deepcopy
 import uuid
 from . import driver
 from capabilities.agents import agent_runner
-from capabilities import artifacts as a
+from capabilities import artifacts as a, evidence
 from capabilities.review import plan_history
-from engine.nodes import planning, collaboration, hierarchical
+from engine.nodes import planning, collaboration
 
 
 class RunState:
@@ -58,6 +58,7 @@ class RunState:
         entries[state['run_id']] = {'status': state['status'], 'manifest': str((self.run_dir/'manifest.json').relative_to(self.block)), 'checkpoint': sha}
         a.write_json(history, entries)
         a.write_json(self.state_path, state)
+        evidence.project(self.block, state, sha)
 
     def artifact(self, name, data, task=None):
         entry = {'name': name, 'sha256': a.Store(self.block).put(data),
@@ -84,7 +85,7 @@ class RunState:
                             if path.is_file():
                                 path.unlink()
         elif self.program.collaborative and task['kind'] == 'agent' and (
-                task['id'] in collaboration.WAIT_POINTS or task['id'] == hierarchical.SPLIT):
+                task['id'] in collaboration.WAIT_POINTS):
             # 协作中的 BLOCKED 仅报告阻塞，不把不完整草稿写到已有完整快照上。
             entries = {}
         else:
@@ -203,8 +204,6 @@ class RunState:
         if (self.program.collaborative and affected.intersection(collaboration.AUTHORS)
                 and not self.state['collab'].get('active_batch')):
             kept.pop('feedback/batch.json', None)
-        if self.program.subflow and '3.sync' in affected:
-            kept = {n:e for n,e in kept.items() if e['task_id'] != '3.sync'}
         if '1' in affected:
             # Retain previous attempts in the checkpoint store, never in the new task inputs.
             kept.clear()
@@ -217,8 +216,7 @@ class RunState:
             self.state['sessions']={}
         tasks = sorted((t for t in self.state['tasks'].values() if t['status'] in ('DONE','AWAITING_PEER')), key=lambda t: t.get('completed_order', 0))
         for task in tasks:
-            # 同一侧的首稿和定稿共用工程路径。只保留上面选定的最新完整快照，
-            # 防止返修时被 2.1/2.2 的初稿覆盖，或恢复已删除的旧文件。
+            # 工程仅保留最新完整快照，避免恢复已经删除的旧文件。
             kept.update((n, e) for n, e in task.get('output_map', {}).items()
                         if not n.startswith('engineering/'))
         for name in set(self.state['artifacts']) - set(kept):

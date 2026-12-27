@@ -1,0 +1,36 @@
+# All trials see the same brief. Only the final evaluator reads the holdout.
+parallel:
+  question: 已知的独立风险能否分头检查后一次合并？
+  patterns: [fan-out, fan-in]
+  steps:
+    protocol: {role: design, read: [brief], action: 核对端口、时序、背压和容量。}
+    boundary: {role: verification, read: [brief], action: 列出边界、异常和冲突组合。}
+    cost: {role: optimizer, read: [brief], action: 评估关键路径、翻转和面积风险。}
+    submit: {role: integrator, read: [brief, protocol, boundary, cost], action: 解决冲突，逐项回应三份发现再提交。}
+
+test-first:
+  question: 先冻结能复现失败的公开检查，再实现，能否降低设计和 TB 同错风险？
+  patterns: [test-first, red-green]
+  steps:
+    oracle: {role: verification, read: [brief], action: 独立建立预期、边界和可执行检查器。}
+    red: {kind: check, role: challenger, read: [brief, oracle], retry: oracle, action: 证明检查器能识别已知错误，冻结检查版本。}
+    submit: {role: design, read: [brief, red], action: 按原始要求和对外检查约定实现，不读取私有答案。}
+    green: {kind: check, role: regression, read: [oracle, submit], retry: submit, action: 同一公开检查由失败转为通过且负例仍失败。}
+
+critic:
+  question: 判据清楚时，独立审查和有限轮修订是否划算？
+  patterns: [evaluator-optimizer]
+  steps:
+    submit: {role: author, read: [brief], action: 实现候选，返修时按反馈逐项复核。}
+    critique: {kind: check, role: critic, read: [brief, submit], retry: submit, action: 以公开判据复核，缺口必须附反例和定位。}
+
+ablation:
+  question: 增加一项机制的净收益有多大，能否排除同时改动的其他因素？
+  patterns: [ablation, controlled-comparison]
+  steps:
+    control: {role: design, read: [brief], action: 实现不含待测机制的基线，冻结版本、输入与评估条件。}
+    change: {role: optimizer, read: [brief, control], action: 只引入一个候选机制，声明假设与对照差异。}
+    audit: {kind: check, role: reviewer, read: [brief, control, change], action: 核实只改变一个因素且验收环境未变化，拒绝混杂的比较。}
+    sa: {kind: score, role: examiner_a, read: [brief, audit, control], action: 以约定的公开量表实测基线，越高越好。}
+    sb: {kind: score, role: examiner_b, read: [brief, audit, change], action: 在同一公开套件下实测新机制，记录开销及副作用。}
+    submit: {kind: best, role: scheduler, read: [control, change, sa, sb], action: 排除不合格候选，在同等得分时保留先声明的基线。}

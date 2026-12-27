@@ -72,7 +72,7 @@ class CollabFlow(unittest.TestCase):
                                                   '2.criteria', '3.mutants', '3.mutation',
                                                   '3.plan', '3.plan.gpt',
                                                   '3.exit', '3.exit.gpt'})
-        self.assertIn('2.3.confirm', definitions('dual'))
+        self.assertIn('2.3.confirm', definitions('classic'))
         self.assertIn('2.6', definitions('classic'))
         result = self.s.run(100, until_stage='2')
         self.assertEqual(result['tasks'][SYNC], 'DONE')

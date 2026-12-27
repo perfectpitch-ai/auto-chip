@@ -104,6 +104,10 @@ def check_binding(task, entry, pair, spec, fingerprint, state, store):
         return store.get(item["sha256"])
 
     job = json.loads(proof("job.json"))
+    slot = state.get("baseline", {}).get("configs", {}).get("tools", {}).get("tools", {}).get(name, {})
+    if "plugin" in slot or "plugin" in job:
+        if any(job.get(k) != slot.get(k) for k in ("plugin", "plugin_sha256", "command", "timeout_seconds")):
+            raise HarnessError("tool plugin differs from baseline")
     if (job["tool"] != name or job["source_fingerprint"] != fingerprint or job["acceptance"] != spec
             or json.loads(proof("result.json")) != result):
         raise HarnessError("job, result or approved inputs differ")
@@ -182,7 +186,8 @@ def collect_reports(gate, spec, state, store, integration, regression, fingerpri
                             store.get(state["artifacts"][prefix + path]["sha256"])
                         except (KeyError, HarnessError, OSError):
                             issue(gate, task, tool, "INVALID_EVIDENCE", "missing_or_corrupt_proof:" + item["id"], pair)
-            if (pair or prefix.startswith("evidence/raw/")) and result["status"] == "PASS":
+            slot = state.get("baseline", {}).get("configs", {}).get("tools", {}).get("tools", {}).get(tool, {})
+            if (pair or prefix.startswith("evidence/raw/") or "plugin" in slot) and result["status"] == "PASS":
                 try:
                     stimulus = check_binding(task, row, pair, spec, fingerprint, state, store)
                     if stimulus:

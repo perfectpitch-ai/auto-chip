@@ -18,23 +18,13 @@ class HierarchyTests(unittest.TestCase):
             block = Path(directory)
             (block / "config").mkdir()
             path = block / "config/workflow.yaml"
-            for flow in ("hierarchical", "collab", "classic", "dual"):
+            for flow in ("collab", "classic", "hierarchical"):
                 path.write_text(json.dumps(dict(flow=flow)))
                 view = server.snapshot(block)
-                self.assertEqual(view["flow"], flow)
-                self.assertEqual("hierarchy" in view, flow == "hierarchical")
-                self.assertEqual("collab" in view, flow in collab.FLOWS)
-                nodes = [n["id"] for n in view["nodes"]]
-                report = metrics.Metrics(None, server.TASK_STEP).collect(server.load_state(block))
-                steps = [s["id"] for stage in report["stages"] for s in stage["steps"]]
-                for key in ("2.split", "2.units"):
-                    self.assertEqual(key in nodes, flow == "hierarchical")
-                    self.assertEqual(key in steps, flow == "hierarchical")
-                if flow == "hierarchical":
-                    self.assertEqual(nodes, ["1", "2.split", "2.units", *list(collab.STEPS)[1:]])
-                    self.assertEqual(view["hierarchy"]["units"], [])
-                    self.assertEqual(nodes, steps)
-                    self.assertEqual([n["parts"][0]["actor"] for n in view["nodes"][1:3]], ["planner", "scheduler"])
+                self.assertEqual(view["retired"], flow == "hierarchical")
+                self.assertNotIn("hierarchy", view)
+                self.assertEqual(view["flow"], "classic" if flow == "classic" else "collab")
+                self.assertFalse({"2.split", "2.units"} & {n["id"] for n in view["nodes"]})
             self.assertFalse((block / "state").exists())
 
     def test_parent_is_authoritative_child_only_supplies_live_steps(self):
@@ -92,6 +82,7 @@ class HierarchyTests(unittest.TestCase):
         self.assertEqual([f["name"] for f in view["files"]], ["分层集成报告.md"])
         self.assertNotIn("私有说明", json.dumps(view, ensure_ascii=False))
         self.assertIn("read_unit", view["wait"])
+        self.assertIn("原发布版本", view["wait"])
 
     def test_unit_waves_exclude_pause_and_child_calls(self):
         names = [(0, "run_started"), (1, "task_started:2.split"), (1, "agent_budget_reserved:2.split"),

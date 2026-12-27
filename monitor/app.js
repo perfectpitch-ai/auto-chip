@@ -112,8 +112,8 @@ function summary() {
     $('graph').querySelectorAll('.node').forEach(button => button.remove());
   }
   $('flow-name').hidden = false;
-  $('flow-name').textContent = hierarchical ? 'hierarchical · 分层协作' :
-    collab ? 'collab · 协作' : dual ? 'dual · 双 Agent' : 'classic · 独立评审';
+  $('flow-name').textContent = data.retired ? '流程已移除' : hierarchical ? 'hierarchical · 历史记录' :
+    collab ? 'collab · 协作' : dual ? 'dual · 历史记录' : 'classic · 独立评审';
   const timing = collab ? '协作时间轴' : dual ? '双 Agent 时间轴' : '评审时间轴';
   $('pair-timing').lastChild.textContent = timing;
   $('timing-title').textContent = $('review-link').textContent = timing;
@@ -1048,8 +1048,8 @@ function stopDemo() {
 }
 
 function playDemo(fromLoop = false) {
-  if (!latest?.demo || latest.status !== 'COMPLETE') return;
-  const dual = latest.flow === 'dual', collab = isCollaborative(latest.flow), modern = hasAudit(latest);
+  if (!latest?.demo || latest.status !== 'COMPLETE' || !['classic', 'collab'].includes(latest.flow)) return;
+  const collab = latest.flow === 'collab', modern = hasAudit(latest);
   const reviewsDue = Object.fromEntries(latest.nodes
     .filter(n => ['2.4','2.5'].includes(n.id) && n.status !== 'REUSED')
     .map(n => [n.id, 'thinking']));
@@ -1058,14 +1058,13 @@ function playDemo(fromLoop = false) {
   const paired = latest.collab?.reviews && pairedReplay(latest);
   const rounds = paired ? paired.rounds : collab ? [
     {'1':'thinking'},
-    ...(latest.flow==='hierarchical' ? [{'2.split':'thinking'},{'2.units':'processing'}] : []),
     ...Array.from({length:Math.max(1,latest.collab.messages.filter(m=>!m.batch_id).length)},()=>
       [{'3.1':'writing','3.2':'tool'},{'3.sync':'deciding'}]).flat(),
     {'3.3':'checking'}, {'3.4':'testing'},
     ...(firstBranch ? [{[firstBranch]:'thinking'}] : []), {'3.5':'deciding'},
   ] : [
     {'1':'thinking'}, {'2.1':'writing', '2.2':'thinking'}, {'2.3':'processing'},
-    ...(dual ? [] : modern ? [{'2.3.judge':'thinking'}, reviewsDue, {'2.6':'thinking'}] :
+    ...(modern ? [{'2.3.judge':'thinking'}, reviewsDue, {'2.6':'thinking'}] :
       [{'2.4':'thinking'}, {'2.5':'thinking'}]),
     {'3.1':'thinking', '3.2':'tool'},
     {'3.3':'checking'}, {'3.4':'testing'}, {'3.5':'deciding'},
@@ -1087,15 +1086,15 @@ function playDemo(fromLoop = false) {
   const sample = {
     '2.criteria':'核对原文并冻结必测场景', '3.mutants':'设计变异反例', '3.mutation':'执行变异测试',
     '2.split':'分配模块边界与需求', '2.units':'并行执行子模块协作与审查',
-    '1':'核对原始输入', '2.1':dual ? '编写方案与首版 RTL' : '编写设计方案',
-    '2.2':dual ? '编写方案与首版 TB' : '整理验收矩阵',
+    '1':'核对原始输入', '2.1':'编写设计方案',
+    '2.2':'整理验收矩阵',
     '2.3':'对齐 1/3 · 设计回应', '2.3.judge':'判断返修与评审范围',
     '2.4':'已收评审 1/3', '2.5':'已收评审 2/3', '2.6':'对照原始输入逐条核对',
     '3.1':'待提交 RTL', '3.2':'待提交验证工程', '3.3':'正在构建与自检',
     '3.sync':'双方交换留言并同步 Ready', '3.5.debug':'只读分析失败证据','3.5.audit':'逐项核对 SPEC 与证据',
     '3.plan.gpt':'独立评审方案','3.plan.gemini':'独立评审方案','3.plan':'核对评审报告',
     '3.exit.gpt':'核对交付证据','3.exit.gemini':'核对交付证据','3.exit':'核对评审报告',
-    '3.4':'仿真中 · 覆盖率待采集', '3.5':collab ? '核对验收条件' : dual ? '验证侧分析执行结果' : '已收评审 2/3',
+    '3.4':'仿真中 · 覆盖率待采集', '3.5':collab ? '核对验收条件' : '已收评审 2/3',
     '4':'核对冻结版本与证据',
   };
   selected = null;
@@ -1140,13 +1139,13 @@ function playDemo(fromLoop = false) {
       const active = round[n.id];
       const done = finished.has(n.id);
       const old = obsolete.has(n.id);
-      const key = n.id === '2.3' ? '2.3.offer' : dual && n.id === '3.5' && !sending ? '3.5.check' : n.id;
+      const key = n.id === '2.3' ? '2.3.offer' : n.id;
       const skipped = collab && ['3.5.debug','3.5.audit'].includes(n.id) && !done && !active &&
         (round['3.5'] || finished.has('3.5') || round['3.5.debug'] || round['3.5.audit']);
       let progress = done || skipped || (active && sending && ['3.3','3.4'].includes(n.id))
         ? n.progress : {summary:active ? sample[n.id] : '等待执行'};
       if (old && (done || (active && sending)) && !(auditFailure && n.id==='3.4')) {
-        progress = {summary:n.id === '3.4' ? (collab ? '仿真失败 · 待查因' : dual ? '发现不匹配 · 待归因' : '发现不匹配 · 提交评审') : '本轮已提交'};
+        progress = {summary:n.id === '3.4' ? (collab ? '仿真失败 · 待查因' : '发现不匹配 · 提交评审') : '本轮已提交'};
       }
       if (skipped) progress = {summary:n.id==='3.5.audit' ? '未满足审查条件' : '仿真达标，无需查因'};
       if (collab && n.id==='3.5.debug' && done) progress = {summary:'已提交根因分析'};
@@ -1170,7 +1169,7 @@ function playDemo(fromLoop = false) {
         progress = {summary:'退回 ' + returnTo.loop.edges.map(e => e[1]).join(' / ') + ' · ' + loopName(returnTo.loop)};
       }
       if (active && loops.length && ['3.1','3.2'].includes(n.id)) {
-        progress = {summary:sending ? '提交修复记录' : collab ? '按同批问题协作' : dual ? '按反馈修复' : '按评审意见修复'};
+        progress = {summary:sending ? '提交修复记录' : collab ? '按同批问题协作' : '按评审意见修复'};
       }
       const failed = old && done && n.id === '3.4' && !auditFailure;
       // 动效演示按当前帧更新作者计数与交接状态，不提前显示最终定稿或后续返修。

@@ -1,6 +1,6 @@
 # 严格验收与独立评估
 
-用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时 `--flow collab`、`--flow hierarchical`、`--flow dual` 均会被拒绝。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 单席评审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
+用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时不能指定 `--flow collab`。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 单席评审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
 
 ## 启用
 
@@ -106,7 +106,7 @@ regression_matrix:
 - **3.3** 对照详细设计的“外部接口与时序”表格与 ANSI 顶层端口。表格前三列按名称、方向、十进制位宽填写。VCS 清单把 DUT 顶层列在 `dut_modules` 第一项。当前解析器覆盖简单声明及 `W-1:0` 一类常量位宽，复杂类型需要进一步核实。检查器标记与验证方案的 ID 也要齐全。静态证据写入 `evidence/implementation.json`。复位优先级、时序和比较逻辑由评审结合执行证据判断。
 - **3.4** 按[适配器协议](../framework/adapters/README.md)执行每一个配置和种子组合。每个组合须完成全部必需检查及该配置的覆盖目标。多配置用 `config_tops` 选择 TB 顶层。在仿真中读取实际种子，打印 `HARNESS_RUN` 和 `HARNESS_STIMULUS`。同一配置不同种子的输入序列摘要相同会触发证据不足。
 - 启用 `requirements` 时，在 `HARNESS_DONE simulate` 前，每个条款和检查的组合各输出一次 `HARNESS_WITNESS SPEC-001 RESET 17` 形式的记录。最后一列是该条款在目标场景实际完成判定的次数，必须大于零。复用检查器时按条款分别统计。VCS 从 `vcs/simulate.log` 读取，自定义适配器须明确仿真日志。触发次数和输入由 TB 记录，仍须核查采样逻辑，禁止用固定计数或种子标签冒充真实观测。
-- 在 `assurance.rtl_checks` 按项目列出 `check_lint`、`check_synthesis`、`check_cdc`、`check_rdc` 或 `check_formal`。在 `config/tools.yaml` 同时启用相应适配器，指定命令与时限。必需项要有通过的检查及原始证据。未选项列为未评估。内置 VCS/URG 适配器负责构建、自检、仿真与覆盖，其他检查需要部署方提供对应工具和适配器。默认空清单不承诺综合、时序、功耗或面积。
+- 在 `assurance.rtl_checks` 按项目列出 `check_lint`、`check_synthesis`、`check_cdc`、`check_rdc` 或 `check_formal`。在 `config/tools.yaml` 同时启用相应适配器，指定命令与时限。必需项要有通过的检查及原始证据。未选项列为未评估。内置 VCS/URG 适配器负责构建、自检、仿真与覆盖，`check_synthesis` 可配置[可选 DC 插件](architecture.md#启用-dc)，需要站点镜像、库、约束和许可。其他检查由部署方提供对应工具和适配器。默认空清单不承诺综合、时序、功耗或面积。
 - **3.5** 区分未执行、阻塞、超时、许可、工具、证据无效或不足、编译、实现不一致、行为与覆盖失败。保留原因。许可或证据异常不消耗 RTL 修复次数。工具报错后须核对原因与原始记录。
 
 仅在 3.4 已完成、原证据重算通过、无未决问题、状态为 READY 或 PAUSED 且 3.5 尚未批准时追加新种子。一次可以给同一已有配置追加多个种子。

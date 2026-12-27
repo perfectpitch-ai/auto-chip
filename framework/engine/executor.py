@@ -120,8 +120,6 @@ class Executor:
         return dispatched
 
     def run(self, max_steps=1, *, until_stage=None, flow=None):
-        if self.state and self.state.get('unit_context') and not self.owner:
-            raise a.HarnessError('子线由父级 hierarchical 调度，请在父 Block 操作')
         self.start(flow=flow)
         if self.state['status'] in ('PAUSED', 'NEEDS_HUMAN', 'COMPLETE'):
             return self.summary()
@@ -145,7 +143,7 @@ class Executor:
             tasks = self.next_batch(remaining)
             if not tasks:
                 # 优先停在已注册的结果裁决节点。缺少该节点时仍可从入口诊断。
-                decision = next((self.program.nodes[name][-1] for name in ('resolve', 'result_review', 'diagnosis')
+                decision = next((self.program.nodes[name][-1] for name in ('resolve', 'result_review')
                                  if name in self.program.nodes), entry)
                 self.wait(self.state['tasks'][decision], '无可执行任务，依赖或检查点不完整', 'scheduler')
                 break

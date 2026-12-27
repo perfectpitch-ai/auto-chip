@@ -2,6 +2,8 @@
 
 适用于能直接用 Verilog / SystemVerilog 源码编译、由一个 Testbench 顶层驱动的小型 Block。默认每次回归使用一个配置、一颗随机种子。声明回归矩阵后，调度器按配置和种子拆分作业。支持多个独立检查和多次自检。部署环境需提供 Python 3.9+、`vlogan`、`vcs`、`urg`、相应编译工具与许可证。适配器不安装 EDA 软件或申请许可证。
 
+`check_synthesis` 可单独绑定[可拆卸 DC 插件](../../docs/architecture.md#启用-dc)。该包独立使用 `/job/plugin/` 入口，VCS 和 URG 沿用以下配置。
+
 ## 发布前的单侧编译
 
 四个基础工具均启用内置 VCS 适配器时，设计与验证作者在首次交付和返修中各自运行 `python3 /input/vcs_check.py`。框架在独立 EDA 环境中对本侧快照运行 `vlogan -full64 -sverilog`。设计按文件名排序，验证按 `vcs.json` 中的验证文件顺序，不需要对方工程。每次任务最多编译两个版本，作者可在当前会话集中修正一次。仅讨论的 `ready=false` 和 `BLOCKED` 不触发强制检查。

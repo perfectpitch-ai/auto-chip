@@ -13,9 +13,7 @@ class FlowCompatibility(unittest.TestCase):
     def test_author_and_build_boundaries(self):
         for flow, start, build in (
             ('classic', '2.6', ['3.1', '3.2']),
-            ('dual', '2.3.confirm', ['3.1', '3.2']),
             ('collab', '2.criteria', ['3.plan']),
-            ('hierarchical', '2.units', ['3.sync']),
         ):
             with self.subTest(flow=flow):
                 tasks = definitions(flow)
@@ -31,26 +29,18 @@ class FlowCompatibility(unittest.TestCase):
                 self.assertEqual(tasks['3.4']['deps'], ['3.3'])
                 self.assertEqual(tasks['4']['deps'], ['3.exit' if flow == 'collab' else '3.5'])
 
-    def test_result_review_and_integration_access(self):
+    def test_result_review_and_collaboration_gates(self):
         classic = definitions('classic')
         for group in ('2.4', '2.5', '3.5'):
             self.assertEqual(classic[group]['deps'], [group + '.r' + n for n in '123'])
-        dual = definitions('dual')
-        self.assertEqual(dual['3.5']['deps'], ['3.5.check'])
-        self.assertEqual(dual['3.5.check']['role_base'], 'verification')
-        for flow in ('collab', 'hierarchical'):
-            tasks = definitions(flow)
-            self.assertEqual(tasks['3.sync']['deps'], ['3.1', '3.2'])
-            self.assertEqual(tasks['3.5']['deps'], ['3.3', '3.4', '3.5.debug', '3.5.audit'])
-            self.assertEqual(tasks['3.5.audit']['role_type'], 'collab_audit')
-            self.assertEqual('unit-rtl:*' in tasks['3.1']['sources'], flow == 'hierarchical')
-            self.assertNotIn('unit-rtl:*', tasks['3.2']['sources'])
-            self.assertEqual('integration/routing.json' in tasks['3.5.audit']['outputs'], flow == 'hierarchical')
-            if flow == 'hierarchical':
-                self.assertEqual(tasks['2.units']['deps'], ['2.split'])
+        tasks = definitions('collab')
+        self.assertEqual(tasks['3.sync']['deps'], ['3.1', '3.2'])
+        self.assertEqual(tasks['3.5']['deps'], ['3.3', '3.4', '3.5.debug', '3.5.audit'])
+        self.assertEqual(tasks['3.5.audit']['role_type'], 'collab_audit')
+        self.assertEqual(tasks['3.exit']['deps'], ['3.exit.gpt'])
 
     def test_rebuilding_a_flow_returns_fresh_tasks(self):
-        for flow in ('classic', 'dual', 'collab', 'hierarchical'):
+        for flow in ('classic', 'collab'):
             first, second = definitions(flow), definitions(flow)
             self.assertEqual(first, second)
             for key, task in first.items():
@@ -77,14 +67,12 @@ class WorkflowConfig(unittest.TestCase):
             ('collab', ['input', {'loop': ['authors', 'eda', *body[3:]]}, 'delivery']),
             ('collab', ['input', {'loop': [*body[:3], {'switch': {'PASS': 'debug', 'FAIL': 'audit'}},
                                          'resolve']}, 'delivery']),
-            ('hierarchical', ['input', {'loop': ['authors', {'foreach': 'collab'}, *body[1:]]}, 'delivery']),
-            ('hierarchical', ['input', {'foreach': 'collab', 'sequence': Workflow('hierarchical').sequence}, *collab[1:]]),
         ]:
             with self.subTest(flow=flow, steps=steps), self.assertRaises(a.HarnessError):
                 Workflow(flow, steps)
 
     def test_no_arbitrary_execution_or_parallel_overrides(self):
-        for invalid in ['os.system', {'command': 'echo'}, {'parallel': 'input'},
+        for invalid in [{'foreach': 'collab'}, 'os.system', {'command': 'echo'}, {'parallel': 'input'},
                         {'parallel': 'authors', 'role': 'auditor'},
                         *[{'parallel': 'authors', 'limit': v} for v in (0, 7, True, None, '3')]]:
             steps = Workflow('collab').sequence

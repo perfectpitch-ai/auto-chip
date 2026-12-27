@@ -177,7 +177,7 @@
       "type": "object",
       "properties": {
         "flow": {
-          "enum": ["collab", "hierarchical", "dual", "classic"]
+          "enum": ["collab", "classic"]
         },
         "workflow_status": {
           "const": "COMPLETE"

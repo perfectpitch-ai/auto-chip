@@ -99,7 +99,7 @@ def wait_message(wait, units):
     if wait.get("task_id") == "2.units":
         blocked = [u["id"] for u in units if u["status"] in ("NEEDS_HUMAN", "PAUSED") or u["verdict"] == "FAIL"]
         if blocked:
-            return ("子模块等待处理，请使用 resume --unit 指定模块。待处理模块为 " + "、".join(blocked))[:600]
+            return ("历史记录只读，续跑请使用原发布版本。待处理模块为 " + "、".join(blocked))[:600]
         return "子模块调度暂停，请检查调用额度和任务状态。"
     return str(wait.get("reason", ""))[:600]
 

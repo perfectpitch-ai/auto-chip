@@ -49,8 +49,6 @@ def component(step):
             return step['parallel']
         if 'switch' in step:
             return 'gate'
-        if 'foreach' in step:
-            return 'modules'
     raise a.HarnessError('无效的工作流节点 ' + str(step))
 
 
@@ -60,7 +58,7 @@ def project(steps, repair_from):
     names = list(map(component, steps))
     require(names and names[0] == 'input' and names[-1] == 'delivery',
             '必须从 input 开始并由 delivery 结束')
-    require(repair_from in names and repair_from in ('implement', 'finalize', 'authors'),
+    require(repair_from in names and repair_from in ('implement', 'authors'),
             'repair_from 必须指向两侧工程作者')
     start = names.index(repair_from)
     return [*steps[:start], {'loop': steps[start:-1]}, steps[-1]]
@@ -103,14 +101,10 @@ def operations(doc, sequence, optional, paired):
             if name in ('plan_pair', 'exit_pair') and option == {'parallel': name}:
                 option = name
             if option != step:
-                if name == 'modules' and isinstance(option, dict):
-                    require('handoffs' not in step or option.get('handoffs') == step['handoffs'],
-                            '旧 sequence 不得移除子线交接要求')
-                else:
-                    require(isinstance(step, dict) and 'parallel' in step,
-                            '旧 sequence 只允许调整并发或子线设置')
-                    if isinstance(option, dict) and 'limit' in step:
-                        require(type(option.get('limit')) is int and option['limit'] <= step['limit'],
-                                '旧 sequence 不得放宽发布配置的并发上限')
+                require(isinstance(step, dict) and 'parallel' in step,
+                        '旧 sequence 只允许调整并发设置')
+                if isinstance(option, dict) and 'limit' in step:
+                    require(type(option.get('limit')) is int and option['limit'] <= step['limit'],
+                            '旧 sequence 不得放宽发布配置的并发上限')
                 step = option
             yield title, step

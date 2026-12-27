@@ -8,7 +8,7 @@ import unittest
 FRAMEWORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 from adapters import vcs_adapter
-from capabilities import artifacts
+from capabilities import artifacts, methods
 from engine.controller import Controller
 
 VCS = ["python3", "/adapters/vcs_adapter.py"]
@@ -127,6 +127,9 @@ class VcsPromptTests(unittest.TestCase):
     def test_disabled_or_different_adapter_preserves_original_instructions(self):
         tools = self.ctl.state["baseline"]["configs"]["tools"]["tools"]
         original = (FRAMEWORK / "AGENTS.md").read_text() + "\n" + (FRAMEWORK / "roles/verification_impl.md").read_text()
+        original += "\n" + methods.guidance(FRAMEWORK, "verification", {})
+        self.assertIn("独立预测与反例检验", original)
+        self.assertNotIn(HEADER, original)
         for enabled, command in ((False, VCS), (True, []), (True, ["python3", "/other/vcs_adapter.py"]),
                                  (True, ["python3", "custom.py", "/adapters/vcs_adapter.py"])):
             tools["coverage"].update(enabled=enabled, command=command)

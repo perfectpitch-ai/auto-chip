@@ -95,13 +95,13 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(row['incomplete'])
         self.assertIsNone(row['usage']['total'])
 
-    def test_dual_verification_repair_links_correct_engineering_and_retest(self):
+    def test_classic_verification_repair_links_correct_engineering_and_retest(self):
         self.backend.fail_rounds = 1
         agent = self.controller.agent_backend
 
         def diagnose(block, framework, state, task):
             packet, outbox = agent(block, framework, state, task)
-            if task['id'] == '3.5.check' and task['attempt'] == 1:
+            if task['id'].startswith('3.5.r') and task['attempt'] == 1:
                 packet['review']['verdict'] = 'verification'
             if task['id'] == '3.2' and task.get('mode') == 'repair':
                 with (outbox/'docs/验证修复记录.md').open('a') as report:
@@ -109,11 +109,11 @@ class ComparisonTests(unittest.TestCase):
             return packet, outbox
 
         self.controller.agent_backend = diagnose
-        self.controller.run(100, flow='dual')
+        self.controller.run(100, flow='classic')
         row, = self.get('/api/comparisons')['items']
-        self.assertEqual(row['usage']['jobs'], 2)
-        self.assertEqual((row['before'], row['after']), ('要求验证修复', '验收门槛已满足'))
-        self.assertNotIn('通过票', json.dumps(row, ensure_ascii=False))
+        self.assertEqual(row['usage']['jobs'], 4)
+        self.assertIn('验证修复', row['before'])
+        self.assertIn('批准', row['after'])
         self.assertEqual([f['path'] for f in row['files'] if f['path'].startswith('engineering/')],
                          ['engineering/verification/dut.sv'])
         self.assertIn('执行结果报告.md', [f['name'] for f in row['files']])

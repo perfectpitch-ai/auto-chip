@@ -19,7 +19,7 @@ from . import plan_recovery
 from .recipes import profile, select_flow
 from .scheduler import Workflow
 from .scheduler import FLOWS, DEFAULT_FLOW, definitions  # 保留原有 Python 调用入口
-from engine.nodes import verification, collaboration, hierarchical, paired
+from engine.nodes import verification, collaboration, paired
 from .state import RunState
 from .executor import Executor
 
@@ -58,7 +58,9 @@ def framework_files(framework):
     return {str(p.relative_to(root)): a.digest(p.read_bytes())
             for p in sorted(root.rglob('*')) if p.is_file()
             and '__pycache__' not in p.parts and p.name not in ('file-manifest.json', 'base-launch.yaml', 'base-launch.json')
-            and p.relative_to(root).parts[0] != 'base'}
+            # Optional packages have per-project pins. Removing an unused one
+            # must not change unrelated runs.
+            and p.relative_to(root).parts[0] not in ('base', 'extensions')}
 
 
 def framework_hash(framework):
@@ -83,6 +85,8 @@ class Controller(RunState, Executor):
         if self.state and self.state.get('version') != VERSION:
             raise a.HarnessError('运行状态版本不匹配；禁止静默迁移已批准证据')
         if self.state:
+            if self.state.get('unit_context') or self.flow not in FLOWS:
+                raise a.HarnessError('此检查点属于已停用的流程，请使用原发布版本查看或续跑')
             baseline = self.state['baseline']
             if (self.flow != baseline.get('flow', 'classic')
                     or self.workflow_id != baseline.get('workflow_id', self.flow)):
@@ -174,8 +178,6 @@ class Controller(RunState, Executor):
                           counters={'agent_calls': 0, 'steps': 0, 'sequence': 0})
         if self.program.collaborative:
             self.state['collab'] = collaboration.initial()
-        if self.program.subflow:
-            self.state['hierarchy'] = hierarchical.initial()
         self.save_config()
         self.save('run_started')
 
@@ -190,19 +192,14 @@ class Controller(RunState, Executor):
             raise a.NeedsHuman('输入、配置或框架发生变化；修改原文后使用 resume --accept-changes 固定新版本并重查')
 
     def resume(self, resolution=None, accept_changes=False, retry=False, route=None,
-               issue_id=None, extra_repairs=0, manual_feedback=None, unit=None, *, upgrade_reviews_from=None):
+               issue_id=None, extra_repairs=0, manual_feedback=None, *, upgrade_reviews_from=None):
         if not self.state:
             raise a.HarnessError('还没有运行状态')
         if (self.state.get('wait') or {}).get('category') == 'review_limit':
             raise a.HarnessError('评审轮次已达上限，本次运行已停止。请核对人工介入说明，处理后在新 Block 评审。')
-        if self.state.get('unit_context') and not self.owner:
-            raise a.HarnessError('请在父 Block 使用 resume --unit 指定子线')
-        if upgrade_reviews_from is not None and (unit or accept_changes or retry or extra_repairs
+        if upgrade_reviews_from is not None and (accept_changes or retry or extra_repairs
                 or issue_id or manual_feedback is not None or route != 'replan-both'):
             raise a.HarnessError('评审升级仅与 --route replan-both 和 --resolution 配合使用')
-        if unit:
-            return hierarchical.resume_unit(self, unit, resolution, retry, route, issue_id, extra_repairs,
-                                            accept_changes, manual_feedback)
         if self.state['status'] == 'COMPLETE':
             raise a.HarnessError('该运行已正常结束；保留交付结果，使用新 Block 运行目录开展新任务')
         if (self.state.get('wait') or {}).get('category') == 'job_unknown' and (not retry or route):
@@ -270,8 +267,6 @@ class Controller(RunState, Executor):
             self.invalidate(['1'])
             if self.program.collaborative:
                 collaboration.rebase(self.state, old_baseline)
-                if self.program.subflow:
-                    self.state['hierarchy'] = hierarchical.initial()
             else:
                 plan_history.rebase(self,old_baseline,old_tasks)
             self.save_config()
@@ -332,8 +327,7 @@ class Controller(RunState, Executor):
                 result['workflow_id'] = self.selected_flow()
                 result['flow'] = profile(result['workflow_id'], self.framework)
             return result
-        return {**({'hierarchy':hierarchical.summary(self.state)} if self.program.subflow else {}),
-                **(paired.summary(self) if self.program.paired_reviews else {}),
+        return {**(paired.summary(self) if self.program.paired_reviews else {}),
                 'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow,
                 'workflow_id':self.workflow_id, 'status':self.state['status'],
                 'phases': self.phase_status(),

@@ -1,12 +1,12 @@
 """Trusted operations, role scopes and task factories. Ordering belongs to YAML."""
-from .nodes import (assurance, paired, hierarchical, input_check, planning, collaboration,
-                    dual, verification, delivery)
+from .nodes import (assurance, paired, input_check, planning, collaboration,
+                    verification, delivery)
 from .recipes import require
 
 
 # Each permission corresponds to a role or evidence contract. A derived file
-# cannot replace a classic review with a dual diagnosis, or omit a required gate.
-GROUPS = {'plans', 'drafts', 'plan_review', 'implement', 'finalize', 'authors', 'result_review'}
+# cannot omit a required gate.
+GROUPS = {'plans', 'plan_review', 'implement', 'authors', 'result_review'}
 BRANCHES = {'debug': collaboration.DEBUG, 'audit': collaboration.AUDIT}
 COMPONENTS = {
     'input': ('common', input_check, input_check.definitions),
@@ -17,10 +17,6 @@ COMPONENTS = {
     'plan_review': ('classic', planning, planning.plan_reviews),
     'implement': ('classic', verification, verification.implementation_tasks),
     'result_review': ('classic', verification, verification.result_reviews),
-    'drafts': ('dual', planning, lambda: dual.paired(planning.author_tasks())),
-    'finalize': ('dual', verification, lambda: dual.paired(verification.implementation_tasks())),
-    'diagnosis': ('dual', verification, dual.diagnosis),
-    'modules': ('hierarchical', hierarchical, hierarchical.module_tasks),
     'authors': ('collaboration', collaboration, collaboration.author_tasks),
     'sync': ('collaboration', collaboration, collaboration.sync_tasks),
     'gate': ('collaboration', collaboration, collaboration.gate_tasks),
@@ -71,10 +67,6 @@ def build(name, program, upstream):
             audit = next(t for t in items if t['id'] == collaboration.AUDIT)
             audit['deps'].extend(upstream)
             audit['sources'] += assurance.PROOFS + [assurance.RAW]
-    if name == 'align' and 'drafts' in program.nodes:
-        dual.paired(items)
-    if program.subflow and handler is collaboration:
-        hierarchical.integrate(items)
     return handler, items
 
 
