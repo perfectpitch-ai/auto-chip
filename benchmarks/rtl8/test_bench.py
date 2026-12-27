@@ -148,7 +148,7 @@ class BenchTest(unittest.TestCase):
     def test_prepare(self):
         root = self.dir / "clean"
         flows = blocks.run_flows(blocks.HARNESS)
-        self.assertEqual(set(flows), {"classic", "collab"})
+        self.assertEqual(set(flows), {"classic", "collab", "infinity"})
         for flow in ("ablation", "test-first", "parallel", "critic", "unknown"):
             with self.assertRaisesRegex(ValueError, "正式流程"):
                 blocks.require_flow(flow, flows)
@@ -193,19 +193,24 @@ class BenchTest(unittest.TestCase):
         sys.path.insert(0, str(blocks.HARNESS.parent / "tests"))
         try:
             from test_harness import Controller, F, SyntheticBackend, read_config, write_config
+            from infinity_demo import Backend, fixture_tools
         finally:
             sys.path.remove(str(blocks.HARNESS.parent / "tests"))
         # SyntheticBackend uses fixed SPEC identifiers. Keep synthetic inputs out of the scored suite.
         spec = self.dir / "sample.md"
         spec.write_text("SPEC-001 合成契约测试。")
         case = SimpleNamespace(TOP="sample", name="sample", spec=spec)
-        for flow in ("classic", "collab"):
+        for flow in ("classic", "collab", "infinity"):
             root = self.dir / flow
             blocks.prepare(root, [case], flow)
             block = root / case.name
             config = block / "config/project.yaml"
             write_config(config, dict(read_config(config), max_agent_calls=100, max_storage_bytes=100_000_000))
-            backend = SyntheticBackend()
+            if flow == "infinity":
+                fixture_tools(block)
+                backend = Backend()
+            else:
+                backend = SyntheticBackend()
             ctl = Controller(block, F, backend.agent, backend.eda)
             self.assertTrue(blocks.completed(ctl.run(100), flow))
             info = {}
@@ -214,6 +219,16 @@ class BenchTest(unittest.TestCase):
             self.assertEqual(info["approved_snapshot"], ctl.state["approved_snapshot"]["hash"])
             self.assertEqual((info["workflow_id"], info["acceptance"]), (flow, "PASS"))
             self.assertTrue(blocks.run(root, [case], 1))
+            if flow == "infinity":
+                detached = {}
+                blocks.candidate(case, delivery, detached)
+                self.assertEqual((detached["workflow_id"], detached["reported_acceptance"]), ("infinity", "PASS"))
+                route = delivery / "infinity-route.json"
+                original = route.read_bytes()
+                route.write_bytes(original + b" ")
+                with self.assertRaisesRegex(ValueError, "执行路径哈希"):
+                    blocks.candidate(case, delivery, {})
+                route.write_bytes(original)
             pointer = block / "state/base/current.json"
             pointer.parent.mkdir(exist_ok=True)
             blocks.save(pointer, dict(run_id=ctl.state["run_id"], epoch=0,

@@ -163,6 +163,8 @@ def metrics(state, spec, read):
             if not rows:
                 continue
             info = _integration(rows, spec) if step == "3.3" else _regression(rows, pairs, spec)
+            if state.get("workflow_id") == "infinity" and step == "3.4":
+                info["detail"] += "Infinity 按每个配置与种子核对，代码和功能覆盖率都必须达到 100%。"
             if extension:
                 info["summary"] = "增量" + info["summary"]
                 info["detail"] += "本次只统计追加种子，完成后显示合并结果。"

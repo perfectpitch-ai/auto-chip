@@ -6,10 +6,10 @@ import json
 import re
 
 if __package__:
-    from . import collab
+    from . import collab, infinity
     from .interactions import checkpoint, ERRORS
 else:
-    import collab
+    import collab, infinity
     from interactions import checkpoint, ERRORS
 
 GATEWAYS = ("gateway_https_responses", "gateway_https_chat_completions")
@@ -27,7 +27,7 @@ DUAL_ACTORS = {
 
 
 def dual_actor(key):
-    return DUAL_ACTORS.get(key)
+    return DUAL_ACTORS.get(key) or infinity.actor(key)
 
 
 def _reused(task):
@@ -270,11 +270,12 @@ class Metrics:
         flow = state.get("flow", "classic")
         dual = flow == "dual"
         collaborative = flow in collab.FLOWS
-        rows, latest, start, stop, incomplete = _timeline(state, self.steps, now or datetime.now(timezone.utc))
+        mapping = infinity.steps(state, self.steps)
+        rows, latest, start, stop, incomplete = _timeline(state, mapping, now or datetime.now(timezone.utc))
         models = defaultdict(list)
         for row in rows:
             key = row["task"]
-            current = state["tasks"][key]
+            current = state["tasks"].get(key, {"status": "SKIPPED"})
             if dual or collaborative:
                 row["actor"] = dual_actor(key)
             attempt, audit = None, {}
@@ -298,6 +299,8 @@ class Metrics:
         stages = []
         # 双 Agent 模式保留任务编号，但方案、定稿和修复共用一个执行阶段。
         ids = collab.steps(state) if collaborative else dict.fromkeys(self.steps.values())
+        if state.get("workflow_id") == "infinity":
+            ids = [*ids, *(k for k in mapping if infinity.actor(k))]
         for stage in (("1", "23", "4") if dual else "134" if flow == "collab" and "2.criteria" not in ids else "1234"):
             members = [r for r in rows if r["step"][0] in stage]
             steps = []
@@ -331,6 +334,8 @@ class Metrics:
                 extra.extend(("criteria", "mutants"))
             if flow == "hierarchical":
                 extra.append("planner")
+            if state.get("workflow_id") == "infinity":
+                extra.extend(("planner", "expert"))
             for actor in ["design", "verification", *extra, "input_check"]:
                 calls = [r for r in rows if r["actor"] == actor and r["agent"]]
                 actors.append(dict(actor=actor, active_ms=_union(calls), usage=_usage(calls)))

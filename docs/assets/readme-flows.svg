@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="450" viewBox="0 0 1080 450" role="img" aria-labelledby="t d">
-  <title id="t">六条工作流，什么时候用哪一条？</title>
-  <desc id="d">正式交付选 classic 或默认的 collab。独立专项可用 parallel、test-first、critic、ablation。</desc>
+  <title id="t">七条工作流，什么时候用哪一条？</title>
+  <desc id="d">正式交付选 classic、默认的 collab 或动态规划的 infinity。独立专项可用 parallel、test-first、critic、ablation。</desc>
   <rect width="1080" height="450" rx="16" fill="#102539"/>
   <g font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
     <rect x="30" y="24" width="48" height="36" rx="6" fill="#62E6C4"/>
     <text x="54" y="49" font-family="Menlo, Consolas, monospace" font-size="21" font-weight="700" fill="#102539" text-anchor="middle">03</text>
-    <text x="96" y="52" font-size="28" font-weight="700" fill="#FFFFFF">六条工作流，什么时候用哪一条？</text>
+    <text x="96" y="52" font-size="28" font-weight="700" fill="#FFFFFF">七条工作流，什么时候用哪一条？</text>
     <path d="M830 47 H850 V32 H871 V47 H895 V32 H916 V47 H939" fill="none" stroke="#62E6C4" stroke-width="2.5" stroke-linejoin="round"/>
     <circle cx="939" cy="47" r="3.5" fill="#62E6C4"/>
     <text x="1046" y="49" font-family="Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#D3E4F4" text-anchor="end">AUTO-CHIP</text>
@@ -19,8 +19,9 @@
       <text x="34" y="356" fill="#80C6FF">case</text>
     </g>
     <g fill="#153E41">
-      <rect x="204" y="102" width="412" height="110" rx="12"/>
-      <rect x="636" y="102" width="412" height="110" rx="12"/>
+      <rect x="204" y="102" width="270" height="110" rx="12"/>
+      <rect x="491" y="102" width="270" height="110" rx="12"/>
+      <rect x="778" y="102" width="270" height="110" rx="12"/>
     </g>
     <g fill="#183B58">
       <rect x="204" y="254" width="412" height="76" rx="10"/>
@@ -29,16 +30,19 @@
       <rect x="636" y="344" width="412" height="76" rx="10"/>
     </g>
     <g font-family="Menlo, Consolas, monospace" font-weight="700" font-size="23" fill="#62E6C4">
-      <text x="228" y="144">classic</text>
-      <text x="660" y="144">collab</text>
+      <text x="222" y="144">classic</text>
+      <text x="509" y="144">collab</text>
+      <text x="796" y="144">infinity</text>
     </g>
     <g fill="#FFFFFF" font-size="21" font-weight="600" text-anchor="end">
-      <text x="590" y="144">四阶段独立评审</text>
-      <text x="1022" y="144">双向协作 · 默认</text>
+      <text x="456" y="144">分阶段评审</text>
+      <text x="743" y="144">协作 · 默认</text>
+      <text x="1030" y="144">动态规划</text>
     </g>
     <g font-size="20" fill="#D3E4F4">
-      <text x="228" y="184">先对齐两侧方案，经三席评审后实现</text>
-      <text x="660" y="184">设计与验证通过消息和白板协调接口</text>
+      <text x="222" y="184">先审双方方案，再实现</text>
+      <text x="509" y="184">设计与验证用白板协作</text>
+      <text x="796" y="184">AI 看证据选下一个阶段</text>
     </g>
     <g font-family="Menlo, Consolas, monospace" font-weight="700" font-size="22" fill="#80C6FF">
       <text x="228" y="300">parallel</text>

@@ -2,7 +2,8 @@
 from .handoffs import HandoffError
 from capabilities.agents import agent_runner, collab_channel
 from capabilities import artifacts as a
-from engine.nodes import planning, collaboration
+from engine.nodes import planning, collaboration, adaptive
+from . import infinity
 
 
 class Executor:
@@ -13,6 +14,8 @@ class Executor:
 
     def next_batch(self, remaining):
         """由调度器决定本批额度与可并行的任务。"""
+        if self.program.adaptive:
+            return infinity.next_batch(self, remaining)
         limit = self.state['baseline']['configs']['workflow'].get('max_parallel_agents', 1)
         ready = self.ready()
         budget = self.program.batch_budget(ready, remaining, limit)
@@ -91,7 +94,7 @@ class Executor:
                     continue
                 stage.finish_agent(self, task, record)
             except (a.HarnessError, OSError, ValueError) as exc:
-                if task['kind'] == 'review' or stage in (planning,collaboration):
+                if task['kind'] == 'review' or stage in (planning,collaboration,adaptive):
                     # 先收齐同批的其他独立提交，最后统一保存失败席位。
                     failures[task['id']] = str(exc)
                     continue
@@ -112,7 +115,7 @@ class Executor:
                 owner, category = held['task_id'], held['category']
             else:
                 owner=next(iter(failures))
-                category = ('execution' if stage is collaboration else
+                category = ('infinity' if stage is adaptive else 'execution' if stage is collaboration else
                             'plan_execution' if any(k in planning.AUTHORS.values() for k in failures)
                             else 'review_execution')
             reason = '；'.join(key+' '+error for key, error in failures.items())

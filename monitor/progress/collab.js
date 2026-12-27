@@ -33,6 +33,7 @@ window.CollabView = function CollabView(ui) {
   function activity(a) {
     const v=a.view, s=v.source;
     if(v.state!=='active')return v.state==='human'?(s.spec_wait?'需求待确认':'待人工确认'):M.headline(v)[0];
+    if(s.infinity)return a.groups.at(-1)?.name||'规划中';
     const ids=v.now.map(M.idOf);
     if(ids.includes('3.1')&&ids.includes('3.2'))return a.pending?'双方正在返修':'设计与验证并行';
     return ids.map(C.title).join('、')||'正在调度';
@@ -73,15 +74,23 @@ window.CollabView = function CollabView(ui) {
     let last='', moved=false;
     function layout(){
       if(!host.isConnected||!tiles.length)return;
+      if(host.classList.contains('co-many')&&!moved){
+        const key=current??(a.view.source.status==='COMPLETE'?tiles.length-1:0);
+        const active=tiles[key].getBoundingClientRect(),box=host.getBoundingClientRect();
+        host.scrollLeft+=active.left+active.width/2-box.left-box.width/2;
+      }
       const box=host.getBoundingClientRect();
+      const lastStep=host.querySelector('.co-step:last-of-type');
+      const width=Math.max(box.width,lastStep?lastStep.getBoundingClientRect().right-box.left+host.scrollLeft:0);
       const points=tiles.map(t=>{
         const b=t.getBoundingClientRect();
-        return [b.left+b.width/2-box.left,b.top+b.height/2-box.top,b.width/2-2];
+        return [b.left+b.width/2-box.left+host.scrollLeft,b.top+b.height/2-box.top,b.width/2-2];
       });
-      const fingerprint=JSON.stringify([points,box.width,box.height]);
+      const fingerprint=JSON.stringify([points,width,box.height]);
       if(last===fingerprint||!box.width)return;
       last=fingerprint;
-      svg.setAttribute('viewBox','0 0 '+box.width+' '+box.height);
+      svg.style.width=width+'px';
+      svg.setAttribute('viewBox','0 0 '+width+' '+box.height);
       svg.replaceChildren();
       const animated=!moved&&!reduced()&&(!sameRun||before!==current||!!prior?.pending!==!!returned);
       const draw=(d,tone,kind,animate)=>{
@@ -91,11 +100,13 @@ window.CollabView = function CollabView(ui) {
       };
       for(let j=1;j<points.length;j++){
         const [x,y,r]=points[j-1],[xx,yy,rr]=points[j];
-        const tone=a.groups[j].focus.length&&a.groups[j-1].tone==='green'?'blue':
-          a.groups[j].tone==='green'?'green':a.groups[j].tasks.length?'grey':'grey';
+        const from=a.groups[j-1],to=a.groups[j];
+        if(a.view.source.infinity&&from.epoch!==to.epoch)continue;
+        const tone=a.view.source.infinity&&['red','violet'].includes(from.tone)?from.tone:
+          to.focus.length&&from.tone==='green'?'blue':to.tone==='green'?'green':'grey';
         const active=tone!=='grey';
         const path=draw(G.path(x+r,y,xx-rr,yy),tone,active?'co-path':'co-dim',
-          animated&&!returned&&j===current&&(!sameRun||j===before+1)&&a.groups[j-1].tone==='green');
+          animated&&!returned&&j===current&&(!sameRun||j===before+1)&&active);
         if(!active)path.lastChild.setAttribute('stroke-dasharray','.035 .055');
         else G.svg('circle',{cx:xx-rr,cy:yy,r:2.4,fill:G.tones[tone]},svg);
       }
@@ -118,6 +129,8 @@ window.CollabView = function CollabView(ui) {
   function rail(a,overview,activate){
     const {view,m}=a;
     const host=el('div','co-rail'+(overview?' co-compact':''));
+    host.style.setProperty('--phases',a.groups.length);
+    if(a.groups.length>4)host.classList.add('co-many');
     for(const g of a.groups){
       const current=!!g.focus.length;
       const cls='co-step milestone '+g.tone+(current?' current':'');
@@ -138,9 +151,11 @@ window.CollabView = function CollabView(ui) {
   }
   function recorder(frame,rows,clean){
     const frames=data.frames;
-    const labels=['并行开发','方案评审','返修与仿真','独立复核','最终验收'];
+    const adaptive=data.topic==='infinity';
+    const labels=adaptive?frames.map(row=>row.short||row.caption):['并行开发','方案评审','返修与仿真','独立复核','最终验收'];
     const rail=el('div','co-scrub');
-    const toggle=button('co-play',playing?'暂停回放':'回放双模块过程',()=>{
+    if(adaptive)rail.classList.add('co-inf');
+    const toggle=button('co-play',playing?'暂停回放':adaptive?'回放规划过程':'回放双模块过程',()=>{
       if(playing){playing=false;selectFrame(frame);}
       else {playing=true;selectFrame(frame===frames.length-1?0:frame);}
     },icon(playing?'pause':'play'));
@@ -164,14 +179,15 @@ window.CollabView = function CollabView(ui) {
   }
   function board(entries,frame,projects,project){
     const current=entries.filter(x=>!x.view.source.archive).map(x=>C.analysis(x.view,x.metrics));
-    const archive=entries.filter(x=>x.view.source.archive);
-    const recorded=!!data?.frames;
+    const archive=entries.filter(x=>x.view.source.archive&&!x.view.source.sample);
+    const recorded=data?.frames?.length>1;
     const clean=[];
     const active=current.filter(x=>x.view.state==='active');
     const attention=current.filter(x=>M.alert(x.view));
-    const title=recorded?'Collab 双模块并行': 'Collab 研发进度';
+    const adaptive=current.some(a=>a.partition==='infinity');
+    const title=adaptive?(current.every(a=>a.partition==='infinity')?'Infinity 研发进度':'模块研发进度'):recorded?'Collab 双模块并行':'Collab 研发进度';
     const md=el('div','page co-board');
-    const sentence=recorded?['两组设计和验证任务同时启动，各自核对接口。','计数器开始仿真，缓冲器仍在做方案评审。',
+    const sentence=data?.topic==='infinity'?data.frames[frame].summary:recorded?['两组设计和验证任务同时启动，各自核对接口。','计数器开始仿真，缓冲器仍在做方案评审。',
       '计数器首拍漏计，已退回返修。缓冲器正在做仿真。','计数器在核查功能点，缓冲器进入出口评审。',
       '计数器返修两次，缓冲器一轮通过。两个模块均已验收。'][frame]:
       attention.length?attention.length+' 个模块需要关注':active.length+' 个模块进行中，'+current.filter(x=>x.view.state==='passed').length+' 个已通过验收。';
@@ -180,8 +196,13 @@ window.CollabView = function CollabView(ui) {
       counter(current.length,'模块'),counter(active.length,'运行中','blue'),counter(attention.length,'需关注','amber'))));
     const grid=el('section','co-grid');
     grid.setAttribute('aria-label','各模块当前所在阶段和累计执行时间');
-    grid.append(wrap('div','co-labels',txt('芯片模块'),wrap('div','co-label-steps',
-      ...C.phases.map((s,i)=>wrap('span','',el('i','',String(i+1).padStart(2,'0')),s.name))),txt('当前状态')));
+    const shared=!adaptive&&current.length>0&&current[0].groups.length<=4&&current.every(a=>a.groups.map(g=>g.name).join('|')===current[0].groups.map(g=>g.name).join('|'));
+    const legend=shared?current[0].groups:[{name:adaptive?'按实际路径展开  ·  可横向滚动':'各模块按本次流程展开'}];
+    const labels=wrap('div','co-label-steps',...legend.map((s,i)=>wrap('span','',
+      shared?el('i','',String(i+1).padStart(2,'0')):null,s.name)));
+    labels.style.setProperty('--phases',legend.length);
+    grid.classList.toggle('co-mixed',!shared);
+    grid.append(wrap('div','co-labels',txt('芯片模块'),labels,txt('当前状态')));
     const plots=[];
     for(const a of current){
       const {view:v,m}=a,s=v.source,mod=link('co-name',null,route(v.key),
@@ -266,7 +287,8 @@ window.CollabView = function CollabView(ui) {
     const main=el('div','page module co-run '+view.tone);
     main.append(mobileBack('研发总览','#home'));
     const runWhen=m?.started_at?join(shortdate(m.started_at),time(m.started_at)):'';
-    const cap=wrap('div','co-kicker',txt('Collab'),txt(runWhen),txt(nround(s.collab?.round)),
+    const cap=wrap('div','co-kicker',txt(s.infinity?'Infinity':s.workflow_id&&s.workflow_id!=='collab'?s.workflow_id:'Collab'),
+      a.partition==='dependencies'?txt('按任务依赖分组'):a.partition==='infinity'?txt('AI 动态规划'):null,txt(runWhen),txt(nround(s.collab?.round)),
       s.demo?tag('合成记录','violet'):null);
     const headingBox=wrap('div','co-title',cap,
       wrap('div','co-title-line',el('h1','module-name',view.name),badge(headline,view.tone)),
@@ -305,9 +327,9 @@ window.CollabView = function CollabView(ui) {
       panel.append(phaseDetail(a,group));
     }else if(tab==='approvals')panel.append(approvals(a));
     main.append(panel);
-    const footer=wrap('div','run-footer',txt(join(s.archive?'Fastone 运行快照':s.demo?'合成运行记录':'只读监控',s.run_id,
+    const footer=wrap('div','run-footer',txt(join(s.archive&&!s.sample?'Fastone 运行快照':s.demo?'合成运行记录':'只读监控',s.run_id,
       s.updated?'最后记录 '+time(s.updated):'')),
-      offline?(s.archive?txt('离线档案不含工程源码和原始日志'):txt('模拟任务不产生网关 Token')):link('inline',null,inspector('overview'),'工程视图',icon('jump')));
+      offline?(s.archive&&!s.sample?txt('离线档案不含工程源码和原始日志'):txt('模拟任务不产生网关 Token')):link('inline',null,inspector('overview'),'工程视图',icon('jump')));
     main.append(footer);
     mount(main,view.name,crumbs(view));
     if(!prior&&dest.detail&&innerWidth<740)requestAnimationFrame(()=>{
@@ -328,8 +350,31 @@ window.CollabView = function CollabView(ui) {
     if(stats.incomplete)lines.push(note('部分时间区间缺失，只合计可核对的执行时间。'));
     return lines;
   }
+  function receiptLines(stage,key){
+    const e={...stage?.evidence},items=[];
+    // An earlier integration approval cannot inherit a later regression result.
+    if(key==='3.3'){
+      return e.build?[line('构建核验',({PASS:'通过',FAIL:'未通过',INFRA_ERROR:'证据异常'})[e.build])]:[];
+    }
+    if(key&&!['3.4','3.mutation','4'].includes(key))return [];
+    const checks=[['build','构建'],['check_lint','RTL lint'],['gate','工具门槛'],['scenarios','必测场景'],['acceptance','最终验收']];
+    const actual=checks.filter(([k])=>e[k]).map(([k,label])=>label+' '+({PASS:'通过',FAIL:'未通过',INFRA_ERROR:'执行异常'})[e[k]]);
+    if(actual.length)items.push(line('程序核验',actual.join('  ·  ')));
+    for(const [k,label] of [['code','代码覆盖率'],['functional','功能覆盖率']]){
+      if(!(k in e))continue;
+      const target=e['declared_'+k]||[];
+      const declared=target.some(v=>v<100)?'。原定 '+target.join('%、')+'%，Infinity 要求 100%':'';
+      const value=e[k]==null?'缺少测量证据':e[k]+'%  /  100%'+(e[k]<100?'，还差 '+Number((100-e[k]).toFixed(4))+' 个百分点':'，达到门槛');
+      items.push(line(label,value+declared,e[k]===100?'green':'red'));
+    }
+    if(e.pairs)items.push(line('回归范围',e.pairs+' 个配置与种子组合，覆盖率显示最低值'));
+    if(e.mutants)items.push(line('故障检出',e.killed+' / '+e.mutants+' 个变异被检查器检出'));
+    if(!key&&stage?.not_started?.length)items.push(line('取消的后续任务',
+      stage.not_started.map(M.taskName).join('、')+'。没有派发，不计入执行路径。'));
+    return items;
+  }
   function stageSheet(a,g) {
-    const items=[badge(g.label,g.tone),el('p','lead-note',g.goal),...metricLines(g,a.view.source.demo),
+    const items=[badge(g.label,g.tone),...(g.reason?[line('选择依据',g.reason)]:[]),el('p','lead-note',g.goal),...receiptLines(g),...metricLines(g,a.view.source.demo),
       groupTitle('执行步骤 · '+g.done+' / '+g.count),...g.items.map(taskRow)];
     if(g.tasks.length)items.push(groupTitle('每次执行'),...g.tasks.map(t=>executionRow(a,t)));
     present(g.name,items,{wide:true});
@@ -337,12 +382,18 @@ window.CollabView = function CollabView(ui) {
   function phaseDetail(a,g){
     const tasks=g.tasks.map(t=>executionRow(a,t));
     return wrap('div','co-split',
-      wrap('div','co-detail',heading(g.name),note(g.goal),...metricLines(g,a.view.source.demo),
+      wrap('div','co-detail',heading(g.name),g.reason?line('选择依据',g.reason):null,note(g.goal),...receiptLines(g),...metricLines(g,a.view.source.demo),
         groupTitle('阶段步骤'),...g.items.map(taskRow)),
       wrap('div','co-detail',heading('每次执行'),...(tasks.length?tasks:[note('此阶段尚无可核对的执行区间。')])));
   }
+  function executionName(a,t){
+    const g=a.view.source.infinity&&a.groups[a.locate(t.task,t.attempt,t.started_at)];
+    if(!g)return C.title(t.task);
+    const n=g.items.find(n=>n.task===t.task&&n.attempt===t.attempt);
+    return n?.role==='planner'?'AI 规划 · '+g.name:n?.title||C.title(t.task);
+  }
   function executionRow(a,t) {
-    return rowButton(t.agent?'person':t.actor==='eda'?'wave':'flow',C.title(t.task),
+    return rowButton(t.agent?'person':t.actor==='eda'?'wave':'flow',executionName(a,t),
       join(time(t.started_at,true),nround(t.entry?.round),t.attempt?'尝试 '+t.attempt:'',t.running?'进行中':''),
       ()=>executionSheet(a,t),txt(compact(t.active_ms),'co-amount'),t.running?'blue':'grey');
   }
@@ -358,7 +409,7 @@ window.CollabView = function CollabView(ui) {
     }
     if(t.entry)items.push(groupTitle('此次派发'),line('任务目标',t.entry.goal),
       rowButton('flow','查看交接和所需材料',t.entry.result||t.entry.id,()=>dispatchSheet(t.entry),null,'blue'));
-    present(C.title(t.task),items);
+    present(executionName(a,t),items);
   }
   const actionTitle=issue=>({required:'要求修改',advisory:'改进建议，未阻塞放行',empirical:'需要实测'}[issue.disposition]||'处理意见');
   function issueSheet(issue,review,s) {
@@ -396,7 +447,7 @@ window.CollabView = function CollabView(ui) {
     const input=el('input','find');
     input.type='search';input.placeholder='搜索'+label;input.setAttribute('aria-label',input.placeholder);
     const list=el('div','co-search-results'),count=txt('','co-minor');
-    const target=wrap('div','co-search',input,count,list);
+    const target=wrap('div','co-search',wrap('label','finder',icon('search'),input),count,list);
     let limit=18;
     const prepared=records.map(r=>({r,text:source(r).toLowerCase()}));
     function draw(){
@@ -435,6 +486,16 @@ window.CollabView = function CollabView(ui) {
       if(d.ctrl.kind==='human_required')parts.push(line('等待人工确认',d.ctrl.task&&s.wait?s.wait:'调度器已请求人工判断。'));
       if(d.ctrl.kind==='human_resolution'){
         parts.push(line('恢复记录',join(d.ctrl.recorded?'已登记处理意见':'没有人工意见记录',d.ctrl.route,d.ctrl.changed?'输入有更新':'')));
+      }
+    }
+    if(d.row&&s.infinity){
+      const g=a.groups[a.locate(d.task,d.row.attempt,d.row.at)];
+      if(g){
+        parts.push(line('所在阶段',g.name));
+        if(d.row.status!=='BLOCKED')parts.push(...receiptLines(g,d.task));
+        const n=g.items.find(n=>n.task===d.task&&n.attempt===d.row.attempt);
+        if(n?.role==='planner'&&g.reason&&n.status==='DONE')parts.push(line('规划依据',g.reason),line('工作目标',g.goal));
+        if(n?.objective)parts.push(line('专项委托',n.objective));
       }
     }
     if(d.row?.status==='WAITING'&&s.wait)parts.push(line('暂停原因',s.wait));
@@ -509,6 +570,7 @@ window.CollabView = function CollabView(ui) {
           if(gates.some(d=>d.row===row))continue;
           const info=C.judgment(v.source,row);
           const metric=a.all.find(t=>t.entry===row);
+          if(v.source.infinity&&metric)info.title=executionName(a,metric);
           const report=/^3\.(plan|exit)\.(gpt|gemini)$/.test(row.task)?row.result?.split(' ')[0]:null;
           if(report==='FAIL'||report==='PASS')Object.assign(info,{state:report,tone:report==='FAIL'?'red':'green'});
           rows.push({...info,task:row.task,round:row.round,id:row.id+'@'+row.at,row,metric,at:metric?.finished_at||row.at,orderAt:row.at});
@@ -576,7 +638,7 @@ window.CollabView = function CollabView(ui) {
       meta('已完成 / 已知请求',t.usage.requests==null?'—':fmt(t.usage.completed)+' / '+fmt(t.usage.requests))));
     if(unknown)outer.append(note('有任务尚未分配到已知阶段。合计采用原始计量报告。'));
     if(m.timing_incomplete)outer.append(note('部分时间区间缺失，仅合计能核对的部分。'));
-    if(s.demo&&u.total==null)outer.append(note('本地示例由测试后端响应，没有实际模型调用。Token 明细可在总览下方的 Fastone 记录中查看。'));
+    if(s.demo&&u.total==null)outer.append(note('本地示例由测试后端响应，没有实际模型调用。'+(data?.atlas?.flows?.some(r=>r.archive&&!r.sample)?'真实 Token 明细可在「切换示例」下的 Fastone 记录中查看。':'')));
     else if(u.partial)outer.append(wrap('div','co-caveat',icon('alert'),txt('有 '+(u.jobs-u.reported)+' 次调用未完整上报。带 ≥ 的数值仅计已知用量，缺失值用 — 表示。')));
     if(u.cli)outer.append(note(u.cli+' 次调用仅有 CLI 自报用量，可在执行明细中查看，未计入网关合计。'));
     const rows=el('div','co-timing');
@@ -611,7 +673,7 @@ window.CollabView = function CollabView(ui) {
     }
     for(const g of a.groups){
       const detail=el('div','co-substeps');
-      const tone=colors[g.i];
+      const tone=colors[g.i%colors.length];
       const line=timeline(g.name,g,tone,()=>toggle(detail.hidden));
       function toggle(flag){detail.hidden=!flag;line.setAttribute('aria-expanded',flag);}
       toggle(false);toggles.push(toggle);
@@ -627,7 +689,8 @@ window.CollabView = function CollabView(ui) {
     }
     const handle=button('inline',null,()=>present('时间与计量口径',[
       line('总历时','从调度器启动到本次记录的截止时间，包含等待和交接。'),
-      line('阶段执行用时','按 Collab 的四个业务阶段汇总实际任务。每次尝试单独保留，重叠区间在合计时只算一次。'),
+      line('阶段执行用时', (a.partition==='dependencies'?'按已知依赖分组':'按本次流程的 '+a.groups.length+' 个阶段')+
+        '汇总实际任务。每次尝试单独保留，重叠区间在合计时只算一次。'),
       line('并行重叠',compact(t.parallel)+'。这是把每个任务单独计时后，相比合并区间多出的时间。'),
       line('网关计量','同一作业的多份计量只取一次。Agent 调用是作业数，一个作业可发出多次请求。用量包括已知的输入和输出。'),
       line('完整性','部分上报可能来自请求未全部完成，或输入、输出计数缺失。模型未确认的用量会单列。')]),'统计口径',icon('next'));
@@ -660,7 +723,7 @@ window.CollabView = function CollabView(ui) {
       }));
       const map=new Map();
       for(const t of a.all.filter(t=>t.agent)){
-        const name=index===2?C.phases[C.phaseOf(t.step)]?.name||'其他':index===1?
+        const name=index===2?a.groups[a.locate(t.task||t.step,t.attempt,t.started_at)]?.name||'其他':index===1?
           t.model||(v.source.demo?'测试后端':'未确认模型'):C.role(t.actor);
         if(!map.has(name))map.set(name,[]);
         map.get(name).push(t);
@@ -711,12 +774,14 @@ window.CollabView = function CollabView(ui) {
     }
     const coverage=q.coverage||[];
     left.append(groupTitle('覆盖率与验收门槛'));
+    if(s.infinity)left.append(note('Infinity 按每个配置、种子分别验收。条形图显示实测值和放行门槛。'));
     if(!coverage.length)left.append(note('尚未取得覆盖率结果。'));
     for(const c of coverage){
       const level=el('i'),mark=el('em');
       level.style.width=100*ratio(c.actual,100)+'%';mark.style.left=100*ratio(c.threshold,100)+'%';
       left.append(wrap('div','co-coverage '+(c.passed?'green':'amber'),
-        noteRow(join(c.kind==='code'?'代码覆盖':'功能覆盖',c.id,c.config,c.seed!=null?'种子 '+c.seed:''),
+        noteRow(join(c.kind==='code'?'代码覆盖':'功能覆盖',c.id,c.config,c.seed!=null?'种子 '+c.seed:'',
+          c.declared_threshold!=null?'原定 '+fmt(c.declared_threshold)+'%':''),
           (c.actual==null?'未记录':fmt(c.actual)+'%')+' / '+fmt(c.threshold)+'%'),
         wrap('div','co-portion',level,mark)));
     }
@@ -764,5 +829,5 @@ window.CollabView = function CollabView(ui) {
     if(!offline)left.append(link('inline deep-link',null,inspector('collab'),'原始协作空间',icon('jump')));
     return wrap('div','co-split',left,right);
   }
-  return {board,run};
+  return {board,run,executionRow,stageSheet,ruling,metricLines,receiptLines,activity};
 };

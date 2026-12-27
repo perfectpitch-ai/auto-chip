@@ -31,6 +31,14 @@ STATIC = {"/": ("home.html", "text/html"), "/inspect": ("index.html", "text/html
           "/progress/collab.css": ("progress/collab.css", "text/css"),
           "/progress/collab-model.js": ("progress/collab-model.js", "text/javascript"),
           "/progress/collab.js": ("progress/collab.js", "text/javascript"),
+          "/progress/space.css": ("progress/space.css", "text/css"),
+          "/progress/space-model.js": ("progress/space-model.js", "text/javascript"),
+          "/progress/space-art.js": ("progress/space-art.js", "text/javascript"),
+          "/progress/space.js": ("progress/space.js", "text/javascript"),
+          "/progress/cards.css": ("progress/cards.css", "text/css"),
+          "/progress/cards-model.js": ("progress/cards-model.js", "text/javascript"),
+          "/progress/cards-stage.js": ("progress/cards-stage.js", "text/javascript"),
+          "/progress/cards.js": ("progress/cards.js", "text/javascript"),
           "/progress/app.js": ("progress/app.js", "text/javascript"),
           "/app.js": ("app.js", "text/javascript"),
           "/atlas.js": ("atlas.js", "text/javascript"), "/atlas.css": ("atlas.css", "text/css"),
@@ -461,10 +469,12 @@ def load_state(block):
                 flow = "classic" if strict is True else "collab"
             if flow in ("collab", "classic"):
                 state["flow"] = flow
+            elif flow == "infinity":
+                state.update(flow="collab", workflow_id="infinity")
             elif flow in ("dual", "hierarchical"):
                 # Continue to read historical checkpoints, never offer this profile on a new run.
                 state.update(status="NEEDS_HUMAN", retired=True, wait={
-                    "reason": "原流程已移除。请选择 collab 或 classic，以下为默认流程预览。"})
+                    "reason": "原流程已移除。请选择 collab、classic 或 infinity，以下为默认流程预览。"})
         except (OSError, ValueError, AttributeError, KeyError, IndexError, TypeError,
                 yaml.YAMLError, RecursionError, OverflowError):
             pass
@@ -514,6 +524,16 @@ def snapshot(block):
     spec = acceptance_matrix(state, read)
     results = verification.metrics(state, spec, read)
     extra = {"collab": collab.summary(state, read)} if collaborative else {}
+    # The rolled-up business steps intentionally hide individual review seats.
+    # Keep their actual task dependencies atomic with the decisions and loops.
+    extra["epoch"] = collab._number(state.get("epoch"), 0)
+    extra["phases"] = portfolio.phases(block, state, open_file)
+    try:
+        extra["task_graph"] = portfolio.nodes(state, TASK_STEP)
+        if state.get("workflow_id") == "infinity":
+            extra["infinity"] = portfolio.infinity.project(state, extra["task_graph"], TASK_STEP, detail=True)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        extra["task_graph"] = []  # A legacy status can lack the task kind.
     if flow == "hierarchical":
         extra["hierarchy"] = hierarchy.summary(state, read)
     for node in nodes:
@@ -533,6 +553,7 @@ def snapshot(block):
                       and tasks.get("3.3", {}).get("status") == "PENDING"
                       and (not collab.paired(state) or all(tasks["3.plan." + name]["status"] == "PENDING"
                                                           for name in collab.reviewers(state))))
+    history, routes = loops.task_history(state, TASK_STEP, read)
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 flow=flow, workflow_id=state.get("workflow_id", flow), **extra,
                 demo=flow in ("classic", "collab") and not state.get("retired") and (block / "DEMO_ONLY.txt").is_file(),
@@ -542,7 +563,7 @@ def snapshot(block):
                 spec_wait=wait.get("category") == "spec",
                 acceptance=state.get("acceptance", {}).get("acceptance_status"),
                 health=health.collect(state, block, spec),
-                loops=loops.history(state, read), nodes=nodes, files=files_for(state))
+                loops=history, task_routes=routes, nodes=nodes, files=files_for(state))
 
 
 def preview(block, data, key):

@@ -130,6 +130,26 @@ def history(state, read=None):
     return [loop.row for loop in traces(state, read)]
 
 
+def task_history(state, steps, read=None):
+    """Preserve dispatch identity before step roll-up, including every seat.
+
+    A public start timestamp joins directly to the metering/interaction rows.
+    No decision payloads, job paths or raw scheduler events cross this boundary.
+    """
+    events = state.get("events", [])
+    history_rows, routes = [], []
+    for loop in traces(state, read):
+        history_rows.append(loop.row)
+        launches = []
+        for i in loop.starts:
+            event = events[i - 1]
+            task = event["event"].partition(":")[2]
+            if task in steps:
+                launches.append(dict(task=task, at=event["at"]))
+        routes.append(launches)
+    return history_rows, routes
+
+
 def traces(state, read=None):
     collaborative = state.get("flow") in collab.FLOWS
     assured = collab.assured(state)

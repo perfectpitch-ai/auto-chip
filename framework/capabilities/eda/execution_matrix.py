@@ -111,15 +111,22 @@ def check_binding(task, entry, pair, spec, fingerprint, state, store):
     if (job["tool"] != name or job["source_fingerprint"] != fingerprint or job["acceptance"] != spec
             or json.loads(proof("result.json")) != result):
         raise HarnessError("job, result or approved inputs differ")
-    if not pair:
+    if state.get("workflow_id") == "infinity":
+        from capabilities.infinity import attest
+        attest(name, job, result, slot, proof)
+    if pair:
+        additional = pair[1] in state.get("additional_seeds", {}).get(pair[0], [])
+        if ((job["config"], job["seed"]) != pair or type(job["seed"]) is not int
+                or job.get("additional_seed", False) is not additional):
+            raise HarnessError("job configuration or seed differs")
+    elif state.get("workflow_id") != "infinity" or name not in PAIRED:
         return
-    additional = pair[1] in state.get("additional_seeds", {}).get(pair[0], [])
-    if ((job["config"], job["seed"]) != pair or type(job["seed"]) is not int
-            or job.get("additional_seed", False) is not additional):
-        raise HarnessError("job configuration or seed differs")
+    elif any(k in job for k in ("config", "seed", "additional_seed")):
+        raise HarnessError("unexpected job profile")
     if job["command"][:2] == ["python3", "/adapters/vcs_adapter.py"]:
         receipt = json.loads(proof("vcs/completed.json" if name == "simulate" else "vcs/upstream.json"))
-        if ((receipt["config"], receipt["seed"]) != pair
+        if ((pair and (receipt["config"], receipt["seed"]) != pair)
+                or (not pair and ("config" in receipt or "seed" in receipt))
                 or receipt["source_fingerprint"] != fingerprint or receipt["acceptance"] != vcs_digest(spec)):
             raise HarnessError("VCS receipt does not belong to this job")
         if name == "coverage":
@@ -130,6 +137,8 @@ def check_binding(task, entry, pair, spec, fingerprint, state, store):
               or receipt["commands"] != vcs_digest(json.loads(proof("vcs/commands.json")))
               or receipt["files"]["simulate.log"] != digest(proof("vcs/simulate.log"))):
             raise HarnessError("VCS result, log or commands changed")
+    if not pair:
+        return
     if name == "simulate":
         log = proof(result["stimulus_log"]).decode(errors="replace")
         actual = stimulus_digest(log.splitlines(), *pair)
@@ -187,14 +196,15 @@ def collect_reports(gate, spec, state, store, integration, regression, fingerpri
                         except (KeyError, HarnessError, OSError):
                             issue(gate, task, tool, "INVALID_EVIDENCE", "missing_or_corrupt_proof:" + item["id"], pair)
             slot = state.get("baseline", {}).get("configs", {}).get("tools", {}).get("tools", {}).get(tool, {})
-            if (pair or prefix.startswith("evidence/raw/") or "plugin" in slot) and result["status"] == "PASS":
+            if (pair or prefix.startswith("evidence/raw/") or "plugin" in slot
+                    or state.get('workflow_id') == 'infinity') and result["status"] == "PASS":
                 try:
                     stimulus = check_binding(task, row, pair, spec, fingerprint, state, store)
                     if stimulus:
                         problem = repeated_stimulus(stimuli, *pair, stimulus)
                         if problem:
                             issue(gate, task, tool, "INSUFFICIENT_EVIDENCE", problem, pair)
-                except (Failure, KeyError, HarnessError, ValueError, OSError, TypeError) as exc:
+                except (Failure, KeyError, HarnessError, ValueError, OSError, TypeError, AttributeError) as exc:
                     issue(gate, task, tool, "INVALID_EVIDENCE", f"invalid_binding:{tool}:{pair}:{exc}", pair)
         for tool, pair in sorted(expected - set(indexed)):
             upstream = {"coverage": "simulate", "verification_selftest": "build"}.get(tool)
@@ -237,8 +247,11 @@ def evaluate(gate, spec, state, indexed):
                 continue
             name = target["id"]
             value = points.get((name, target["config"], target["kind"]))
-            valid = value is not None and value >= target["threshold"]
-            entry = dict(target, actual=value, passed=valid)
+            threshold = 100 if state.get("workflow_id") == "infinity" else target["threshold"]
+            valid = value is not None and value >= threshold
+            entry = dict(target, threshold=threshold, actual=value, passed=valid)
+            if threshold != target["threshold"]:
+                entry["declared_threshold"] = target["threshold"]
             if pair:
                 entry["seed"] = pair[1]
             gate["coverage_results"].append(entry)

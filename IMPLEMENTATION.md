@@ -1,12 +1,13 @@
 # Block Harness 工程实现说明书（v0.3.0）
 
-本文档说明 Block Harness v0.3.0 的两条正式设计流程、数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付。新增的严格检查、增量回归和独立实验见[严格验收操作说明](docs/assurance.md)。原流程图描述 `classic`。下表列出各流程入口与共用模块。
+本文档说明 Block Harness v0.3.0 的三条正式设计流程、数据存储、容器隔离、EDA 工具适配、独立评审与冻结交付。新增的严格检查、增量回归和独立实验见[严格验收操作说明](docs/assurance.md)。原流程图描述 `classic`。下表列出各流程入口与共用模块。
 
 新增路径的说明集中在[流程选型](docs/workflows.md)、[方法与指标](docs/methods.md)、[回执和执行器合同](docs/cases.md)、[插件与证据存储](docs/architecture.md)。原设计链路继续执行完整交付检查。
 
 | 入口 | 调用模块 | 负责的判断 |
 | --- | --- | --- |
 | `collab` 自主协作（默认） | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
+| `infinity` 动态规划 | [规划与恢复](framework/engine/infinity.py)、[验收条件](framework/capabilities/infinity.py)、[画布数据](monitor/infinity.py) | 按证据创建阶段，按席位授权，保留每次尝试，交付前复核硬性门槛 |
 | `classic` 四阶段流程 | [方案](framework/engine/nodes/planning.py)、[验证](framework/engine/nodes/verification.py)、[评审](framework/capabilities/review/classic.py) | 方案对齐、三席独评、分侧实现、实测复核、结果表决与交付 |
 | `workflows`、`case`、`compare` | `engine/cases.py`、`engine/strategies.py`、`capabilities/closure.py` | 四条专项的依赖调度、回执核验、独立终评、同条件对照 |
 | `plugins` 和工具绑定 | `plugins/catalog.py`、`capabilities/methods.py`、`extensions/` | 可选知识、版本固定和容器适配器 |
@@ -41,7 +42,7 @@
 
 **贯穿全书的 4 条设计底线**：
 1. **代码守规则，AI 干业务**：状态迁移、权限边界、计票规则、止损上限和验收硬门槛全部由确定性 Python 代码强制执行；Agent 只负责写方案、写代码、修 Bug 和独立评审，不能自己跳阶段或放宽标准。
-2. **文件存在 ≠ 语义正确**：Schema 校验和文件存在检查只能拦住格式错误，两条正式设计流程都要重算 EDA 证据。`classic` 还需要独立评审通过。
+2. **文件存在 ≠ 语义正确**：Schema 校验和文件存在检查只能拦住格式错误，三条正式设计流程都要重算 EDA 证据。`classic` 还需要独立评审通过。
 3. **设计与验证彻底分家**：设计侧不看独立验证约束、验证代码、参考模型或完整测试计划；`collab` 通过消息、共享白板和问题池交换必要信息，`classic` 采用接口约定和受控反馈。
 4. **过程可追溯、交付不可篡改**：所有正式产物、评审提交和工具证据都按哈希锁定；最终交付严格出自程序复核通过的冻结快照。
 
@@ -81,10 +82,16 @@ flowchart TD
     R -->|达到上限| H["暂停等待人工处理"]
 ```
 
-- `Controller.start` 按首次 `run --flow`、`workflow.flow`、默认值 `collab` 的顺序选择流程。要求三模型独立评审的 Block 只允许 `classic`。实际选择写入基线摘要和 `state.flow`，原始配置保留在 `baseline.configs`，`config.snapshot.json` 展示生效选择。没有 `flow` 的旧运行按 `classic` 恢复。
+- `Controller.start` 按首次 `run --flow`、`workflow.flow`、默认值 `collab` 的顺序选择流程。要求三模型独立评审的 Block 只允许 `classic`。实际选择写入基线摘要和 `state.workflow_id`，`state.flow` 保留权限模板，原始配置保留在 `baseline.configs`，`config.snapshot.json` 展示生效选择。没有 `flow` 的旧运行按 `classic` 恢复。
 - 两位作者各自读取获授权的 SPEC、约束、本侧材料和共享消息。双方可在一次调用中多次交流，最后提交本轮同步文件。详细字段与放行规则见[协作协议与执行条件](#collab-protocol)。
 - `3.sync` 汇总本轮两侧状态。若尚未共同就绪，双方下一轮可在 `feedback/thread.json` 读取本次基线内的协作消息。连续未就绪达到 `workflow.max_sync_rounds`（默认 6）时转人工。使用 `run --until-stage 2` 可在同步通过后、构建前返回。
 - 执行未过门槛时，`3.5.debug` 只读分析证据，提交 `contracts/debug-batch.json`。每个问题记录根因、检查点、引用证据和建议处理方。`3.5` 复算证据，将待修根因纳入问题池，本轮参与返修的作者收到 `feedback/batch.json`。问题由作者自行认领，也可共同认领，按批次统一复验。
+
+**动态规划 `infinity`** 继承 `collab` 的最低依赖和权限。每次输入核验或阶段结束，[控制器](framework/engine/infinity.py)用当前可执行节点、版本、历史结果、剩余额度和验收要求生成 `infinity/<阶段>/request.json`。规划席位的 `plan.json` 只能选择一次行动。确认仍可执行后，程序决定依赖、角色、文件和输出，候选后续计划不参与调度。`consult` 允许并行新增专项，`revise` 允许正式同步前重新派发作者。实际运行仍受调用、返修与评审上限限制。
+
+- [专项输入与验收规则](framework/capabilities/infinity.py)独立于提示词。两侧私有审阅只下发给对应作者，规划者只见风险和条数。恢复时从已提交的提案重建并复核动态授权。
+- [执行矩阵](framework/capabilities/eda/execution_matrix.py)核对冻结入口、作业和工具证据。每个配置与种子的代码、功能覆盖率均按 100% 验收。原阈值、实测值和最终要求可分别查询。构建、场景、变异和独立评审仍需通过。具体设置见[操作说明](GUIDE.md#infinity)。
+- `state.infinity.stages` 按实际顺序记下阶段、理由、任务及尝试、并行成员、时间和实测摘要。返修保留原路径，换基线分版本记录。交付附带 `infinity-route.json`。只读监控在画布展示实际路径，工程视图保留验收依赖，两者都不能改变审批结果。
 
 **原流程 classic** 使用四阶段结构。阶段 1 固定原始输入。阶段 2 先对齐功能与接口，再按影响范围评审方案，最后对照全部原始输入复查。阶段 3 编写工程、执行回归并通过三人评审定位问题。阶段 4 核对冻结成果并交付。
 
@@ -557,7 +564,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 3. **失败不可被覆盖**：同一个检查 ID 如果在多次运行中失败过一次，后续再跑出 `PASS` 不能直接把失败抹掉；
 4. **缺失 ≠ 0%**：未采集到覆盖率数据与实测为 0% 必须分开记录，都不能蒙混过关。
 
-阶段 4 会复用这个只读函数做最终复核，但绝不拉起新仿真。两条正式设计流程均须通过硬门槛。`collab` 通过后跳过只读调试，进入独立功能点审查。`classic` 还需独立评审形成有效多数。
+阶段 4 会复用这个只读函数做最终复核，但绝不拉起新仿真。三条正式设计流程均须通过硬门槛。`collab` 通过后跳过只读调试，进入独立功能点审查。`classic` 还需独立评审形成有效多数。
 
 ---
 
@@ -659,7 +666,7 @@ verification ← 汇总记录与证据哈希 → 生成执行/覆盖率报告 �
 
 - **Agent 认证测试**使用临时 HOME 和合成凭据，检查旧配置兼容、网关绑定、会话切换、凭据轮换和密钥的传递范围。
 - [协作演示](framework/tests/collab_demo.py) 使用合成后端复现异步聊天、白板确认、两项根因同批修复和审查发现漏检后的第二批修复。按 [README 本地演示](README.md#211-无环境体验跑一次本地模拟演示) 可观察三次仿真、两次独立审查及作者的认领与提交记录。
-- **控制流程回归测试**（使用合成后端）：覆盖两条正式设计流程的完整主线、流程选择与恢复、8 种可选输入组合、同侧修复、异常交接、三人独立评审、覆盖率与自检硬门槛、止损条件、版本冻结以及交付缺口检测。
+- **控制流程回归测试**（使用合成后端）：覆盖三条正式设计流程的完整主线、流程选择与恢复、8 种可选输入组合、同侧修复、异常交接、三人独立评审、覆盖率与自检硬门槛、止损条件、版本冻结以及交付缺口检测。
 - **隔离与恢复协议测试**（使用模拟容器命令）：验证容器启动参数、只读挂载边界、崩溃接续与 `STOP_UNCONFIRMED` 防护逻辑。
 
 > **重要边界**：上述合成测试只证明框架控制逻辑正确，**不能替代**真实环境里的容器隔离探针、Agent CLI 认证与参数兼容、受控网络出口、VCS 适配器、EDA 许可证以及具体芯片模块的真实功能与覆盖率验收。

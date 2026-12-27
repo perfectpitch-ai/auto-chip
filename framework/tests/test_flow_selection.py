@@ -95,7 +95,7 @@ class FlowSelection(unittest.TestCase):
 
     def test_retired_workflow_cannot_start_or_be_inherited(self):
         from engine.recipes import ids, profile
-        self.assertEqual(ids(F), ('classic', 'collab'))
+        self.assertEqual(ids(F), ('classic', 'collab', 'infinity'))
         for name in ('dual', 'hierarchical'):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 with self.assertRaises(a.HarnessError):

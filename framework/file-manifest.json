@@ -1,6 +1,6 @@
 {
   "framework_version": "0.3.0",
-  "core_script_count": 76,
+  "core_script_count": 79,
   "files": [
     {
       "path": "AGENTS.md",
@@ -29,8 +29,8 @@
     {
       "path": "adapters/vcs_adapter.py",
       "type": "adapter",
-      "sha256": "320b0aebb3bb47e349ea0e23bdd3e65c702dd85bbbaaff920ca20ba9d66353c8",
-      "bytes": 25954
+      "sha256": "000a250e6b92532c647b57d6260e8ba3dfc0961102bc75a9db7455316790f2aa",
+      "bytes": 26018
     },
     {
       "path": "base-launch.yaml",
@@ -101,8 +101,8 @@
     {
       "path": "capabilities/agents/collab_submission.py",
       "type": "script",
-      "sha256": "f2b53c30813be451a2e0820628698666e64113acfa995618c3a731e0f2bffd4f",
-      "bytes": 9094
+      "sha256": "3d6fb59145a8edeb961da377c81b5d7cae30ce64849b10e1ec7f2ce06c6db8f8",
+      "bytes": 9344
     },
     {
       "path": "capabilities/agents/collab_workspace.py",
@@ -113,8 +113,8 @@
     {
       "path": "capabilities/agents/identity.py",
       "type": "script",
-      "sha256": "fb7c4097076e913b71844ece49941577f0e817fc9299935703cd9ec61a2377fb",
-      "bytes": 452
+      "sha256": "03ba18dcc162f1372331787073d41a9eebdc35b77974e121aaff714fbf956167",
+      "bytes": 499
     },
     {
       "path": "capabilities/agents/model_proxy.py",
@@ -131,8 +131,8 @@
     {
       "path": "capabilities/artifacts.py",
       "type": "script",
-      "sha256": "61d18205a0a69642e929f21164e52619486f963a25ec56e042e7607cc8dce8c8",
-      "bytes": 56518
+      "sha256": "77952e3deb433c5cc497b728ad6922fc7f19add7ccb07e3a6100f87a51f8bd32",
+      "bytes": 58178
     },
     {
       "path": "capabilities/closure.py",
@@ -167,8 +167,8 @@
     {
       "path": "capabilities/eda/execution_matrix.py",
       "type": "script",
-      "sha256": "7f9847cb63400fe9f1bcb3316bb609c7a9eea2a00a0826d794d1fa16015fb8cc",
-      "bytes": 15309
+      "sha256": "7145e600e8a8f2b6388086ce45edc7ca6ba32102feffcabba3c9e282f3e01669",
+      "bytes": 16078
     },
     {
       "path": "capabilities/eda/mutation_runner.py",
@@ -179,8 +179,8 @@
     {
       "path": "capabilities/eda/seed_extension.py",
       "type": "script",
-      "sha256": "819e01fdd3848a94d715ad365835052c523be4ef884849cb7a081147fc27a50b",
-      "bytes": 3931
+      "sha256": "b9a2fba429d00c4a8be33fa66b38e18e0e37863d1bc4c8c7e7c9b22a05d98306",
+      "bytes": 4200
     },
     {
       "path": "capabilities/evidence.py",
@@ -199,6 +199,12 @@
       "type": "script",
       "sha256": "b5da7f625515c0b6ca94306667ed7a23b61c47d536f67f908851b480a1e8b409",
       "bytes": 5043
+    },
+    {
+      "path": "capabilities/infinity.py",
+      "type": "script",
+      "sha256": "91789915a1636d4b4be2a0b280d4ac10bdd671087902ece1a2328bdae0e9b5a8",
+      "bytes": 8725
     },
     {
       "path": "capabilities/methods.py",
@@ -317,8 +323,8 @@
     {
       "path": "capabilities/workflow_config.py",
       "type": "script",
-      "sha256": "f0b3e0ab3063b8ba1b1b9bfb214733a85038fc1b9c6ee678dc78bac639326009",
-      "bytes": 2475
+      "sha256": "d6a85224071a4e803a80a942a72a147a9750939f47b9beb2777612ecba592b17",
+      "bytes": 2705
     },
     {
       "path": "config/agents.yaml",
@@ -413,8 +419,8 @@
     {
       "path": "engine/authorization.py",
       "type": "script",
-      "sha256": "ee6272d526ba0f3e40be1916fe5d27a088f781d248d949affcac3173143c6222",
-      "bytes": 3007
+      "sha256": "9e48be8243662da028000ada7a3e23ff875de803e41b2642166f8f9d8f7115ae",
+      "bytes": 3156
     },
     {
       "path": "engine/cases.py",
@@ -425,8 +431,8 @@
     {
       "path": "engine/controller.py",
       "type": "script",
-      "sha256": "5f842e33e647bb5ab8302d739d9cedd3ed3f7204f0821769be4374650a2a76d8",
-      "bytes": 20733
+      "sha256": "09fe9d2c20059205949909023d4dc4a95f3beba0a95be694fa063fc22b820ad5",
+      "bytes": 21862
     },
     {
       "path": "engine/driver.py",
@@ -437,8 +443,8 @@
     {
       "path": "engine/executor.py",
       "type": "script",
-      "sha256": "160d677f2d77f4841d4a2a96584367e3c4cb0419276f7feb3066b61accf31766",
-      "bytes": 10803
+      "sha256": "dcec9aaa7de02a288c0961c72b83fdc6ad2aea73e82efe7df09117d04a0470a4",
+      "bytes": 10972
     },
     {
       "path": "engine/handoffs.py",
@@ -447,10 +453,22 @@
       "bytes": 7633
     },
     {
+      "path": "engine/infinity.py",
+      "type": "script",
+      "sha256": "3586de93ad0fa2f6ec3412c56c95978e73d622758c07feabf471d7bc6f390954",
+      "bytes": 20244
+    },
+    {
       "path": "engine/nodes/__init__.py",
       "type": "support",
       "sha256": "8c160f9263c9edef90d4a6f786859ab7b04547dc5b6473e122c3f6167862422e",
       "bytes": 2302
+    },
+    {
+      "path": "engine/nodes/adaptive.py",
+      "type": "script",
+      "sha256": "c04f943fa2df521a4a975e2bb21da12454b8265915edaa8d96d215837a51530c",
+      "bytes": 1217
     },
     {
       "path": "engine/nodes/assurance.py",
@@ -467,8 +485,8 @@
     {
       "path": "engine/nodes/delivery.py",
       "type": "script",
-      "sha256": "18c9b2b50e2d701a5f6ddecbc869a67057e70bf008bd294e5324038b70c44035",
-      "bytes": 9050
+      "sha256": "b176cc8f9de0193e95cd3c52bbe27dd50040af4ca0101e6dd4060ff269589ba4",
+      "bytes": 10312
     },
     {
       "path": "engine/nodes/input_check.py",
@@ -509,8 +527,8 @@
     {
       "path": "engine/nodes/verification.py",
       "type": "script",
-      "sha256": "a40d4be368a705640eb36ace8aeae2f6f926773c2aad15731de176b1acbcce10",
-      "bytes": 16938
+      "sha256": "5ccff30eea91f612bc45b48175faac5d95e7f01c95aace5efb6591f442df98f5",
+      "bytes": 17090
     },
     {
       "path": "engine/plan_recovery.py",
@@ -539,14 +557,14 @@
     {
       "path": "engine/scheduler.py",
       "type": "script",
-      "sha256": "e6bd15bc802aeb8c0d023fca595679fb6135e18e61bff95216490d8a83d80c42",
-      "bytes": 5786
+      "sha256": "48a2125e1050056d6ebe9ac34496d2b37cff81594219a82269ac7823a118cccb",
+      "bytes": 5843
     },
     {
       "path": "engine/state.py",
       "type": "script",
-      "sha256": "60aebb14534df52b922211d0e99a871d7e9765fa96959dc7caf15ee516b75be7",
-      "bytes": 13301
+      "sha256": "903335b73c10219b417ea632efcc41c44c244cc32cc0572f10a65e925014d7b3",
+      "bytes": 14146
     },
     {
       "path": "engine/strategies.py",
@@ -617,8 +635,8 @@
     {
       "path": "harness.py",
       "type": "script",
-      "sha256": "e069112b8406ab515bb0fd2323f2d09133ad6313b628e236f716e6849249d355",
-      "bytes": 15346
+      "sha256": "40304e8276395aa993484a83089bb6bcbb1ad48a03085a183c4dd451b3334e74",
+      "bytes": 16232
     },
     {
       "path": "maintenance/__init__.py",
@@ -723,6 +741,18 @@
       "bytes": 3038
     },
     {
+      "path": "roles/infinity_expert.md",
+      "type": "role",
+      "sha256": "f9dbf6dad914f4de9f2d603bcb370a02da8a14406758c6b309791615f4975035",
+      "bytes": 845
+    },
+    {
+      "path": "roles/infinity_planner.md",
+      "type": "role",
+      "sha256": "edee280e218748dd95ff0e22a15b2811ef1558aa89019524421ddd40af17409d",
+      "bytes": 2069
+    },
+    {
       "path": "roles/input_check.md",
       "type": "role",
       "sha256": "8ff79617e13cf56661d23faf927414160a86acb833e8ad26e620203719242012",
@@ -767,8 +797,8 @@
     {
       "path": "schemas/acceptance.schema.json",
       "type": "schema",
-      "sha256": "69a47aed003132d9f9e202af6406f65cb7ddc519da7f1e623199db90bb4d2c3d",
-      "bytes": 7140
+      "sha256": "d7a7f63394fd4960f0d1831ab3743ab0d240fdad6f7e029abbc1af0c41b11b5d",
+      "bytes": 7206
     },
     {
       "path": "schemas/artifact.schema.json",
@@ -819,6 +849,18 @@
       "bytes": 2700
     },
     {
+      "path": "schemas/infinity-plan.schema.json",
+      "type": "schema",
+      "sha256": "c88e7e4ce7b2be258a82729c2cce07a19053d26700a991299ad5b5153a3f7ae5",
+      "bytes": 1101
+    },
+    {
+      "path": "schemas/infinity-report.schema.json",
+      "type": "schema",
+      "sha256": "04de32b06213fcd44a5209bf0d65defb0bfac2e38893f198ddca75a3b5248758",
+      "bytes": 784
+    },
+    {
       "path": "schemas/issue.schema.json",
       "type": "schema",
       "sha256": "31e1296320117e83d5dac1ec90b4d7bc896dabf0f7a85e400cad42caf7fa6661",
@@ -863,8 +905,8 @@
     {
       "path": "schemas/state.schema.json",
       "type": "schema",
-      "sha256": "5da7a5079a2f553aef64e6930b15cef8f4b92740c074fd800b4b40ed8c14f2ef",
-      "bytes": 2062
+      "sha256": "8346ff95195b275bb77c6020b68fe41d8f7c0fbaf1b181e76101ec6282bd13e6",
+      "bytes": 2332
     },
     {
       "path": "schemas/submission.schema.json",
@@ -1059,6 +1101,12 @@
       "bytes": 9031
     },
     {
+      "path": "tests/infinity_demo.py",
+      "type": "test",
+      "sha256": "8a10a3f98beb59ae46cd0a2087881b54b1f8fac3558ba59aebde7f0d47e4f43b",
+      "bytes": 5864
+    },
+    {
       "path": "tests/test_agent_auth.py",
       "type": "test",
       "sha256": "87e0cd6c85dbce3b6616f2ff3e668028ae477a8671b54a569a17cf4919208a18",
@@ -1097,8 +1145,8 @@
     {
       "path": "tests/test_cases.py",
       "type": "test",
-      "sha256": "f8a47a9c474466018a9d1ea746bfe162b06929eae4d270c45b4fa4aaa2bd67f3",
-      "bytes": 14488
+      "sha256": "6f4b11ff4f01c77d96c4927e6a5a837bba0ad9707ae442139738db605e985e7c",
+      "bytes": 14508
     },
     {
       "path": "tests/test_closure.py",
@@ -1211,8 +1259,8 @@
     {
       "path": "tests/test_flow_selection.py",
       "type": "test",
-      "sha256": "89d42dbf5d33cabaa8727dfaba8a5867c8e20c9a28ebf82b54cc14ec685b07f8",
-      "bytes": 5819
+      "sha256": "b67fe8a42df9d35f85b3062de954e4f56e4099c9c908b2375261a8ca5fc9314c",
+      "bytes": 5831
     },
     {
       "path": "tests/test_handoff_integration.py",
@@ -1231,6 +1279,12 @@
       "type": "test",
       "sha256": "db04fdef2fc4bc571dcb08ce2713d4cc7a9e1f94f7fe3a3c72f34a4aaf4eed4d",
       "bytes": 45773
+    },
+    {
+      "path": "tests/test_infinity.py",
+      "type": "test",
+      "sha256": "1eb9509ad1343497d5327c4bf8b2789b1975f4f9d9c1b619d611f9c661fe6ec1",
+      "bytes": 22832
     },
     {
       "path": "tests/test_input_images.py",
@@ -1373,8 +1427,8 @@
     {
       "path": "tests/test_vcs_adapter.py",
       "type": "test",
-      "sha256": "46c21e570e8849e3689c79cee23bfa81b836ac93d78196abfcb6d9e8eff4827a",
-      "bytes": 11732
+      "sha256": "adc159acc94e6475c461f98c1ae04248aa8b910e109ad05f1769e249256600ab",
+      "bytes": 13398
     },
     {
       "path": "tests/test_vcs_prompt.py",
@@ -1409,8 +1463,8 @@
     {
       "path": "workflows/README.md",
       "type": "support",
-      "sha256": "d8bb13623541cbde7aacc0daf6aac70077443b694402013430168f90f1e9e2f6",
-      "bytes": 7811
+      "sha256": "64398ce02507c955137a0f8fc9bf6836c769f727d7d258adf4681ce837f8be3d",
+      "bytes": 8404
     },
     {
       "path": "workflows/_handoffs.yaml",
@@ -1435,6 +1489,12 @@
       "type": "support",
       "sha256": "4a784f458ee47f755fefa2371ef7dd915766cc1f58ea9b735aa796f383fe0537",
       "bytes": 580
+    },
+    {
+      "path": "workflows/infinity.yaml",
+      "type": "support",
+      "sha256": "2ba9fc3e3a56667f50eda6de871aaeb2ee8f4d7539ac51d794e44501b2b3cbee",
+      "bytes": 140
     }
   ],
   "documentation": {
@@ -1447,18 +1507,18 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "27f2ce8036c7257a9a2ab78c3ff3b3d126e9dec8d3036381aad2e6e0fceeb902",
-        "bytes": 5357
+        "sha256": "01e24db62f5a1f876925bd8e8fe141d5ff2aa23a6aec583e8fadcdf3c782d7c3",
+        "bytes": 5815
       },
       {
         "path": "GUIDE.md",
-        "sha256": "326e4f2ec39e3686461f3c34c41cacc95c6dfbb692fa583aea96019a4b7005d8",
-        "bytes": 120168
+        "sha256": "bf6e81be8a93d2022a708616db32af9e3eb4210ae19adc49ecf151e83bd71889",
+        "bytes": 128494
       },
       {
         "path": "IMPLEMENTATION.md",
-        "sha256": "ce170d3a414e3573407a5076d229209967d23a561b62f75eb9f3a5b64b7e1fd3",
-        "bytes": 78411
+        "sha256": "1ffbac91bd870ea210b88ac6f381f320d7a420a33bf99a64492b83b679bc6daf",
+        "bytes": 80180
       },
       {
         "path": "docs/architecture.md",
@@ -1502,8 +1562,8 @@
       },
       {
         "path": "docs/assets/readme-flows.svg",
-        "sha256": "25c9afbc2e5307de4a625460f10918f5dc8e64835860c742ef54e988dd896ef8",
-        "bytes": 3251
+        "sha256": "d0f349bee80e93fb4a07bbaf35c303190857cb7c61c3dad0ed0307ee049ebcfc",
+        "bytes": 3451
       },
       {
         "path": "docs/assets/script-calls.png",
@@ -1537,8 +1597,8 @@
       },
       {
         "path": "docs/flow-atlas.md",
-        "sha256": "b9ee0addd9d8543f2f5cdbf9b4417df4bba99a3b7635a4ba43c6159e0983d708",
-        "bytes": 13091
+        "sha256": "874e4dd7d9b4295da7a2d41268149f985fc2341e5916fe4964a099aed1385fbc",
+        "bytes": 14428
       },
       {
         "path": "docs/methods.md",
@@ -1552,8 +1612,8 @@
       },
       {
         "path": "docs/workflows.md",
-        "sha256": "a7e760a4372303a52b262be637c4582581393b5a2b13009d133ebfc0415f31b6",
-        "bytes": 5619
+        "sha256": "7734742f7de52a86fae80463f18b356e0c6249fd8082f963d08c63cce48504ea",
+        "bytes": 6057
       }
     ]
   },

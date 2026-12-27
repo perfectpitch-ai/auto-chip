@@ -19,10 +19,14 @@ def check_workspace(block, state, task, *, framework=None):
         raise NeedsHuman('任务授权与固定工作流不一致')
     program = Workflow(workflow_id, config.get('sequence'), framework=framework, handoffs=config.get('handoffs'),
                        paired_reviews="3.plan.gpt" in state["tasks"])
+    if program.adaptive:
+        from .infinity import restore
+        restore(program, state, block)
     original = program.tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
-    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.criteria", "3.mutants")) and task.get("outputs") != original["outputs"]:
+    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.criteria", "3.mutants")
+            or task['id'].startswith('2.inf.')) and task.get("outputs") != original["outputs"]:
         raise NeedsHuman("独立席位只能交付自身的报告")
     expected = original["role_base"] + "-e" + str(state["epoch"])
     if independent(task):

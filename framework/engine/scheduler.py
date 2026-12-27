@@ -18,6 +18,7 @@ class Workflow:
         self.profile = kind = doc['profile']
         self.paired_reviews = kind == 'collab' and paired_reviews
         self.collaborative = kind == 'collab'
+        self.adaptive = doc.get('planner') == 'infinity'
         if kind == 'collab' and flow != kind:
             require(self.paired_reviews, '派生协作流程必须保留 GPT 评审')
         self.on_failure = doc.get('on_failure', {})

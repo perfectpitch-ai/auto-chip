@@ -107,6 +107,9 @@ def execution_documents(ctx,item):
                 '失败和未执行项':a.json_block(limitations),
                 '执行证据与交接':a.json_block(evidence)}}
     else:
+        targets=spec.get('coverage_targets',[])
+        if ctx.program.adaptive:
+            targets=[dict(t,declared_threshold=t['threshold'],threshold=100) for t in targets]
         contents={
             '执行结果报告':{
                 '版本与执行范围':a.json_block(version),
@@ -119,7 +122,7 @@ def execution_documents(ctx,item):
                 '版本与配置':a.json_block(version),
                 '代码覆盖率':a.json_block([c for c in coverage if c['kind']=='code']),
                 '功能覆盖率':a.json_block([c for c in coverage if c['kind']=='functional']),
-                '约束门槛与差距':a.json_block({'targets':spec.get('coverage_targets',[]),'actual':coverage}),
+                '约束门槛与差距':a.json_block({'targets':targets,'actual':coverage}),
                 '排除项与依据':'仅使用原始验证约束及已批准验证方案中的排除项；本报告没有新增授权排除项。',
                 '采集状态与证据':a.json_block({'execution':limitations,'evidence':evidence,'missing':'缺失采集数据不记为 0% 或通过'})}}
     for name in names:

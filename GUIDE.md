@@ -10,7 +10,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 | 你要做什么 | 从这里进入 |
 |---|---|
-| 从 SPEC 到 RTL、验证与交付 | 默认 `collab`，分阶段多席评审用 `classic` |
+| 从 SPEC 到 RTL、验证与交付 | 默认 `collab`，由 AI 动态规划用 [`infinity`](#infinity)，分阶段多席评审用 `classic` |
 | 定位失败、补验证、做 DC 优化、分析功耗或处理后端违例 | [四条专项的选择和停止条件](docs/workflows.md) · `parallel`、`test-first`、`critic`、`ablation` |
 | 查看分工、交互和验收 | [六张流程图与芯片场景](docs/flow-atlas.md) · [研究来源](docs/workflows.md#怎么选择协作方式) · [接入执行器和比较记录](docs/cases.md) |
 | 对齐方法和验收指标 | [六项方法、工作清单及验收口径](docs/methods.md) |
@@ -26,7 +26,7 @@ python3 -B framework/harness.py plugins --id dc
 
 ## 选择运行流程
 
-两种设计流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。[Block 设置](#workflow-config)负责选择流程、并发预算和补充交接约束。调整编排请编辑发布目录中对应的工作流或添加派生 YAML。
+三种设计流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。[Block 设置](#workflow-config)负责选择流程、并发预算和补充交接约束。调整编排请编辑发布目录中对应的工作流或添加派生 YAML。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用两个已初始化的 Block 目录。
 
@@ -41,15 +41,52 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 | 流程 | 从 SPEC 到实现 | 回归后如何决定下一步 |
 | --- | --- | --- |
 | **`collab`（默认）** | 设计与验证作者并行编写方案和工程，在共享白板上确认约定。双方就绪后由 GPT 做方案评审 | 实测失败由 Debug 查因。实测通过后先逐项独立审查 SPEC，再由 GPT 在全新会话核对实现和验收证据 |
+| **[`infinity`](#infinity)** | AI 按可用证据安排阶段，选择串行、并行或临时委托专家 | 审批不能跳过。每个配置和种子的代码、功能覆盖率都须达到 100%，缺口保留在历史中 |
 | **`classic`** | 方案和实现由不同 Agent 承担。保留独立判断、两组三席方案评审和全量一致性检查 | 三席独立结果评审，调度器按逐项表决和硬门槛决定修复、补证或交付 |
 
-两条设计流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。
+三条设计流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。
 
 **独立 `collab` 默认在方案和出口各设一个 GPT 评审席位。** Fastone 初始化时使用 [`--cli-profile ppaibb-gpt`](docs/reviewer-routing.md)，只需 GPT 凭据。保留 [`paired_reviews: true`](#workflow-config)，该兼容字段同时启用场景冻结、变异验证和两次评审。
 
 `init --flow` 写入 `config/workflow.yaml` 的 `flow`。首次 `run --flow` 优先于该配置，选择随本次运行固定，原配置文件保留。可先用 `doctor --flow` 预检，预检不会锁定选择。续跑省略参数即可，`status` 显示当前流程。切换流程时请使用新 Block 目录。
 
 普通 Block 首次运行时，若配置中没有 `flow`，默认使用 `collab`。没有流程标记的旧检查点沿用 `classic`。框架版本摘要变化仍需按原规则确认并重新检查。
+
+<a id="infinity"></a>
+### Infinity 动态规划
+
+想让 AI 自己决定如何推进一项设计时，用一个新 Block。先列出本版支持的行动，再按下方部署章节准备 SPEC、模型、隔离、工具及预算。
+
+```sh
+python3 -B framework/harness.py workflows --flow infinity
+python3 -B framework/harness.py init --block blocks/dma_infinity --name dma_infinity --flow infinity
+# 填写 inputs/BlockSPEC.md 和 config/ 后预检
+python3 -B framework/harness.py doctor --block blocks/dma_infinity
+# 预检通过后运行。一个任务占用一步，可按相同命令继续
+python3 -B framework/harness.py run --block blocks/dma_infinity --max-steps 100
+python3 -B framework/harness.py status --block blocks/dma_infinity
+# 在另一个终端启动只读监控
+python3 -B monitor/server.py --block blocks/dma_infinity --port 8088
+```
+
+**AI 可以决定哪些事？** 输入检查后，独立规划 Agent 每次只选一段工作。它可以给一个新问题命名，拆给 1 至 6 位专家，也可先做 RTL、先做验证、同时派两位作者，或选择把构建和回归拆开执行。下一次根据新证据继续判断。`outlook` 只列候选，提交后也不会自动执行。实际并发还受 `max_parallel_agents`、本次剩余步数和预算约束。每位规划和专项 Agent 都消耗调用额度。
+
+**程序依据什么放行？**
+
+| 检查点 | 必须满足的条件 |
+| --- | --- |
+| 开始工程 | 先核对输入和必测场景。双方确认同一版本的工程与验收矩阵，独立 GPT 方案评审通过 |
+| RTL 与环境 | 构建通过。内置 VCS 构建须有编译命令、日志与通过记录。使用其他构建入口时必须启用 `check_lint`。启用的 lint 必须列入 `required_tools` 且实测通过。正向、反向和端到端自检均通过 |
+| 验证 | 按每个配置和每个种子核对检查器、代码覆盖率和功能覆盖率。两类覆盖率均要达到 100%，缺测不通过。内置 VCS 取 URG 的 LINE 与 GROUP。原矩阵中的门槛保留，报告用 `declared_threshold` 标记低于 100% 的原值 |
+| 放行交付 | 必测场景有见证、变异全部检出、功能点通过独立审查、无未决问题，再经全新 GPT 出口评审。最后对冻结版本复算，查看 `acceptance_status`。`COMPLETE` 只表示运行结束 |
+
+保留 `paired_reviews: true`，在 `reviewer_models` 中指定可用的 GPT。当前变异验证沿用内置 VCS 仿真适配器，启用 lint 也要配置它。`--assured` 仍走 `classic`。普通 `collab` 和 `classic` 的覆盖门槛不变。
+
+**在哪里看选择和证据？** 打开[流程画布](http://127.0.0.1:8088/#space)，点顶部指标查看放行条件。想看实际执行的先后顺序，可在顶栏切到[循环展开](http://127.0.0.1:8088/#cards)，逐张看规划、派发、返修和验收。点任意阶段看为什么选择、目标、候选、实际下一步和检查结果。「路径回放」按阶段展开，「切换路径」可看每次派发和单次返修。「任务图」展开并行分支和重试。逐步审批、耗时与 Token、协作和验证质量都从同一检查点读取。历史阶段保留当时的测量值，当前版本缺测会显示待测或缺证。
+
+**如何继续？** 若规划提案或专家报告不合规，先用 `status` 核对原因，再用 `resume --block blocks/dma_infinity --resolution "具体处理意见" --retry` 重新派发失败席位。需要改变原文时，确认基线变更后按既有 `--accept-changes` 流程重查。`--until-stage 1`、`--until-stage 2` 分别停在输入检查和双方同步通过，它们是固定的检查点编号，与 AI 创建的第几个阶段无关。运行中不可改流程名。
+
+完整记录见 `state/state.json` 的 `infinity.stages` 和 `delivery/<run_id>/infinity-route.json`，后者与验收报告一同列入交付清单。独立交付的 `acceptance.json`、`manifest.json` 和 `replay.json` 用 `workflow_id=infinity` 标明工作流，`flow=collab` 表示复用的验收与授权规则。工程与证据仍按原权限管理。示例见[流程图](docs/flow-atlas.md#infinity)。
 
 ## 功能与用途
 
@@ -602,21 +639,34 @@ python3 monitor/server.py --block blocks/dma_demo --port 8088
 
 **先看进度，再查依据**
 
-- 只登记一个 Block 时直接进入本次运行。也可以点左上角 Auto-Chip 回到[研发总览](http://127.0.0.1:8088/#home)。当前项目有 1 至 4 个已启动的 Collab 模块时，每行显示一个模块，四个阶段上下对齐。其他组合沿用模块、当前阶段、运行状态的连线图，超过 10 个时按阶段和状态分列。按 `/` 查找模块、项目或运行号。
+- 首页打开[流程画布](http://127.0.0.1:8088/#space)。多个模块先看总览，单个模块直接看阶段。点模块名展开阶段，再点阶段展开任务图。点任务查看责任方、每次执行、逐步审批、文件和直接依赖。顶栏「进度看板」可回到[原有总览](http://127.0.0.1:8088/#home)。
+- 用滚轮或双指连续缩放，拖空白处平移，点右下角导航图定位。`1`、`2`、`3` 切换总览、阶段和任务图，`0` 适配，`/` 查找模块、阶段、任务号或角色，`Esc` 逐层返回。在任务图拖动卡片可调整位置，手机上先长按。布局只留在当前标签页，点「整理」恢复。移动卡片不改任务依赖。
+- 沿连线看先后关系。悬停任务会显示直接依赖，包括主图中省略的重复路径。并排的任务可以并行，执行回放只会把有重叠时间记录的独立任务合并展示。紫色回线指向实际派发的返修任务。点回线看该次退回，也可从「执行回放」选择完整路径或其他轮次。用左右方向键逐步核对，退出回放后恢复同步。
+- 在任务图左下角切换「累计耗时」或「Token 用量」，柱长按当前模块已知的最大值比较。「耗时与 Token」可进一步查看执行时间轴、角色、模型、阶段和返修成本。超过 6 个模块时，总览先加载任务索引，选中模块后再加载它的详细报告。
 - 打开模块先看当前任务和下一步。计数只含已完成或沿用结果的步骤，跳过的步骤不计入总数。验收通过须有明确的 PASS 结论。独立外测异常单列提醒。选阶段和步骤可以查看执行详情，打开一次交接可按来源筛选材料，只有能核对版本的文件可预览。
 - 选一次退回，先看问题、实际分工和复评结论，点「本轮依据」查看原始记录和前后版本。回放按阅读节奏展示，实际历时另列。可暂停、选择任一节点，在节点上按左右方向键切换。回放期间固定同一份记录，返回模块重新同步。减少动态效果可在右上角菜单设置，默认遵循系统偏好。
 - 监控只读。完整工作流、协作、评审停机通知设置、质量、用量和画布保留在[工程视图](http://127.0.0.1:8088/inspect#overview)。在模块右上角菜单可以带着当前运行进入。原有 `#canvas`、`#atlas`、`#agents` 等链接仍然可用。
 
-**分析一次 Collab 运行**
+**在结构图和循环展开之间切换**
 
-- 进度条按 [Collab 的四个业务阶段](framework/workflows/collab.yaml) 汇总需求与验收标准、设计与验证协作、工程验证、最终验收与交付。点击阶段可看执行时间、每次派发、相关文件和材料。运行中如果出现退回，紫色回线指向实际返修位置。
+- 顶部「结构图」保留原有的流程画布，适合从全局查看依赖和返修方向。点[循环展开](http://127.0.0.1:8088/#cards)看同一模块按实际启动时间排开的卡片。点模块名旁的箭头可以换模块。切回结构图再回来，会记住当前标签页中同一次运行的阅读位置。
+- 每次进入阶段都有一张卡。退回后重新执行、跨轮、同一任务重新尝试都会留下新记录。比如一个四阶段流程，只在第一轮做需求确认，后两轮都从设计开始，就会排成 4 + 3 + 3 张卡。未启动的候选和跳过的工作不会占位。仅当独立任务的计时区间确实有共同交集时才同一步展示，仍能分别点开。
+- 卡内按顺序点亮步骤，交接时卡片向左切换。点标题看本次经过的任务和计量，点小步骤核对当次审批、派发包、用时和 Token。点底部缩略卡从阶段开头看，点紫色「退回」直接看当次裁决。长路径可以按 `/` 查任务名、角色、退回或编号，例如 `#62`。也可以直接打开 `#cards/<模块键>/62`。
+- 用空格播放或暂停，左右键逐步看，上下键换卡。可左右滑动卡片、滚动、拖进度条或切换 0.75× 到 3× 的播放速度。已完成的记录第一次进入时从头播放，系统或页面开启「减少动态效果」时保持静止。回放速度只决定阅读节奏，实际耗时见计量记录。
+- 正在运行时，页面默认跟随实际派发。手动查看历史不会中断工程执行，点「跟随最新」回到当前步骤。回放、切换视图、查看审批都只读，不会发起任务或批准步骤。
+
+**分析 Infinity 或 Collab 运行**
+
+- [Infinity](#infinity) 在运行中生成阶段。顶部进度、任务图和执行时间轴按实际派发归档。需要查看固定验收依赖时进入工程视图。
+
+- 阶段来自本次运行冻结的工作流。默认 [Collab](framework/workflows/collab.yaml) 有需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段。自定义流程按实际定义展开。历史记录缺少完整阶段表时，画布按任务依赖分组并明确标注。点击阶段标题可看阶段用时和每次派发。
 - 「逐步审批」按记录显示双方确认、评审席意见、裁决、复评、转人工和最终验收。切到「所有步骤」可看每一次派发。单审和历史双审按实际报告显示。检查点就绪和恢复调度都不代表人工批准，页面不会提交人工决定。
 - 「耗时与 Token」按任务区间合并重叠时间。点时间轴左侧的阶段可展开每次尝试。按角色、模型或阶段查看输入与输出，`≥` 表示仅有部分上报，`—` 表示没有可核对的计量或此步骤不涉及调用。CLI 自报值单列。返修成本已计入总量。
 - 「验证质量」可按条款、场景或检查项搜索独立审查依据。「协作记录」可查看双方约定与各轮回复。「任务与文件」保留任务、文件、报告、暂停原因和返修入口。打开详情时保留该次记录，底层有新检查点时会提示更新。
 
 **同时看多条工作流**
 
-同一台机器能读取多个 Block 时，可以重复指定 `--block`，然后打开[研发总览](http://127.0.0.1:8088/)。
+同一台机器能读取多个 Block 时，可以重复指定 `--block`，然后打开[流程画布](http://127.0.0.1:8088/)。
 
 ```sh
 python3 monitor/server.py --block blocks/dma_demo --block blocks/router_demo --port 8088
@@ -624,7 +674,7 @@ python3 monitor/server.py --block blocks/dma_demo --block blocks/router_demo --p
 
 也可以用 `python3 monitor/server.py --blocks-file blocks.txt --port 8088`。UTF-8 清单每行一个已初始化的 Block 目录，相对路径从清单所在目录解析。用单独一行 `[存储系统]` 这样的项目名为后续目录分组。每个分区最多 25 条流。改清单后重启监控即可。每个能访问此服务的人都能查看清单中各 Block 的监控资料，按访问范围分开启动服务。共享主机继续使用下方的私有套接字和 SSH 转发。
 
-需要查看任务之间的依赖时，打开[多流画布](http://127.0.0.1:8088/#atlas)。
+需要按工程编号检索和置顶工作流时，打开[多流画布](http://127.0.0.1:8088/#atlas)。
 
 - 缩小看每条流的进度，放大看任务、动作与上下游依赖。点击流程或使用目录进入详情。按 `/` 搜索名称、运行号、阶段、`W001` 流程号或 `A0001` 节点号，按 `0` 回到全图。置顶记录保存在当前浏览器。
 - 每个 Agent 或独立评审任务对应一个节点。进度按已结束任务数占非跳过任务数计算，包含工具、调度和已匹配子模块的任务。失败结论和验收状态单独显示。失联或缺报的来源会标记告警。全局画布每 3 秒刷新，聚焦后最多读取附近 20 个运行作业的动作类型。
@@ -632,7 +682,7 @@ python3 monitor/server.py --block blocks/dma_demo --block blocks/router_demo --p
 
 **查看单条工作流**
 
-执行流程和无限画布读取同一检查点，支持 `classic` 和 `collab`，旧检查点保留只读视图。点节点查看步骤、关联任务和公开文件。
+执行流程和无限画布读取同一检查点，支持 `classic`、`collab` 和 `infinity`，旧检查点保留只读视图。点节点查看步骤、关联任务和公开文件。
 
 - [无限画布](http://127.0.0.1:8088/#canvas) 支持拖动空白处平移、滚轮或双指缩放、拖动节点重新排布。按住 Alt 拖动可解除网格吸附。布局按运行和横竖排布分别保存在本标签页的会话中。「整理」恢复默认布局。右下小地图可拖动定位。聚焦画布后用方向键平移、`+` 和 `-` 缩放、`0` 适配全图。
 - 有返修记录时，在画布上选择轮次，用「回放」查看该轮实际经过的步骤。紫色虚线表示退回，金色光点沿交接方向移动。回放不切换文件版本或验收结论。
@@ -849,7 +899,7 @@ python3 monitor/server.py --block blocks/demo_synthetic --port 8088
 | `scope-draft` | 将[验收范围草稿](docs/assurance.md)输出到终端，默认使用 YAML，可加 `--format json` | `python3 framework/harness.py scope-draft --block blocks/dma_demo` |
 | `isolation-probe` | 实际拉起容器探测读写隔离边界（`--target` 可选 `agent` / `eda` / `both`） | `python3 framework/harness.py isolation-probe --block blocks/dma_demo --target both` |
 | `run` | 从当前状态继续推进，默认只跑 1 个内部任务 | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 1` |
-| `run --flow` | 首次运行时选 `collab` 或 `classic` | `python3 framework/harness.py run --block blocks/dma_review --flow classic` |
+| `run --flow` | 首次运行时选 `infinity`、`collab` 或 `classic` | `python3 framework/harness.py run --block blocks/dma_review --flow classic` |
 | `run --max-steps N` | 在预算内连续推进最多 N 个任务（每位评审员也算 1 个任务） | `python3 framework/harness.py run --block blocks/dma_demo --max-steps 100` |
 | `run --until-stage N` | `1` 在输入检查后返回，`2` 在双方 Ready、对齐或终检通过后返回，仍受单次步数上限约束 | `python3 framework/harness.py run --block blocks/dma_demo --until-stage 2 --max-steps 100` |
 | `status` | 只读查看当前 `run_id`、全局状态、各步骤进度、问题计数和验收结论 | `python3 framework/harness.py status --block blocks/dma_demo` |
@@ -987,7 +1037,7 @@ tools:
 | 参数 | 当前值 | 说明 |
 | --- | --- | --- |
 | `plugins` | 缺省为空 | 按名称加载知识包，例如 `[dc]`。执行工具要另行绑定[工具插槽](docs/architecture.md#启用-dc) |
-| `flow` | `collab` | 可选 `collab` 协作或 `classic` 四阶段独立评审 |
+| `flow` | `collab` | 可选 `infinity` 动态规划、`collab` 协作或 `classic` 四阶段独立评审 |
 | `paired_reviews` | `true` | 独立 `collab` 的历史字段名。默认在方案和出口分别启用 GPT 单席评审。设为 `false` 时同时关闭这两次评审、场景冻结和变异验证，保留 `3.5.audit` |
 | `required_scenarios` | `[]` | 评审模式下随基线冻结的项目必测项。结构见 [criteria.schema.json](framework/schemas/criteria.schema.json) 的 scenarios |
 | `max_review_rounds` | `3` | 独立 `collab` 的评审总轮数，含首轮，可设为 1 到 3。未就绪讨论与同一版工程的技术补跑不另计 |
@@ -1277,7 +1327,7 @@ harness-project/
 │   └── script-calls.png / .svg
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
-│   ├── workflows/                    # L3 两条设计流程、四条专项流程和交接规则
+│   ├── workflows/                    # L3 三条设计流程、四条专项流程和交接规则
 │   ├── extensions/                   # 可移除的工具与知识
 │   ├── engine/                       # L2 调度、执行、状态、授权和节点实现
 │   ├── capabilities/                 # L2 agents、eda、review、verification 公共能力

@@ -57,7 +57,14 @@ class LoopHistoryTests(unittest.TestCase):
         self.assertEqual(loop['steps'], [['3.1'], ['3.3'], ['3.4'], ['3.5']])
         self.assertFalse(loop['closed'])
         self.s.run(2)
-        final, = server.snapshot(self.block)['loops']
+        snapshot = server.snapshot(self.block)
+        final, = snapshot['loops']
+        route, = snapshot['task_routes']
+        self.assertEqual({item['task'] for item in route},
+                         {'3.1', '3.3', '3.4', '3.5.r1', '3.5.r2', '3.5.r3', '3.5'})
+        starts = {(row['event'].split(':')[-1], row['at']) for row in self.s.state['events']
+                  if row['event'].startswith('task_started:')}
+        self.assertTrue(all(set(item) == {'task', 'at'} and (item['task'], item['at']) in starts for item in route))
         self.assertEqual(final['steps'], loop['steps'])
         self.assertTrue(final['closed'])
 

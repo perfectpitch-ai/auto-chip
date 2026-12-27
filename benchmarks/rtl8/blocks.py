@@ -248,6 +248,18 @@ def verify_manifest(path, report, state):
     if report.get("workflow_status") != "COMPLETE" or report.get("acceptance_status") not in ("PASS", "FAIL"):
         raise ValueError("交付验收状态无效")
     expected = manifest["files"]
+    identities = [report.get("workflow_id"), manifest.get("workflow_id")]
+    if state:
+        identities.append(state.get("workflow_id"))
+    if "infinity" in identities or "infinity-route.json" in expected:
+        if set(identities) != {"infinity"} or report["flow"] != "collab":
+            raise ValueError("Infinity 交付标识不一致")
+        route = plain(path, path / "infinity-route.json")
+        if expected.get("infinity-route.json") != sha(route):
+            raise ValueError("Infinity 执行路径哈希不一致")
+        record = json.loads(route)
+        if any(record.get(k) != report[k] for k in ("run_id", "approved_snapshot", "workflow_id")):
+            raise ValueError("Infinity 执行路径与交付不一致")
     if state:
         frozen = state.get("approved_snapshot") or {}
         if (state["status"] != "COMPLETE" or state.get("acceptance") != report
@@ -331,6 +343,8 @@ def candidate(case, block, info):
     if full:
         info.update(run_id=report["run_id"], flow=report["flow"], approved_snapshot=report["approved_snapshot"],
                     coverage=report.get("coverage_results", []))
+        if report.get("workflow_id") == "infinity":
+            info["workflow_id"] = "infinity"
         # A package detached from its checkpoint can be simulated but cannot prove the original SPEC.
         info["acceptance" if state else "reported_acceptance"] = report["acceptance_status"]
     return files, project if full else None

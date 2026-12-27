@@ -5,10 +5,12 @@ import os
 import re
 import threading
 
+import yaml
+
 if __package__:
-    from . import collab, evidence, metrics
+    from . import collab, evidence, metrics, infinity
 else:
-    import collab, evidence, metrics
+    import collab, evidence, metrics, infinity
 
 _ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError)
 _STATES = {"READY", "RUNNING", "PAUSED", "NEEDS_HUMAN", "COMPLETE", "NOT_STARTED"}
@@ -76,6 +78,54 @@ def nodes(state, steps):
     return result
 
 
+def phases(block, state, open_file):
+    """Publish only a complete partition from this run's frozen workflow.
+
+    Never consult today's YAML for a historical run or export the surrounding
+    configuration. Legacy runs and partial snapshots still have their own DAG.
+    """
+    if state.get("workflow_id") == "infinity":
+        return []  # Dynamic occurrences live in the atomic checkpoint, not the frozen release.
+    run = state.get("run_id")
+    if not isinstance(run, str) or not _ID.fullmatch(run) or not state.get("tasks"):
+        return []
+    try:
+        limit = 4 * 1024 * 1024
+        with open_file(block, f"runs/{run}/config.snapshot.json") as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            return []
+        workflow = json.loads(raw)["workflow"]
+        if workflow["flow"] != state.get("workflow_id", state.get("flow", "classic")):
+            return []
+        remaining = set(state["tasks"])
+        result = []
+        for name, ids in workflow["phases"].items():
+            if (not name.strip() or len(name) > 120 or not name.isprintable()
+                    or not isinstance(ids, list) or not ids):
+                return []
+            for key in ids:
+                if not isinstance(key, str) or not _ID.fullmatch(key) or key not in remaining:
+                    return []
+                remaining.remove(key)
+            result.append(dict(name=name, tasks=ids))
+        return [] if remaining else result
+    except _ERRORS:
+        return []
+
+
+def initial_workflow(block, open_file):
+    """Only the public workflow identity is needed before the first checkpoint."""
+    try:
+        with open_file(block, "config/workflow.yaml") as stream:
+            raw = stream.read(256 * 1024 + 1)
+        if len(raw) <= 256 * 1024 and yaml.safe_load(raw).get("flow") == "infinity":
+            return dict(flow="collab", workflow_id="infinity", phases=[])
+    except (*_ERRORS, yaml.YAMLError, IndexError):
+        pass
+    return {}
+
+
 def _project(state, steps, unit=None):
     run, status, flow = state["run_id"], state["status"], state.get("flow", "classic")
     if not _ID.fullmatch(run) or status not in _STATES or flow not in ("classic", "dual", *collab.FLOWS):
@@ -96,6 +146,8 @@ def _project(state, steps, unit=None):
     result = dict(name=name[:120] if isinstance(name, str) else "", run=run, flow=flow, workflow_id=workflow_id, status=status,
                   verdict=verdict if verdict in ("PASS", "FAIL") else "",
                   nodes=nodes(state, steps), epoch=collab._number(state.get("epoch"), 0))
+    if workflow_id == "infinity":
+        result["infinity"] = infinity.project(state, result["nodes"], steps)
     children = []
     if flow == "hierarchical":
         epoch = collab._number(state.get("epoch"))
@@ -139,6 +191,8 @@ class Portfolio:
             state = json.load(stream)
             check_entry(state, entry)
             result = _project(state, self.steps, unit)
+            if not unit:
+                result[0]["phases"] = phases(block, state, self.open)
             if not unit and self.scores is not None:
                 result[0]["external_score"] = evidence.external_score(state, self.scores)
         self.cache[identity] = stamp, result
@@ -153,7 +207,7 @@ class Portfolio:
         except FileNotFoundError:
             if ((block / "state").is_dir() and block not in self.started
                     and not (block / "state/base/current.json").exists()):
-                return dict(base, status="NOT_STARTED")
+                return dict(base, status="NOT_STARTED", **initial_workflow(block, self.open))
             return dict(base, status="UNAVAILABLE")
         except _ERRORS:
             return dict(base, status="UNAVAILABLE")
@@ -175,9 +229,10 @@ class Portfolio:
                     status = "PAUSED" if item["status"] == "PAUSED" else "READY"
                 tasks.append(dict(seat, unit=name, status=status, child_run=child_run, revision=revision))
         # 执行进度和验收结果独立。DONE 的失败结果也已结束，仍需保留告警。
-        item["total"] = sum(t["status"] != "SKIPPED" for t in tasks)
-        item["done"] = sum(t["status"] in ("DONE", "REUSED", "FAIL", "BLOCKED", "INFRA_ERROR")
-                           for t in tasks)
+        counted = (item.get("infinity") or {}).get("nodes", tasks)
+        item["total"] = sum(t["status"] != "SKIPPED" for t in counted)
+        item["done"] = sum(t["status"] in ("DONE", "REUSED", "FAIL", "BLOCKED", "INFRA_ERROR",
+                                           "RETURNED", "FAILED", "CANCELLED") for t in counted)
         for node in tasks:
             item["gates" if node["role"] in ("eda", "scheduler") else "agents"].append(node)
         if self.activity and focus and focus[0] == key:

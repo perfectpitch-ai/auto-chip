@@ -34,6 +34,16 @@ def workflows(selected=None):
     extra = cases.ids(FRAMEWORK)
     if selected in blocks:
         flow = Workflow(selected, framework=FRAMEWORK)
+        if flow.adaptive:
+            from engine.infinity import ROUTES, EXPERTS, POLICY, CONSULT, REVISION
+            actions = {key: dict(title=name, tasks=tasks) for key, (name, tasks) in ROUTES.items()}
+            actions.update(consult=dict(title=CONSULT, max_experts=6),
+                           revise=dict(title=REVISION, tasks=flow.nodes['authors']))
+            return dict(mode='run', workflow_id=selected, planner='infinity', phases={},
+                        actions=actions,
+                        experts=EXPERTS, policy=POLICY, on_failure=flow.on_failure,
+                        operations={k: dict(role=v['role'], deps=v['deps'], purpose=v['purpose'])
+                                    for k, v in flow.tasks.items()})
         return dict(mode='run', workflow_id=selected, phases=flow.phases, repair_from=flow.repair_from,
                     tasks={k: dict(role=v['role'], deps=v['deps'], purpose=v['purpose'])
                            for k, v in flow.tasks.items()})
@@ -108,6 +118,9 @@ def doctor(block, flow=None):
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
                                                            check_reviewers=flow=='classic')]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
+    if program.adaptive:
+        from capabilities.infinity import problems as infinity_problems
+        problems += infinity_problems(cfg)
     options=cfg['project'].get('assurance',{})
     if options.get('isolation') or cfg['agents'].get('reviewer_models'):
         try:

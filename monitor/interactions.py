@@ -6,9 +6,9 @@ from pathlib import Path
 import re
 
 if __package__:
-    from . import collab, hierarchy
+    from . import collab, hierarchy, infinity
 else:
-    import collab, hierarchy
+    import collab, hierarchy, infinity
 
 REVIEWS = {"2.4", "2.5", "3.5"}
 CHECKS = {"2.3.confirm", "2.3.judge", "2.6"}
@@ -238,7 +238,7 @@ class Interactions:
 
     def _dispatch(self, state, key):
         task = state["tasks"][key]
-        step = self.steps[key]
+        step = self.steps.get(key, key)
         attempt = int(task["attempt"])
         kind = task["kind"]
         dual = state.get("flow") == "dual"
@@ -257,6 +257,12 @@ class Interactions:
         expected = list(EXPECTED.get(step, []))
         run = state["run_id"]
         extra = {}
+        if state.get("workflow_id") == "infinity":
+            extra["_epoch"] = state.get("epoch")
+            if infinity.actor(key):
+                planner = infinity.actor(key) == "planner"
+                goal = "按当前证据选择下一步工作和分工" if planner else "独立核查受委托的专项问题"
+                expected = ["本次规划、理由与目标" if planner else "带材料出处的专项建议"]
         if collaborative and key in (*collab.AUTHORS, *collab.REVIEW_STEPS, "3.mutants", "3.mutation", "3.sync", "3.5.audit"):
             book = state.get("collab", {})
             extra["round"] = book.get("round", 1)
@@ -343,6 +349,17 @@ class Interactions:
                     elif self.public_path(name):
                         expected.append(Path(name).name)
             for name, sha in contract["input_files"].items():
+                if state.get("workflow_id") == "infinity" and name.startswith("infinity/"):
+                    entry = state["artifacts"].get(name, {})
+                    if entry.get("sha256") == sha:
+                        producer = entry["task_id"]
+                        if infinity.actor(producer):
+                            label = "规划依据和工作目标" if infinity.actor(producer) == "planner" else "本侧可见的专项意见"
+                            materials.append(dict(source=producer, name=label, signal=True))
+                        else:
+                            label = "本轮证据和可用行动" if name.endswith("/request.json") else "人工处理意见"
+                            materials.append(dict(source="system", name=label, signal=True))
+                    continue
                 if collaborative and name.startswith("feedback/"):
                     if key == "3.mutants" and name == "feedback/probes.json":
                         materials.append(dict(source="3.plan", name="方案评审的待实测反例清单", signal=True))
@@ -433,12 +450,16 @@ class Interactions:
 
     def collect(self, state, files):
         run = state["run_id"]
+        mapping = infinity.steps(state, self.steps)
+        receipts = {(m["task"], m["attempt"]): stage.get("evidence", {})
+                    for stage in state.get("infinity", {}).get("stages", []) for m in stage.get("members", [])
+                    if m.get("task") == "3.4" and m.get("start")}
         events = state.get("events", [])
         stamps, next_start, boundaries = {}, {}, {}
         starts = []
         for index, event in enumerate(events, 1):
             action, _, key = event["event"].partition(":")
-            if key not in self.steps:
+            if key not in mapping:
                 continue
             if action == "task_started":
                 starts.append((index, event["at"], key))
@@ -463,7 +484,7 @@ class Interactions:
         wait = state.get("wait") or {}
         rows, missing, preparing = [], 0, False
         for index, at, key in starts:
-            current = state["tasks"][key]
+            current = state["tasks"].get(key, {"status": "SKIPPED", "attempt": None})
             try:
                 row = self.start(run, index, at, key)
             except ERRORS:
@@ -499,6 +520,8 @@ class Interactions:
                 result = audits.get((row.get("round"), attempt))
                 if result:
                     item["result"] = result
+            if key == "3.4" and receipts.get((key, attempt), {}).get("gate") == "FAIL":
+                item.update(status="FAIL", result="本轮工具证据未满足 Infinity 放行条件")
             if same_epoch and key in collab.REVIEW_SEATS:
                 report = reviews.get((row.get("round"), key, attempt))
                 if report:
@@ -543,4 +566,4 @@ class Interactions:
         rows.sort(key=lambda row: row["at"])
         return dict(run_id=run, updated=events[-1]["at"] if events else None,
                     items=rows, unavailable=missing, preparing=preparing,
-                    controls=_controls(events, wait, self.steps))
+                    controls=_controls(events, wait, mapping))

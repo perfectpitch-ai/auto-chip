@@ -15,6 +15,10 @@ def schedule(ctx,config,seeds):
         raise a.HarnessError('仅能在 3.4 完成、无未决问题且 3.5 尚未批准的检查点追加种子')
     if not seeds or not isinstance(seeds,list):
         raise a.HarnessError('追加种子不能为空')
+    if state.get('workflow_id') == 'infinity':
+        from capabilities.infinity import TERMINAL
+        if state['infinity']['stages'][-1]['status'] not in TERMINAL:
+            raise a.HarnessError('先完成当前 Infinity 委托，再在阶段边界追加种子')
     ctx.check_versions()
     eda_runner.require_quiet_jobs(ctx.block,state['run_id'])
     from capabilities.agents import agent_runner

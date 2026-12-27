@@ -477,6 +477,13 @@ def allowed_sources(state, task):
         for name, sha in state['collab'].get('evidence', {}).items():
             if _diagnostic_evidence(name) or name == 'feedback/gate.json':
                 result[name] = sha
+    if state.get('workflow_id') == 'infinity' and task['id'] in ('3.1', '3.2'):
+        from capabilities.infinity import author_inputs
+        result.update(author_inputs(state, task))
+    if state.get('workflow_id') == 'infinity' and task['id'].startswith('2.inf.'):
+        reply = 'infinity/clarifications/' + task_key(task) + '.json'
+        if reply in state['artifacts']:
+            result[reply] = state['artifacts'][reply]['sha256']
     return result
 
 
@@ -635,17 +642,22 @@ def prepare(block, framework, state, task):
     role = task["role_type"]
     role_file = ("roles/" + role + ".md" if role in ("plan_judge", "plan_auditor",
                                                     "collab_design", "collab_verification", "collab_debug", "collab_audit",
-                                                    "collab_plan_review", "collab_exit_review", "collab_criteria", "collab_mutants")
+                                                    "collab_plan_review", "collab_exit_review", "collab_criteria", "collab_mutants",
+                                                    "infinity_planner", "infinity_expert")
                  else state["baseline"]["configs"]["agents"]["role_files"][role])
     instructions = (Path(framework) / "AGENTS.md").read_text()
     if state.get("flow") == "collab" and task["id"] in ("3.1","3.2"):
         from capabilities.agents.collab_submission import AUTHOR_RULES
-        instructions += AUTHOR_RULES
+        instructions += (AUTHOR_RULES.replace('当前流程为 collab。', 'Infinity 的设计和验证作者遵循 collab 协作协议。')
+                         if state.get('workflow_id') == 'infinity' else AUTHOR_RULES)
     instructions += "\n" + safe_file(framework, role_file).read_text()
     from capabilities import methods
     instructions += methods.instructions(framework, state, task)
     instructions += _rtl_instructions(framework, task)
     instructions += _vcs_instructions(state, task)
+    if state.get('workflow_id') == 'infinity':
+        from capabilities.infinity import instructions as infinity_instructions
+        instructions += infinity_instructions(state, task)
     from capabilities.eda import author_compile
     side = author_compile.side_for(state, task)
     if side:
@@ -680,6 +692,8 @@ def prepare(block, framework, state, task):
             atomic_write(input_dir / "templates" / template.name, template.read_bytes())
     write_json(input_dir / "schemas/submission.schema.json", _agent_response_schema(framework, task))
     schemas = ["acceptance", "observation", "task"]
+    if role in ("infinity_planner", "infinity_expert"):
+        schemas.append("infinity-plan" if role == "infinity_planner" else "infinity-report")
     if role in ("collab_design", "collab_verification"):
         schemas.append("collab-sync")
     if role in ("collab_criteria", "collab_mutants"):
@@ -779,6 +793,9 @@ def check_contract(name, value, framework, block, state):
         from capabilities.eda.execution_matrix import validate_matrix
         validate_matrix(value)
         check_matrix(block,state,value)
+        if state.get('workflow_id') == 'infinity':
+            from capabilities.infinity import check_matrix as check_infinity
+            check_infinity(state, value)
         refs = {x["id"] for x in value["requirements"]} | {x["requirement_id"] for x in value["coverage_targets"]}
         if not refs.issubset(ids):
             raise HarnessError("验收矩阵包含不存在的原始需求编号")
@@ -834,6 +851,11 @@ def check_contract(name, value, framework, block, state):
 def collect(block, framework, state, task, packet, outbox, *, before_lock=None):
     packet = _submission_packet(task, packet)
     validate(packet, submission_schema(framework, task))
+    if state.get('workflow_id') == 'infinity' and task['id'].startswith('2.inf.'):
+        if packet['status'] != 'COMPLETE' and packet['artifacts']:
+            raise HarnessError('Infinity 阻塞席位不能提交未完成的报告')
+        if any(row['kind'] != 'contract' or row['name'] != row['path'] for row in packet['artifacts']):
+            raise HarnessError('Infinity 席位必须按指定相对路径提交 contract')
     for key, expected in (("task_id", task["id"]), ("role_id", task["role"]), ("attempt", task["attempt"]), ("basis_hash", task["basis_hash"])):
         if packet[key] != expected:
             raise HarnessError("提交身份或版本不匹配: " + key)

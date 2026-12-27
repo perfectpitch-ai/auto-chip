@@ -119,10 +119,12 @@ function summary() {
     $('graph').querySelectorAll('.node').forEach(button => button.remove());
   }
   $('flow-name').hidden = false;
+  $('infinity-route').hidden = !data.infinity;
+  if(data.infinity)$('infinity-route').href = '/#space'+(monitorKey?'/'+encodeURIComponent(monitorKey):'');
   $('flow-name').textContent = data.retired ? '流程已移除' : hierarchical ? 'hierarchical · 历史记录' :
     collab ? 'collab · 协作' : dual ? 'dual · 历史记录' : 'classic · 独立评审';
   if (data.workflow_id && data.workflow_id !== data.flow && !data.retired) {
-    $('flow-name').textContent = data.workflow_id+' · '+data.flow;
+    $('flow-name').textContent = data.infinity?'Infinity · 验收依赖':data.workflow_id+' · '+data.flow;
   }
   const timing = collab ? '协作时间轴' : dual ? '双 Agent 时间轴' : '评审时间轴';
   $('pair-timing').lastChild.textContent = timing;

@@ -149,6 +149,41 @@ class ProgressTests(unittest.TestCase):
             a, b, c = portfolio.nodes(state(status=workflow, tasks=tasks), server.TASK_STEP)
             self.assertEqual([r["status"] for r in (a, b, c)], [expected, "REUSED", "BLOCKED"])
 
+    def test_partition_is_bound_to_the_frozen_run_and_exports_no_other_configuration(self):
+        row = state(workflow_id="custom", tasks={"x": task("DONE", deps=[]), "y": task(deps=["x"])})
+        save(self.a, row)
+        folder = self.a / "runs" / row["run_id"]
+        folder.mkdir(parents=True)
+        path = folder / "config.snapshot.json"
+        workflow = dict(flow="custom", phases={"检查输入": ["x"], "实现": ["y"]}, credentials="private")
+        path.write_text(json.dumps(dict(workflow=workflow, extra="private")))
+        got = self.panel().collect()["flows"][0]
+        self.assertEqual(got["phases"], [dict(name=k, tasks=v) for k, v in workflow["phases"].items()])
+        self.assertNotIn("private", json.dumps(got))
+        self.assertEqual(got["agents"][1]["deps"], ["x"])
+        self.assertEqual(portfolio.phases(self.a, dict(row, run_id="../same-run"), server.open_file), [])
+        self.assertEqual(portfolio.phases(self.a, dict(row, workflow_id="other"), server.open_file), [])
+        save(self.a, dict(row, run_id="replacement"))
+        self.assertEqual(self.panel().collect()["flows"][0]["phases"], [])
+
+    def test_incomplete_or_untrusted_partition_cannot_hide_the_actual_graph(self):
+        row = state(tasks={"x": task("DONE", deps=[]), "y": task(deps=["x"])})
+        save(self.a, row)
+        folder = self.a / "runs" / row["run_id"]
+        folder.mkdir(parents=True)
+        path = folder / "config.snapshot.json"
+        for table in (None, [], {"": ["x", "y"]}, {"partial": ["x"]}, {"unknown": ["x", "y", "bad"]},
+                      {"a": ["x", "x"], "b": ["y"]}, {"a": ["x", None]}, {"a": "xy"},
+                      {"a\n": ["x", "y"]}, {"a": ["x", "y"], "b": []}):
+            path.write_text(json.dumps(dict(workflow=dict(flow="collab", phases=table))))
+            got = self.panel().collect()["flows"][0]
+            self.assertEqual(got["phases"], [])
+            self.assertEqual([a["id"] for a in got["agents"]], ["x", "y"])
+        path.write_text('{"workflow": {"flow":"collab","phases":{"valid":["x","y"]}}}')
+        moved = path.rename(folder / "untrusted.json")
+        path.symlink_to(moved)
+        self.assertEqual(self.panel().collect()["flows"][0]["phases"], [])
+
     def test_only_changed_documents_parsed_and_failed_source_isolated(self):
         panel = self.panel()
         with patch.object(portfolio.json, "load", wraps=json.load) as reader:

@@ -65,7 +65,9 @@ class MonitorTests(unittest.TestCase):
         self.assertIn(b'id="content"', index)
         self.assertNotIn(b'ProgressExample', index)
         for name in ('model.js', 'graphics.js', 'story.js', 'review.js', 'collab-model.js',
-                     'collab.js', 'collab.css', 'app.js', 'style.css'):
+                     'collab.js', 'collab.css', 'space.css', 'space-model.js',
+                     'space-art.js', 'space.js', 'cards.css', 'cards-model.js', 'cards-stage.js', 'cards.js',
+                     'app.js', 'style.css'):
             path = 'progress/' + name
             self.assertIn(path.encode(), index)
             code, body = self.request('/' + path)
@@ -247,6 +249,14 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(list(nodes), ['1', '2.criteria', '3.1', '3.2', '3.sync', '3.plan.gpt',
                                        '3.plan', '3.3', '3.4', '3.mutants', '3.mutation', '3.5.debug', '3.5.audit', '3.5',
                                        '3.exit.gpt', '3.exit', '4'])
+        self.assertEqual([k for p in view['phases'] for k in p['tasks']], list(nodes))
+        indexed = self.get('/api/atlas')['flows'][0]
+        self.assertEqual(view['phases'], indexed['phases'])
+        self.assertEqual(view['epoch'], indexed['epoch'])
+        graph = {n['id']: n for n in view['task_graph']}
+        self.assertEqual(set(graph), set(nodes))
+        self.assertEqual(graph['3.sync']['deps'], ['3.1', '3.2'])
+        self.assertNotIn('workflow', view)
         self.assertEqual([(r['round'], r['stage'], r['passed']) for r in view['collab']['assurance']],
                          [(rnd, stage, True) for rnd in (2, 3) for stage in ('scenarios', 'mutation')])
         self.assertIn('检出', nodes['3.mutation']['progress']['summary'])

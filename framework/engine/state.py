@@ -1,7 +1,7 @@
 """运行状态、产物快照和检查点。只有主调度线程写入。"""
 from copy import deepcopy
 import uuid
-from . import driver
+from . import driver, infinity
 from capabilities.agents import agent_runner
 from capabilities import artifacts as a, evidence
 from capabilities.review import plan_history
@@ -15,6 +15,8 @@ class RunState:
 
     def phase_status(self):
         """A stable business view over fine-grained restart checkpoints."""
+        if self.program.adaptive:
+            return infinity.phases(self.state)
         tasks = self.state['tasks']
         phases = []
         for name, ids in self.program.phases.items():
@@ -33,12 +35,16 @@ class RunState:
         workflow = dict(cfg['workflow'], flow=self.workflow_id, sequence=self.program.sequence,
                         phases=self.program.phases, handoffs=self.program.handoffs.rules, checkpoints=self.program.checkpoints,
                         on_failure=self.program.on_failure if self.program.paired_reviews else {})
+        if self.program.adaptive:
+            workflow.update(planner='infinity', phases={}, policy=infinity.POLICY)
         a.write_json(self.run_dir/'config.snapshot.json', dict(cfg, workflow=workflow))
 
     def save(self, event):
         """先提交 Base 快照，再发布旧版状态、清单和历史视图。"""
         state = self.state
         state['events'].append({'at': a.now(), 'event': event})
+        if self.program.adaptive:
+            infinity.capture(self, event)
         a.validate(state, a.read_json(self.framework/'schemas/state.schema.json'))
         for issue in state['issues'].values():
             a.validate(issue,a.read_json(self.framework/'schemas/issue.schema.json'))
@@ -85,7 +91,7 @@ class RunState:
                             if path.is_file():
                                 path.unlink()
         elif self.program.collaborative and task['kind'] == 'agent' and (
-                task['id'] in collaboration.WAIT_POINTS):
+                task['id'] in collaboration.WAIT_POINTS or task['id'].startswith(infinity.PREFIX)):
             # 协作中的 BLOCKED 仅报告阻塞，不把不完整草稿写到已有完整快照上。
             entries = {}
         else:
@@ -171,6 +177,13 @@ class RunState:
             affected |= extra
         if '2.3.request' in affected and '1' not in affected:
             planning.carry_plans(self.state,affected)
+        if self.program.adaptive:
+            infinity.before_reset(self, affected, retry)
+            if '1' in affected:
+                # Resetting the input producer also revokes all outstanding grants.
+                if self.state['infinity']['stages'][-1]['epoch'] == self.state['epoch']:
+                    self.state['epoch'] += 1
+                self.program = self._compile(self.workflow_id, self.state['baseline']['configs'])
         defaults = deepcopy(self.program.tasks)
         for key in affected:
             task = self.state['tasks'][key]
@@ -212,6 +225,8 @@ class RunState:
                 if key in self.state['tasks']:
                     task['attempt']=self.state['tasks'][key]['attempt']
             self.state['tasks']=fresh
+            if self.program.adaptive:
+                infinity.initialize(self)
             self.state['review_cycles']={}
             self.state['sessions']={}
         tasks = sorted((t for t in self.state['tasks'].values() if t['status'] in ('DONE','AWAITING_PEER')), key=lambda t: t.get('completed_order', 0))

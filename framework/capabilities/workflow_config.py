@@ -9,7 +9,7 @@ RECIPES = ROOT / 'workflows'
 DEFAULT_FLOW = 'collab'
 FLOWS = ('classic', 'collab')
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')
-FIELDS = {'profile', 'phases', 'repair_from', 'sequence', 'handoffs', 'on_failure', 'checkpoints'}
+FIELDS = {'profile', 'phases', 'repair_from', 'sequence', 'handoffs', 'on_failure', 'checkpoints', 'planner'}
 
 
 def require(condition, message):
@@ -36,6 +36,9 @@ def _read(name, framework):
             name + ' 需声明受支持的 profile 且不得使用未知字段')
     if name in FLOWS:
         require(doc['profile'] == name, '内置工作流不能变更授权类型')
+    if name == 'infinity' or 'planner' in doc:
+        require(name == 'infinity' and doc == {'profile': 'collab', 'planner': 'infinity'},
+                'infinity 使用固定的协作验收合同和动态规划器')
     require('sequence' not in doc or 'phases' not in doc, '工作流只能声明一份编排，请保留 phases')
     if 'phases' in doc:
         phases = doc['phases']

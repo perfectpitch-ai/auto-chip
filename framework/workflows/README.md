@@ -1,12 +1,13 @@
 # 工作流配置
 
-[六条内置工作流](../../docs/workflows.md)分两类。`run` 加载本目录的两份正式设计 YAML。`case` 加载 [_strategies.yaml](_strategies.yaml) 中的四条专项流程，支持在 `case.yaml` 中用 `plugins` 选择工具知识。两种入口的验收权限分开，扩展方式见[回执和编排合同](../../docs/cases.md)。
+[七条内置工作流](../../docs/workflows.md)分两类。`run` 加载本目录的三份正式设计 YAML。`case` 加载 [_strategies.yaml](_strategies.yaml) 中的四条专项流程，支持在 `case.yaml` 中用 `plugins` 选择工具知识。两种入口的验收权限分开，扩展方式见[回执和编排合同](../../docs/cases.md)。
 
 每个正式设计流程对应一个 YAML 文件。发布包中的文件名决定 CLI 的 `--flow` 参数，`profile` 决定作者、材料权限与最低验收要求。任务记录中的 `1`、`3.plan`、`4` 等编号用于对齐历史证据、监控和恢复。执行顺序来自命名节点的编排及其依赖。
 
 | 文件 | 适用场景 | 关键检查 |
 |---|---|---|
 | [collab.yaml](collab.yaml) | 两位作者共享白板，独立完成设计和验证 | 冻结场景、方案评审、EDA、变异、独立功能审查、出口评审 |
+| [infinity.yaml](infinity.yaml) | AI 按本轮证据自行规划阶段与并行分工 | 继承协作验收，加查 RTL 编译或 lint 证据、每组代码与功能覆盖率 100% |
 | [classic.yaml](classic.yaml) | 设计与验证分开出方案 | 对齐、三席评审、实现、结果评审 |
 | [_strategies.yaml](_strategies.yaml) | `parallel` 并行检查、`test-first` 测试先行、`critic` 独立评审、`ablation` 单变量对照 | 独立保留集评估，只返回专项结论 |
 
@@ -14,7 +15,9 @@
 
 `collab` 默认使用 `paired_reviews: true`。`plan_pair` 和 `exit_pair` 保留旧配置名，各自包含一个 GPT 任务和一个程序裁决。旧 YAML 中这两个步骤的 `parallel` 写法也按单席执行。
 
-每个文件用 `phases` 依次列出业务阶段和内部操作。查看 `status` 时，阶段下的任务编号可直接用于核对原始记录。以 [collab.yaml](collab.yaml) 为例，四个阶段共享同一份运行状态。
+[Infinity 的用法](../../GUIDE.md#infinity)中，`planner: infinity` 仅供内置 `infinity.yaml` 使用。它复用 `collab` 的必要依赖、范围和审批，运行时由规划 Agent 提出单次行动。控制器验证权限和前置条件后生成实际阶段。用 `workflows --flow infinity` 查看可选动作，用 `status` 查看已经生成的阶段。运行前不会预填四个固定阶段。
+
+静态流程用 `phases` 依次列出业务阶段和内部操作。查看 `status` 时，阶段下的任务编号可直接用于核对原始记录。以 [collab.yaml](collab.yaml) 为例，四个阶段共享同一份运行状态。
 
 | 阶段 | 内部操作 | 放行依据 |
 |---|---|---|

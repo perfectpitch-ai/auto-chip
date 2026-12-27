@@ -179,6 +179,9 @@
         "flow": {
           "enum": ["collab", "classic"]
         },
+        "workflow_id": {
+          "const": "infinity"
+        },
         "workflow_status": {
           "const": "COMPLETE"
         },

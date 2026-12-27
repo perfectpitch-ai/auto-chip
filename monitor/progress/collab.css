@@ -23,6 +23,9 @@
 .co-play .i {width:18px;height:18px}
 .co-play:hover {background:#438aff20;transform:scale(1.08)}
 .co-slices {flex:1;display:flex;min-width:0}
+.co-scrub.co-inf {width:min(52%,655px)}
+.co-scrub.co-inf .co-slice {width:calc(100% / 7)}
+@media(max-width:850px){.co-board .co-scrub.co-inf{width:100%}}
 .co-slice {width:20%;position:relative;padding:6px 0;color:var(--muted);font-size:13px;display:grid;justify-items:center;
   gap:12px;line-height:1.35;white-space:nowrap;transition:color .22s}
 .co-slice:after,.co-slice:before {content:'';height:1px;position:absolute;top:11px;background:#38485d}
@@ -42,7 +45,10 @@
 .co-grid:before,.co-run>.co-rail:before {content:'';position:absolute;inset:0;z-index:-2;background:radial-gradient(#6094d121 .8px,transparent .9px) center/18px 18px;mask-image:linear-gradient(90deg,transparent,#000 30%,#000 70%,transparent)}
 .co-labels,.co-lane {display:grid;grid-template-columns:var(--station);align-items:center}
 .co-labels {color:var(--low);font-size:14px;padding-bottom:14px;border-bottom:1px solid #b6cdf326}
-.co-label-steps,.co-rail {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:center}
+.co-label-steps,.co-rail {display:grid;grid-template-columns:repeat(var(--phases,4),minmax(0,1fr));text-align:center}
+.co-mixed .co-compact .co-stage-short {display:block}
+.co-rail.co-many {overflow:auto hidden;grid-template-columns:repeat(var(--phases),minmax(114px,1fr));scrollbar-width:thin}
+.co-rail.co-many .co-step .co-stage-full,.co-rail.co-many .co-step .co-stage-short {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:97%}
 .co-label-steps i {font:12px/1 var(--mono);margin-right:8px;color:#68809f}
 .co-labels>span:last-child,.co-lane .co-state {padding-left:10%}
 .co-lane {position:relative;border-bottom:var(--thin);min-height:clamp(135px,17vh,182px);grid-template-rows:1fr 1fr}
@@ -172,7 +178,9 @@
 .co-pair {gap:10px;padding:11px 0;border-bottom:1px solid #abbcdf17;font-size:14px;overflow-wrap:anywhere}
 .co-pair>span {color:var(--sub)}
 .co-pair b {text-align:right;font-weight:520}
-.co-search>.find {width:100%;margin-bottom:7px}
+.co-search>.finder {width:100%;height:42px;margin:0 0 10px;border-radius:11px;font-size:14px}
+.co-search>.finder .i {width:17px;height:17px}
+.co-search>.finder input::placeholder {color:var(--low)}
 .co-search-results .line-item {padding:12px 0;font-size:14px}
 .co-more {margin-top:18px}
 .co-amount {color:var(--tone,var(--sub));font-size:13px;flex:none;max-width:45%;text-align:right;overflow-wrap:anywhere}

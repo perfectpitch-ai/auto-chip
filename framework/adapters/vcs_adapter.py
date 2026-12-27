@@ -270,8 +270,12 @@ def check_events(events, expected, profile=None, *, partial=False):
 
 
 def dashboard(path):
+    return dashboard_scores(regular(path).read_text())
+
+
+def dashboard_scores(text):
     """Only accept the design-wide URG table. Never substitute SCORE for LINE/GROUP."""
-    lines = [line.strip(" \t|").upper() for line in regular(path).read_text().splitlines()]
+    lines = [line.strip(" \t|").upper() for line in text.splitlines()]
     lines = [line for line in lines if re.search(r"\w", line)]
     starts = [i for i, line in enumerate(lines) if line.rstrip(":") == "TOTAL COVERAGE SUMMARY"]
     if len(starts) != 1 or starts[0] + 2 >= len(lines):

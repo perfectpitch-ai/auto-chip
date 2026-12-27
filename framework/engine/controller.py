@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import uuid
 
-from . import driver
+from . import driver, infinity
 from .authorization import check_workspace
 from capabilities import VERSION, artifacts as a
 from capabilities.agents import agent_runner
@@ -92,6 +92,8 @@ class Controller(RunState, Executor):
                     or self.workflow_id != baseline.get('workflow_id', self.flow)):
                 raise a.HarnessError('工作流名称或执行策略与运行基线不一致')
         self.program = self._compile(self.workflow_id, self.state['baseline']['configs']) if self.state else None
+        if self.state:
+            infinity.restore(self.program, self.state, self.block)
         if self.state and driver.needs_projection(self.block, self.owner, self.state):
             self._publish_checkpoint()
         if self.state and not self.state.get('wait') and self.state['status'] != 'COMPLETE':
@@ -178,6 +180,8 @@ class Controller(RunState, Executor):
                           counters={'agent_calls': 0, 'steps': 0, 'sequence': 0})
         if self.program.collaborative:
             self.state['collab'] = collaboration.initial()
+        if self.program.adaptive:
+            infinity.initialize(self)
         self.save_config()
         self.save('run_started')
 
@@ -214,6 +218,12 @@ class Controller(RunState, Executor):
         latest = a.snapshot(self.block, cfg, flow=self.flow, workflow_id=self.workflow_id)
         changed = latest['hash'] != self.state['baseline']['hash'] or framework_hash(self.framework) != self.state['baseline']['framework_hash']
         wait = self.state.get('wait') or {}
+        if self.program.adaptive and not changed:
+            if wait.get('task_id', '').startswith(infinity.PREFIX) and not retry:
+                raise a.HarnessError('请记录处理意见后用 --retry 重新派发当前 Infinity 席位')
+            if route and any(t['id'].startswith(infinity.PREFIX) and t['status'] in ('RUNNING', 'PENDING', 'WAITING')
+                             for t in self.state['tasks'].values()):
+                raise a.HarnessError('Infinity 当前委托尚未结束，不能跳过该席位改变路由')
         retry_criteria = wait.get('task_id') == '2.criteria' and retry and not route
         if wait.get('category') == 'spec':
             if changed and all(latest.get(k) == self.state['baseline'].get(k) for k in ('inputs','input_images')):
@@ -305,6 +315,11 @@ class Controller(RunState, Executor):
                     self.invalidate(authors, local_only=True, retry=True)
                 if others:
                     self.invalidate(others, retry=True)
+                for key in others:
+                    if key.startswith(infinity.PREFIX):
+                        target = self.state['tasks'][key]
+                        self.artifact('infinity/clarifications/' + a.task_key(target) + '.json',
+                                      a.canonical(dict(resolution=resolution)))
             else:
                 for key in failed:
                     task = self.state['tasks'][key]
@@ -328,6 +343,7 @@ class Controller(RunState, Executor):
                 result['flow'] = profile(result['workflow_id'], self.framework)
             return result
         return {**(paired.summary(self) if self.program.paired_reviews else {}),
+                **({'infinity': self.state['infinity']} if self.program.adaptive else {}),
                 'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow,
                 'workflow_id':self.workflow_id, 'status':self.state['status'],
                 'phases': self.phase_status(),

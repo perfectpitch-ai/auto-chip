@@ -148,10 +148,15 @@ def _verification(state, spec, read):
             if not key or not config or kind not in ("code", "functional") or pair and config != pair[0]:
                 continue
             value, threshold = values.get((key, kind, config)), _percent(target.get("threshold"))
+            declared = threshold
+            if state.get("workflow_id") == "infinity" and threshold is not None:
+                threshold = 100
             met = None if value is None or threshold is None else value >= threshold
             coverage.append(dict(id=key, kind=kind, config=config, seed=pair[1] if pair else None,
                                  requirement_id=_id(target.get("requirement_id")),
                                  actual=value, threshold=threshold, passed=met))
+            if declared != threshold:
+                coverage[-1]["declared_threshold"] = declared
             if not met:
                 unmet.add(target.get("requirement_id"))
     checks = dict(total=len(required) or None, tested=len(tested) if results and required else None,

@@ -10,6 +10,7 @@
   let motion, rows=[], active=null, stopMap, player, page, scope=null;
   let timer, pending, revision=0, pageKey='', digest='', lastSelection=null, atlasAt=0;
   let project='', lastScroll=0, backTarget='', failed=false;
+  let space, savedCamera, savedCards;
   const projectName=s=>s?.source.project;
   const choice=()=>rows.filter(x=>!x.source.archive&&(!project||projectName(x)===project));
   const offline=!!data;
@@ -23,7 +24,7 @@
   const isCollab=s=>s?.flow==='collab'&&!!(s.run_id||s.run)&&!s.fixture&&(!offline||recordings);
   let frame=data?.initial??0;
   function selectFrame(index) {
-    if(!recordings||!data.frames[index]||page!=='map')return;
+    if(!recordings||!data.frames[index]||!['map','space'].includes(page))return;
     frame=index;
     Object.assign(data,data.frames[index]);
     sync(true);
@@ -91,6 +92,7 @@
   function motionState(){
     const disabled=motion??osMotion.matches;
     document.documentElement.dataset.motion=disabled?'off':'on';
+    space?.motion();
     if(disabled) {
       player?.freeze();
       document.getAnimations().forEach(a=>{if(a.effect?.getTiming().iterations!==Infinity && a.playbackRate) a.finish();});
@@ -127,7 +129,7 @@
   function source(text,error=false) {
     const examples=active?active.source.demo:rows.length&&rows.some(r=>r.source.demo);
     const simulated=active||rows.every(r=>r.source.demo)?'模拟记录':'含模拟记录';
-    const caption=text || (recordings?active?.source.archive?'Fastone 快照':active?'合成记录':'离线回放':offline?'离线示例':examples?simulated:'自动同步');
+    const caption=text || (recordings?active?.source.archive&&!active.source.sample?'Fastone 快照':active?'合成记录':'离线回放':offline?'离线示例':examples?simulated:'自动同步');
     if($('source').textContent!==caption) $('source').textContent=caption;
     $('source').classList.toggle('problem',error);
     $('source').classList.toggle('offline',offline||!!examples||page==='history');
@@ -142,6 +144,7 @@
     document.title=title+' · Auto-Chip';
     source();
     $('search').hidden=single();
+    $('lens').href=active?'#space/'+encodeURIComponent(active.key):'#space';
   }
   function joinFlows(group,fields) {
     const map=new Map();
@@ -517,6 +520,12 @@
   function readRoute() {
     const hash=location.hash.slice(1);
     const [section,raw,detail,ordinal,play]=hash.split('/');
+    if(section==='space'||section==='cards'||(!section&&!search.size&&(!offline||recordings))){
+      let focus='';
+      try{focus=decodeURIComponent(raw||'');}catch{/* Unrecognised bookmarks show all modules. */}
+      const cards=section==='cards'||(!section&&data?.initialLens==='cards');
+      return {key:null,space:true,cards,focus,detail};
+    }
     if(section==='module' && raw) {
       let key;
       try {key=decodeURIComponent(raw);} catch {key='';}
@@ -529,6 +538,12 @@
     return {key};
   }
   function teardown() {
+    if(space){
+      if(space.cards)savedCards=space.snapshot();
+      else savedCamera=space.snapshot();
+      space.stop();space=null;
+      document.documentElement.classList.remove('in-space');
+    }
     stopMap?.();player?.stop();player=stopMap=undefined;
     scope=null;
   }
@@ -584,6 +599,58 @@
         dest=readRoute();
       }
       if(!dest || id!==revision) return;
+      if(dest.space){
+        const focus=byKey(dest.focus);
+        const series=focus?.source.archive?[focus]:choice();
+        const selected=dest.cards?dest.focus||space?.selection():space?.cards?dest.focus:space?.selection()||dest.focus;
+        const picked=series.find(r=>r.key===selected)||series[0];
+        const priority=dest.cards?(picked?[picked]:[]):series.length<=6?series:series.filter(v=>v.key===selected);
+        const opened=sheet.open?active:null;
+        if(!space||!!space.cards!==dest.cards){
+          teardown();page='space';active=null;
+          document.documentElement.classList.add('in-space');
+          if(dest.cards){
+            space=window.ProgressCards(spaceUI,savedCards);
+            savedCards=null;
+          }else{
+            space=window.ProgressSpace(spaceUI,savedCamera);
+            savedCamera=null;
+          }
+        }
+        const config={rows,series,frame,focus:dest.cards?picked?.key:dest.focus,detail:dest.detail,project,moved,url:location.href};
+        if(!offline&&moved&&!dest.cards)space.update(config);
+        // Never combine a new run's graph and an old run's decisions. The
+        // read-only atlas remains usable when an optional report is late.
+        const bundles=await Promise.all(priority.map(async flow=>{
+          try{
+            const s=await read('status',flow.key,ctrl.signal);
+            if(!s.run_id||s.run_id!==flow.source.run||!Array.isArray(s.nodes))return;
+            if(s.epoch!=null&&flow.source.epoch!=null&&s.epoch!==flow.source.epoch)return;
+            const view=M.describe({...s,key:flow.key,block:s.alias||s.block||flow.name,
+              missing_units:flow.source.missing_units,external_score:flow.source.external_score});
+            const cached=space?.cached(flow.key);
+            const same=!force&&s.updated&&cached?.source.run_id===s.run_id&&s.epoch===cached.source.epoch&&s.updated===cached.source.updated;
+            if(same&&cached.reports?.interactions&&cached.reports?.metrics&&
+                (s.status!=='RUNNING'||performance.now()-cached.meterRead<3000))return cached;
+            view.reports=await reports(view,same&&cached.reports?.interactions?['metrics']:['metrics','interactions'],ctrl.signal);
+            if(same&&cached.reports?.interactions)view.reports.interactions=cached.reports.interactions;
+            view.meterRead=performance.now();
+            return view;
+          }catch{return null;}
+        }));
+        if(ctrl.signal.aborted||id!==revision)return;
+        if(opened&&sheet.open){
+          const change=sheet.querySelector('.sheet-change');
+          const now=bundles.find(v=>v?.key===opened.key);
+          if(change&&(!now||now.source.updated!==opened.source.updated||now.source.run_id!==opened.source.run_id||
+            now.source.epoch!==opened.source.epoch))change.hidden=false;
+        }
+        space.update(config,bundles.filter(Boolean));
+        interval=series.some(r=>r.source.status==='RUNNING')?1200:3500;
+        failed=false;pageKey=location.href;digest='';
+        warning(dest.focus&&!focus?'找不到该模块。当前展示全部已登记的模块。':'');
+        return;
+      }
       let next, board, headlineKey='', signature;
       const record=byKey(dest.key);
       if(dest.key!==null && !record) throw Error('找不到登记的模块，请返回总览重新选择。');
@@ -687,7 +754,7 @@
           page='history';
           player=window.ProgressReview(next,dest,{el,wrap,txt,button,link,tag,icon,code,present,line,note,
             groupTitle,rowButton,read,time,duration,crumbs,mobileBack,mount,route,inspector,offline,toRepair,loopTitle});
-          source(recordings?active.source.archive?'Fastone 快照':'合成记录':offline?'离线示例':active.source.demo?'模拟回放':'历史记录');
+          source(recordings?active.source.archive&&!active.source.sample?'Fastone 快照':'合成记录':offline?'离线示例':active.source.demo?'模拟回放':'历史记录');
         } else {
           page='run';showModule(next,moved||wasFailed||sheet.open?null:prior,dest);
           if(prior?.key===next.key&&prior.source.run_id!==next.source.run_id)
@@ -712,7 +779,7 @@
       if(ctrl.signal.aborted||id!==revision) return;
       failed=true;interval=3000;
       source('数据未同步',true);
-      if(moved||!main.querySelector('.page')||page==='history') {
+      if(moved||!main.querySelector('.page,.cr-shell')||page==='history') {
         teardown();active=null;page='error';
         const message=err?.message=== 'Failed to fetch'?'无法连接到监控服务。':err?.message||'无法读取进度。';
         const box=wrap('section','page unavailable',icon('offline'),el('h1','','暂时无法显示进度'),
@@ -739,6 +806,7 @@
   // Evidence navigation keeps a real stack, including scroll position and focus.
   function present(title,children,options={}) {
     player?.pause();
+    space?.pause();
     const last=panelStack.at(-1);
     if(last) {last.y=sheet.scrollTop;last.focus=document.activeElement;}
     const close=button('quiet icon','关闭详情',closeAll,icon('close'));
@@ -813,7 +881,12 @@
       if(matches.length>size) result.append(button('inline show-more',null,()=>{size+=50;list();},'显示更多',icon('down')));
     }
     input.oninput=()=>{size=50;list();};
-    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing) result.querySelector('.line-item')?.click();};
+    input.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){
+        e.preventDefault();
+        result.querySelector('.line-item')?.click();
+      }
+    };
     list();
     present(title,[intro?note(intro):null,wrap('label','finder',icon('search'),input),hint,result],{focus:input});
   }
@@ -841,7 +914,7 @@
     const tone=M.finished(n)?'green':n.status==='RUNNING'?'blue':n.status==='WAITING'?'amber':
       ['BLOCKED','FAIL','INFRA_ERROR'].includes(n.status)?'red':'grey';
     const key=M.idOf(n);
-    return rowButton(M.stages[M.stageOf(n)].icon,M.taskName(key),n.progress?.summary||n.title||key,()=>taskSheet(n),
+    return rowButton(M.stages[M.stageOf(n)].icon,n.occurrence&&n.title||M.taskName(key),n.progress?.summary||n.objective||n.title||key,()=>taskSheet(n),
       tag(M.stepState(n),tone),tone);
   }
   function allTasks(){
@@ -865,8 +938,19 @@
   function taskSheet(n) {
     const details=el('div','more-data');
     const view=active,key=M.idOf(n);
-    const files=view.source.files.filter(f=>f.node===key);
-    const items=[wrap('div','line-tags',tag(M.stepState(n),view.tone),code('步骤 '+key)),line('当前记录',n.progress?.summary||n.title)];
+    const files=n.occurrence&&!n.latest?[]:view.source.files.filter(f=>f.node===key);
+    const tone=n.occurrence?window.SpaceModel.tone(n.status):view.tone;
+    const items=[wrap('div','line-tags',tag(M.stepState(n),tone),code('步骤 '+(n.occurrence?n.id:key)))];
+    if(n.progress?.summary||n.title)items.push(line('当前记录',n.progress?.summary||n.title));
+    if(n.occurrence&&view.source.infinity){
+      const stage=view.source.infinity.stages.find(g=>g.tasks.includes(n.id));
+      if(stage){
+        items.push(line('所在阶段',stage.name));
+        if(n.role==='planner'&&n.status==='DONE')items.push(line('规划依据',stage.reason),line('工作目标',stage.goal));
+        if(n.objective)items.push(line('专项委托',n.objective));
+        if(n.status!=='BLOCKED')items.push(...collab.receiptLines(stage,n.task));
+      }
+    }
     if(n.progress?.detail) items.push(line('说明',n.progress.detail));
     const parts=(n.parts||[]).filter(p=>p.task!==key);
     if(parts.length) {
@@ -878,13 +962,13 @@
       details.append(note('读取交接记录…'));
       items.push(groupTitle('交接记录'),details);
       loadDetails(details,'interactions',view,r=>{
-        const records=r.items.filter(x=>x.step===key).reverse();
+        const records=r.items.filter(x=>n.occurrence?x.task===n.task&&x.attempt===n.attempt:x.step===key).reverse();
         return [...(r.unavailable?[note('有 '+r.unavailable+' 份任务包缺失或无法核对，以下只列可确认的记录。')]:[]),
           ...(records.length?records.map(x=>rowButton('flow',M.taskName(x.task)+' · '+time(x.at,true),
             x.result || x.materials.length+' 份输入',()=>dispatchSheet(x),null,'blue')):[note('尚无可核对的交接记录。')])];
       });
     }
-    present(M.taskName(key),items);
+    present(n.occurrence&&n.title||M.taskName(key),items);
   }
   function dispatchSheet(x) {
     const view=active;
@@ -991,8 +1075,13 @@
       line('沿一条线读进度','总览从左到右显示模块、当前所在阶段和状态。选择模块查看职责和记录，选择阶段或状态缩小范围。'),
       line('查看一次退回','紫色回线连接已发生的退回。进入返修记录，对照问题、认领、提交和复验。回放节奏只为阅读，不代表实际耗时。'),
       line('核对原始记录','选择步骤查看当时下发的材料，选择一轮返修查看文件差异。打开详情不影响调度。')];
-    if(recordings) body.push(line('双模块回放','两个独立 Collab 调度器并发运行。回放取自同一时刻的检查点，模型和工程工具由测试后端模拟，耗时含采样等待。'),
-      line('Fastone 运行档案','下方两次 core_status 运行是独立的历史记录。保留评审、协作、时间和网关计量，离线包不包含工程源文件和原始日志。'));
+    if(data?.topic==='infinity')body.push(line('Infinity 调度回放','本地控制器实际派发并记录了所有任务。Agent 与工具响应来自测试后端，用时含采样开销，没有产生模型 Token。'));
+    else if(recordings){
+      body.push(single()?line('本地调度回放','运行记录来自本地控制器，模型和工具使用测试后端。'):
+        line('双模块回放','两个独立 Collab 调度器并发运行。回放取自同一时刻的检查点，模型和工程工具由测试后端模拟，耗时含采样等待。'));
+      if(rows.some(r=>r.source.archive&&!r.source.sample))
+        body.push(line('Fastone 运行档案','下方两次 core_status 运行是独立的历史记录。保留评审、协作、时间和网关计量，离线包不包含工程源文件和原始日志。'));
+    }
     else if(offline) body.push(line('离线示例','8 位计数器和独立评审示例取自本地保存的合成运行记录，其他模块用于展示不同状态。所有内容均为示例，不代表实际工程结论。'));
     else body.push(line('监控范围','这里只展示当前服务登记的工作流。点击右上角的更多选项可进入工程视图。'));
     present('如何看这张图',body);
@@ -1005,9 +1094,9 @@
     const root=$('options');
     if(!root.hidden) return closeMenu();
     const entry=(sym,label,fn)=>button('',null,()=>{closeMenu();fn()},icon(sym),label);
-    root.replaceChildren(entry('inspect','阅读说明',helpSheet));
+    root.replaceChildren(entry('inspect','阅读说明',space?.help||helpSheet));
     if(!single() && page!=='map') root.append(entry('layers','返回研发总览',()=>location.hash='#home'));
-    if(unique(rows.map(projectName).filter(Boolean)).length>1 && page==='map') root.append(entry('directory','选择项目',projectSheet));
+    if(unique(rows.map(projectName).filter(Boolean)).length>1 && ['map','space'].includes(page)) root.append(entry('directory','选择项目',projectSheet));
     root.append(entry('activity',G.reduced()?'开启动画':'减少动态效果',()=>{motion=!G.reduced();motionState();}));
     if(!offline) {
       root.append(el('hr'));
@@ -1026,13 +1115,13 @@
     $('menu').setAttribute('aria-expanded','true');
   }
   $('menu').onclick=menu;
-  $('search').onclick=()=>{closeMenu();listSheet('查找模块');};
+  $('search').onclick=()=>{closeMenu();if(space)space.search();else listSheet('查找模块');};
   document.addEventListener('pointerdown',e=>{if(!e.target.closest('.tools')) closeMenu();});
   document.addEventListener('focusin',e=>{if(!e.target.closest('.tools')) closeMenu();});
   document.addEventListener('keydown',e=>{
     if(sheet.open) return;
     if(e.key==='Escape'&&!$('options').hidden){closeMenu();$('menu').focus();return;}
-    if(e.key==='/'&&!single()&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();$('search').click();}
+    if(e.key==='/'&&(space||!single())&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();$('search').click();}
   });
   window.addEventListener('hashchange',()=>sync(true));
   document.addEventListener('visibilitychange',()=>{
@@ -1043,5 +1132,24 @@
     heading,read,time,duration,crumbs,mobileBack,mount,route,inspector,offline,toRepair,loopTitle,taskRow,taskSheet,
     dispatchSheet,fileList,attentionSheet,allTasks,counter,data,selectFrame,projectSheet,helpSheet,
     reduced:G.reduced,refresh:()=>sync(true)});
+  const spaceUI={el,wrap,txt,button,link,tag,icon,code,present,closeAll,line,note,groupTitle,rowButton,
+    lenses:(cards=false)=>{
+      const choice=(label,symbol,url,selected)=>{
+        if(!selected)return link('',null,url,icon(symbol),txt(label));
+        const here=wrap('span','',icon(symbol),txt(label));
+        here.setAttribute('aria-current','page');
+        return here;
+      };
+      const graph=choice('结构图','flow','#space',!cards);
+      const deck=choice('循环展开','cards','#cards',cards);
+      const trail=wrap('span','sp-switch',graph,deck,link('',null,'#home','进度看板'));
+      return {trail,other:cards?graph:deck};
+    },
+    mount,route,offline,recordings,time,duration,read,taskSheet,dispatchSheet,attentionSheet,metricsSheet,
+    fileList,fileRow,collab,selectFrame,projectSheet,data,helpSheet,reduced:G.reduced,refresh:()=>sync(true),
+    bind:(view,label)=>{
+      if(!sheet.open)active=view;
+      source(label);
+    }};
   sync(true);
 })();

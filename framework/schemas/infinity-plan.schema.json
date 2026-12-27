@@ -1,0 +1,29 @@
+{
+  "title": "Infinity 的下一段工作",
+  "type": "object",
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 32},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 480},
+    "goal": {"type": "string", "minLength": 1, "maxLength": 480},
+    "action": {"type": "string", "pattern": "^[a-z][a-z_]{0,31}$"},
+    "experts": {
+      "type": "array", "maxItems": 6,
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {"enum": ["interface", "architecture", "test_strategy", "risk", "analysis", "rtl_review", "tb_review"]},
+          "title": {"type": "string", "minLength": 1, "maxLength": 32},
+          "objective": {"type": "string", "minLength": 1, "maxLength": 480}
+        },
+        "required": ["role", "title", "objective"],
+        "additionalProperties": false
+      }
+    },
+    "outlook": {
+      "type": "array", "maxItems": 4,
+      "items": {"type": "string", "minLength": 1, "maxLength": 64}
+    }
+  },
+  "required": ["title", "reason", "goal", "action", "experts", "outlook"],
+  "additionalProperties": false
+}

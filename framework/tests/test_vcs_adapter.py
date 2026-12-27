@@ -108,6 +108,30 @@ class VcsAdapterTests(unittest.TestCase):
         self.assertEqual({c["kind"]: c["value"] for c in result["coverage"]}, {"code": 96.43, "functional": 100})
         self.assertEqual(logs["vcs/urgReport/dashboard.txt"], SUMMARY.encode())
 
+    def test_infinity_reopens_the_adapter_receipts_even_without_a_seed_matrix(self):
+        from capabilities import artifacts as a
+        from capabilities.eda import execution_matrix
+        slot = dict(enabled=True, command=["python3", "/adapters/vcs_adapter.py"], timeout_seconds=30)
+        tools, artifacts = {}, {}
+        state = dict(workflow_id="infinity", artifacts=artifacts, baseline=dict(configs=dict(tools=dict(tools=tools))))
+        store = a.Store(self.root)
+        for tool in ("build", "verification_selftest", "simulate", "coverage"):
+            task = "3.3" if tool in execution_matrix.INTEGRATION else "3.4"
+            result, files = self.invoke(tool)
+            tools[tool] = slot
+            prefix = f"evidence/raw/{task}-a1/{tool}/"
+            job = dict(tool=tool, command=slot["command"], acceptance=self.matrix,
+                       source_fingerprint=self.fingerprint, timeout_seconds=slot["timeout_seconds"])
+            files["job.json"] = a.canonical(job)
+            files["result.json"] = a.canonical(result)
+            for key, content in files.items():
+                artifacts[prefix + key] = dict(task_id=task, attempt=1, sha256=store.put(content))
+            entry = dict(tool=tool, evidence_prefix=prefix, result=result)
+            execution_matrix.check_binding(task, entry, None, self.matrix, self.fingerprint, state, store)
+        artifacts[prefix + "vcs/urgReport/dashboard.txt"]["sha256"] = store.put(SUMMARY.replace("96.43", "100.0"))
+        with self.assertRaisesRegex(a.HarnessError, "URG"):
+            execution_matrix.check_binding(task, entry, None, self.matrix, self.fingerprint, state, store)
+
     def test_flat_design_set_includes_children_in_build_coverage_and_binding(self):
         self.config["sources"][0] = "design/*.sv"
         self.manifest.write_text(json.dumps(self.config))

@@ -1,0 +1,3 @@
+# 执行阶段由规划 Agent 按本次证据生成。继承协作协议的最低验收和返修拓扑。
+profile: collab
+planner: infinity

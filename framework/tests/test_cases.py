@@ -79,9 +79,9 @@ class Trials(unittest.TestCase):
                 self.answer(task, edit)
         self.fail('did not terminate')
 
-    def test_only_six_builtins_are_offered(self):
+    def test_only_registered_workflows_are_offered(self):
         inventory = harness.workflows()
-        self.assertEqual(inventory['run'], ('classic', 'collab'))
+        self.assertEqual(inventory['run'], ('classic', 'collab', 'infinity'))
         self.assertEqual([row['flow'] for row in inventory['cases']], sorted(BATCHES))
         self.assertTrue(all(row['mode'] == 'trial' and not row['problems'] for row in inventory['cases']))
         for name in inventory['run']:

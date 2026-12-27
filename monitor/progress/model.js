@@ -40,7 +40,8 @@
   const taskStates={
     DONE:'已完成',REUSED:'沿用批准结果',RUNNING:'进行中',WAITING:'等你确认',READY:'待执行',
     PAUSED:'已暂停',SKIPPED:'已跳过',PENDING:'未开始',PARTIAL:'部分完成',AWAITING_PEER:'等另一侧评审',
-    BLOCKED:'受阻',FAIL:'未通过',INFRA_ERROR:'环境异常',PASS:'通过',ENDED:'已结束',COMPLETE:'已完成'
+    BLOCKED:'受阻',FAIL:'未通过',INFRA_ERROR:'环境异常',PASS:'通过',ENDED:'已结束',COMPLETE:'已完成',
+    RETURNED:'已退回',CANCELLED:'已取消',FAILED:'未通过'
   };
   const actions={
     thinking:'分析中',writing:'写文件',tool:'调用工具',output:'生成结果',collecting:'等待收件',
@@ -49,8 +50,9 @@
   };
   const sideName = {design:'设计侧',verification:'验证侧',both:'设计和验证双方',system:'系统'};
   const sideTitle = side => sideName[side] || '尚未指定';
-  const idOf = node => node.step || node.task || node.id || '';
-  const taskName = key => taskLabels[key] || taskLabels[key?.replace(/\.r\d+$/,'')] || key || '未记录';
+  const idOf = node => node.occurrence?node.task:node.step || node.task || node.id || '';
+  const taskName = key => key?.startsWith('2.inf.')?(key.endsWith('.plan')?'AI 规划':'专项分析'):
+    taskLabels[key] || taskLabels[key?.replace(/\.r\d+$/,'')] || key || '未记录';
   const finished = n => ['DONE','REUSED'].includes(n.status);
   const blocked = n => ['BLOCKED','FAIL','INFRA_ERROR'].includes(n.status);
   const human = n => n.status==='WAITING';
@@ -116,9 +118,11 @@
     return [];
   }
   function describe(row) {
-    const tasks=row.nodes||[...(row.agents||[]),...(row.gates||[])].sort((a,b)=>(a.order||0)-(b.order||0));
-    const state=chooseState(row,tasks);
-    const now=row.status==='UNAVAILABLE'?[]:selectTasks(tasks,state);
+    const tasks=row.infinity?.nodes||row.nodes||[...(row.agents||[]),...(row.gates||[])].sort((a,b)=>(a.order||0)-(b.order||0));
+    const active=row.infinity?.stages?.at(-1);
+    const current=active?tasks.filter(n=>active.tasks.includes(n.id)&&!n.prior&&n.status!=='BLOCKED'):tasks;
+    const state=chooseState(row,current);
+    const now=row.status==='UNAVAILABLE'?[]:selectTasks(current,state);
     const counted=tasks.filter(countable);
     const phase=row.status==='COMPLETE'?4:now.length?stageOf(now[0]):5;
     const status={...states[state]};
@@ -182,6 +186,8 @@
     return result;
   }
   function headline(view) {
+    const next=view.source.infinity?.stages?.at(-1);
+    if(next&&['active','ready','paused'].includes(view.state))return [next.name,next.reason||next.goal||'按证据规划下一步'];
     const s=view.source;
     const names=[...new Set(view.now.map(n=>taskName(idOf(n))))];
     const action=names.slice(0,2).join('、')+(names.length>2?'等 '+names.length+' 项':'');

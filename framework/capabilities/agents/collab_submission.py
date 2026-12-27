@@ -100,6 +100,10 @@ def active_batch(state):
 
 def validate_submission(block, framework, state, item, entries):
     key = item['id']
+    if state.get('workflow_id') == 'infinity' and key.startswith('2.inf.'):
+        from capabilities.infinity import validate_submission as check_infinity
+        check_infinity(block, framework, state, item, entries)
+        return item['outputs']
     if key in ('2.criteria', '3.mutants'):
         name = item['outputs'][0]
         if name not in entries:
