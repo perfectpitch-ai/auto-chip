@@ -1478,6 +1478,11 @@
         "bytes": 14321
       },
       {
+        "path": "docs/core-status-vcs-precompile.md",
+        "sha256": "7c755c5368327b8cce81370da47d08e9c634ec853995a97345b1415fc29abbc7",
+        "bytes": 2042
+      },
+      {
         "path": "docs/hierarchical.md",
         "sha256": "47645878ab6c3e94db8e063c25025e21986736c64a145fadf3bcc1d73c4404d2",
         "bytes": 10825
