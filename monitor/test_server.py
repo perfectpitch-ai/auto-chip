@@ -59,9 +59,26 @@ class MonitorTests(unittest.TestCase):
     def statuses(self):
         return {node['id']: node['status'] for node in self.get()['nodes']}
 
-    def test_studio_assets_are_local_and_read_only(self):
+    def test_progress_is_local_allowlisted_and_read_only(self):
         code, index = self.request('/')
         self.assertEqual(code, 200)
+        self.assertIn(b'id="content"', index)
+        self.assertNotIn(b'ProgressExample', index)
+        for name in ('model.js', 'graphics.js', 'story.js', 'review.js', 'collab-model.js',
+                     'collab.js', 'collab.css', 'app.js', 'style.css'):
+            path = 'progress/' + name
+            self.assertIn(path.encode(), index)
+            code, body = self.request('/' + path)
+            self.assertEqual(code, 200)
+            self.assertTrue(body)
+        for path in ('/progress/example.js', '/progress/../server.py', '/test_progress.cjs', '/home.html'):
+            self.assertEqual(self.request(path)[0], 404)
+        self.assertFalse(self.controller.state_path.exists())
+
+    def test_studio_assets_are_local_and_read_only(self):
+        code, index = self.request('/inspect')
+        self.assertEqual(code, 200)
+        self.assertIn(b'href="/#home"', index)
         for view in (b'#canvas', b'#atlas'):
             self.assertIn(b'href="' + view + b'"', index)
         for path in ('/studio.css', '/studio.js', '/canvas.js', '/atlas.js', '/atlas.css', '/panorama.js'):

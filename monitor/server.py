@@ -22,7 +22,17 @@ else:
     import collab, comparison, evidence, filediff, health, hierarchy, interactions, loops, metrics, quality, rtl, portfolio, verification
 
 ROOT = Path(__file__).resolve().parent
-STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+STATIC = {"/": ("home.html", "text/html"), "/inspect": ("index.html", "text/html"),
+          "/progress/style.css": ("progress/style.css", "text/css"),
+          "/progress/model.js": ("progress/model.js", "text/javascript"),
+          "/progress/graphics.js": ("progress/graphics.js", "text/javascript"),
+          "/progress/story.js": ("progress/story.js", "text/javascript"),
+          "/progress/review.js": ("progress/review.js", "text/javascript"),
+          "/progress/collab.css": ("progress/collab.css", "text/css"),
+          "/progress/collab-model.js": ("progress/collab-model.js", "text/javascript"),
+          "/progress/collab.js": ("progress/collab.js", "text/javascript"),
+          "/progress/app.js": ("progress/app.js", "text/javascript"),
+          "/app.js": ("app.js", "text/javascript"),
           "/atlas.js": ("atlas.js", "text/javascript"), "/atlas.css": ("atlas.css", "text/css"),
           "/panorama.js": ("panorama.js", "text/javascript"),
           "/fleet.js": ("fleet.js", "text/javascript"),
@@ -720,8 +730,6 @@ def main():
         with create_server(blocks[0], args.port, socket_path=args.socket, benchmark=args.benchmark,
                            scores=args.scores, extra_blocks=blocks[1:], projects=projects) as server:
             address = args.socket or f"http://127.0.0.1:{server.server_port}/"
-            if len(blocks) > 1 and not args.socket:
-                address += "#atlas"
             print(f"Auto-Chip · {server.block.name} · {len(blocks)} Block  {address}  (Ctrl+C 停止)", flush=True)
             try:
                 server.serve_forever()

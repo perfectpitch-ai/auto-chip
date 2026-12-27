@@ -262,7 +262,7 @@ class Metrics:
         actual = collab.model_name(audit.get("actual_model"))
         if incomplete or actual != audit.get("expected_model") or audit.get("status", "confirmed") != "confirmed":
             actual = None
-        row.update(input=inp, output=out, source=source, model=actual,
+        row.update(input=inp, output=out, source=source, model=actual, requests=requests, completed=completed,
                    partial=incomplete or inp is None or out is None)
 
     def collect(self, state, now=None):

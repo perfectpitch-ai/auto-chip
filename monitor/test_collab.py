@@ -14,6 +14,37 @@ import server
 
 
 class CollabTests(unittest.TestCase):
+    def test_human_control_timeline_has_no_private_resolution_or_implicit_approval(self):
+        events = [
+            dict(event="human_required", at="t1"),
+            dict(event="human_resolution", at="t2", reason="私有反馈", route="replan-both", input_changed=True),
+            dict(event="resumed", at="t3"),
+            dict(event="paused", at="t4"),
+            dict(event="human_resolution", at="t5", reason=None, route="私有路径"),
+            dict(event="resumed", at="t6"),
+            dict(event="human_required", at="t7"),
+        ]
+        controls = interactions._controls(events, {"task_id": "3.plan"}, {"3.plan"})
+        self.assertEqual([e["kind"] for e in controls],
+                         ["human_required", "human_resolution", "paused", "human_resolution", "human_required"])
+        self.assertEqual(controls[1], dict(kind="human_resolution", at="t2", recorded=True,
+                                           route="replan-both", changed=True))
+        self.assertFalse(controls[3]["recorded"])
+        self.assertNotIn("task", controls[0])
+        self.assertEqual(controls[-1]["task"], "3.plan")
+        self.assertNotIn("私有", json.dumps(controls, ensure_ascii=False))
+
+    def test_earlier_regression_verdict_is_bound_to_attempt_and_checkpoint(self):
+        from unittest.mock import patch
+        client = interactions.Interactions(None, {"3.4": "3.4"}, None)
+        saved = {"tasks": {"3.4": dict(attempt=1, outcome="FAIL", private="secret")}}
+        with patch.object(interactions, "checkpoint", return_value=saved) as archive:
+            self.assertEqual(client.execution("run", 3, "ts", "3.4", 1), "FAIL")
+            archive.assert_called_once_with(None, "run", 3, "task_boundary:3.4", "ts")
+            self.assertIsNone(client.execution("run", 3, "ts", "3.4", 2))
+            saved["tasks"]["3.4"]["outcome"] = "secret"
+            self.assertIsNone(client.execution("next", 3, "ts", "3.4", 1))
+
     def test_paired_uses_severity_without_disclosing_private_evidence(self):
         issue = dict(severity="P1", category="empirical", scenario_id="SC-901",
                      requirement_id="SPEC-1", check_ids=["HALT"], evidence_refs=["私有"])

@@ -155,6 +155,29 @@ def _decision(entry, dual=False, paired=False):
             "supplement": "原组复核" if entry.get("recheck") else "补充证据"}.get(action, "")
 
 
+def _controls(events, wait, steps):
+    """Publish the transitions, never free-form resolutions, credentials or task payloads."""
+    controls = []
+    for event in events:
+        kind = event.get("event")
+        if kind not in ("human_required", "human_resolution", "paused", "resumed", "step_limit_reached"):
+            continue
+        if kind == "resumed" and controls and controls[-1]["kind"] == "human_resolution":
+            continue
+        row = dict(kind=kind, at=event.get("at"))
+        if kind == "human_resolution":
+            # A normal continuation can also emit human_resolution without any approval.
+            row["recorded"] = bool(event.get("reason"))
+            if event.get("route") in ("replan-both", "replan-design", "replan-verification",
+                                     "retest", "repair-design", "repair-verification", "repair-both"):
+                row["route"] = event["route"]
+            row["changed"] = event.get("input_changed") is True
+        controls.append(row)
+    if controls and controls[-1]["kind"] == "human_required" and wait.get("task_id") in steps:
+        controls[-1]["task"] = wait["task_id"]
+    return controls
+
+
 def _handoffs(state, task, step):
     # 前置条件只表示调度状态。独立角色的原始结论和另一侧私有文档不会随之转交。
     labels = {}
@@ -200,6 +223,14 @@ class Interactions:
         self.public_path = public_path
         # 只缓存已解析的派发摘要，不保留原始快照。各网页服务只跟踪自己的 Block。
         self.start = lru_cache(maxsize=256)(self._start)
+        self.execution = lru_cache(maxsize=128)(self._execution)
+
+    def _execution(self, run, index, at, key, attempt):
+        saved = checkpoint(self.read, run, index, "task_boundary:" + key, at)["tasks"][key]
+        result = saved.get("outcome")
+        if saved.get("attempt") == attempt and result in ("PASS", "FAIL", "INFRA_ERROR"):
+            return result
+        return None
 
     def _start(self, run, index, at, key):
         state = checkpoint(self.read, run, index, "task_started:" + key, at)
@@ -403,7 +434,7 @@ class Interactions:
     def collect(self, state, files):
         run = state["run_id"]
         events = state.get("events", [])
-        stamps, next_start = {}, {}
+        stamps, next_start, boundaries = {}, {}, {}
         starts = []
         for index, event in enumerate(events, 1):
             action, _, key = event["event"].partition(":")
@@ -414,6 +445,8 @@ class Interactions:
                 if key in stamps:
                     next_start[stamps[key]] = event["at"]
                 stamps[key] = index
+            elif action == "task_boundary" and key in stamps:
+                boundaries.setdefault(stamps[key], (index, event["at"]))
         visible = {(f["path"], f["sha"], f["producer"]): f["id"] for f in files}
         collaborative = state.get("flow") in collab.FLOWS
         dual = state.get("flow") == "dual"
@@ -451,7 +484,17 @@ class Interactions:
                 if status == "RUNNING" and state["status"] not in ("RUNNING", "NEEDS_HUMAN"):
                     status = state["status"]
             item = dict(row, id=f"{key}-a{attempt}", at=at, status=status, materials=[])
+            stamped = "_epoch" in item
             same_epoch = item.pop("_epoch", None) == state.get("epoch")
+            if collaborative and stamped and not same_epoch:
+                item["prior_baseline"] = True
+            # Re-scheduled regressions lose the old verdict in the current task.
+            # Only recover it from that dispatch's own checked terminal snapshot.
+            if collaborative and key in ("3.3", "3.4", "3.mutation") and status == "ENDED" and index in boundaries:
+                try:
+                    item["status"] = self.execution(run, *boundaries[index], key, attempt) or status
+                except ERRORS:
+                    pass
             if collaborative and same_epoch and key == "3.5.audit":
                 result = audits.get((row.get("round"), attempt))
                 if result:
@@ -475,6 +518,9 @@ class Interactions:
                                  and (index not in next_start or d["at"] < next_start[index])), None)
                 if decision:
                     item["result"] = _decision(decision, dual or collaborative, collab.paired(state))
+                    if collaborative and decision.get("action") in ("advance", "repair", "revise", "discuss",
+                                                                      "supplement", "human", "review", "retry"):
+                        item["decision"] = dict(action=decision["action"], at=decision["at"])
                     if collaborative and same_epoch and key == "3.sync" and row.get("round") in messages:
                         item["exchange"] = collab.exchange(messages[row["round"]])
                     if collaborative and key in ("3.5", *collab.REVIEW_GATES) and collab.identifier(decision.get("batch_id")):
@@ -496,4 +542,5 @@ class Interactions:
                                  expected=[]))
         rows.sort(key=lambda row: row["at"])
         return dict(run_id=run, updated=events[-1]["at"] if events else None,
-                    items=rows, unavailable=missing, preparing=preparing)
+                    items=rows, unavailable=missing, preparing=preparing,
+                    controls=_controls(events, wait, self.steps))

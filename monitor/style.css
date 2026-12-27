@@ -42,6 +42,8 @@ header {border-bottom:1px solid #1c2735; background:#0c111bea}
 .nav {height:64px}
 .mark {width:32px; margin-right:11px}
 .nav strong {font-size:19px; letter-spacing:-.45px; font-weight:650}
+.go-home {color:inherit; text-decoration:none}
+.go-home:hover {color:var(--cyan)}
 .product {border-left:1px solid #334053; padding-left:17px; margin-left:17px; color:#abb9ce; line-height:17px; font-weight:500}
 .sync {margin-left:auto; gap:10px; color:var(--muted); font-size:12px}
 .sync i,.legend span::before {display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--mint)}
