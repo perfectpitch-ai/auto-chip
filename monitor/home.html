@@ -70,9 +70,13 @@
           <path d="M1 27 14.6 3.5h7.1L8 27zm21.8-21 12.4 21h-7.4l-8.6-14.8zM18 15l7 12H11zM8 30.6h20v2.8H8z"/>
         </svg>Auto-Chip
       </a>
-      <nav id="trail" aria-label="当前位置"></nav>
+      <nav id="views" aria-label="研发视图">
+        <a data-view="home" href="#home"><svg class="i" aria-hidden="true"><use href="#icon-layers"/></svg>研发总览</a>
+        <a data-view="space" href="#space"><svg class="i" aria-hidden="true"><use href="#icon-flow"/></svg>流程画板</a>
+        <a data-view="cards" href="#cards"><svg class="i" aria-hidden="true"><use href="#icon-cards"/></svg>循环展开</a>
+        <a data-view="module" href="#module"><svg class="i" aria-hidden="true"><use href="#icon-activity"/></svg>模块进度</a>
+      </nav>
       <div class="tools">
-        <a id="lens" class="sp-lens" href="#space" aria-label="打开无限流程画布"><svg class="i"><use href="#icon-flow"/></svg><span>流程画布</span></a>
         <span id="source" role="status">加载中</span>
         <button class="quiet icon" id="search" aria-label="查找模块" title="查找模块  /"><svg><use href="#icon-search"/></svg></button>
         <button class="quiet icon" id="menu" aria-label="更多选项" title="更多选项" aria-expanded="false" aria-controls="options"><svg><use href="#icon-more"/></svg></button>
@@ -80,6 +84,7 @@
       </div>
     </div>
   </header>
+  <div id="trail" class="bound"></div>
   <div id="notice" class="bound" role="alert" hidden></div>
   <main class="bound" id="content" tabindex="-1">
     <p class="empty">正在读取模块进度…</p>

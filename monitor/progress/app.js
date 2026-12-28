@@ -138,13 +138,37 @@
     $('notice').textContent=message||'';
     $('notice').hidden=!message;
   }
+  // Preserve the selected module across the project overview, including offline archives.
+  let lastModule='';
+  function navigation(view,key) {
+    const group=choice();
+    const remembered=byKey(lastModule);
+    const selected=byKey(key)||(remembered?.source.archive?remembered:group.find(m=>m.key===lastModule));
+    lastModule=selected?.key||'';
+    const target=selected||group[0];
+    const suffix=target?'/'+encodeURIComponent(target.key):'';
+    const urls={home:'#home',space:'#space'+(selected?suffix:''),cards:'#cards'+suffix,module:target&&route(target.key)};
+    for(const tab of $('views').children){
+      const name=tab.dataset.view;
+      if(name===view)tab.setAttribute('aria-current','page');
+      else tab.removeAttribute('aria-current');
+      if(urls[name]){
+        tab.href=urls[name];
+        tab.removeAttribute('aria-disabled');
+      }else{
+        tab.removeAttribute('href');
+        tab.setAttribute('aria-disabled','true');
+      }
+      if(name==='module'||name==='cards')tab.title=target?tab.textContent+' · '+target.name:'暂无模块';
+    }
+  }
   function mount(node,title,trail=[]) {
     $('trail').replaceChildren(...trail);
     main.replaceChildren(node);
     document.title=title+' · Auto-Chip';
     source();
     $('search').hidden=single();
-    $('lens').href=active?'#space/'+encodeURIComponent(active.key):'#space';
+    if(page!=='space')navigation(active?'module':'home',active?.key);
   }
   function joinFlows(group,fields) {
     const map=new Map();
@@ -1133,18 +1157,7 @@
     dispatchSheet,fileList,attentionSheet,allTasks,counter,data,selectFrame,projectSheet,helpSheet,
     reduced:G.reduced,refresh:()=>sync(true)});
   const spaceUI={el,wrap,txt,button,link,tag,icon,code,present,closeAll,line,note,groupTitle,rowButton,
-    lenses:(cards=false)=>{
-      const choice=(label,symbol,url,selected)=>{
-        if(!selected)return link('',null,url,icon(symbol),txt(label));
-        const here=wrap('span','',icon(symbol),txt(label));
-        here.setAttribute('aria-current','page');
-        return here;
-      };
-      const graph=choice('结构图','flow','#space',!cards);
-      const deck=choice('循环展开','cards','#cards',cards);
-      const trail=wrap('span','sp-switch',graph,deck,link('',null,'#home','进度看板'));
-      return {trail,other:cards?graph:deck};
-    },
+    navigation,
     mount,route,offline,recordings,time,duration,read,taskSheet,dispatchSheet,attentionSheet,metricsSheet,
     fileList,fileRow,collab,selectFrame,projectSheet,data,helpSheet,reduced:G.reduced,refresh:()=>sync(true),
     bind:(view,label)=>{

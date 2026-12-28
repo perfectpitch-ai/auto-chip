@@ -1,22 +1,9 @@
 /* Spatial workflow reader. Only this route owns the viewport. */
-.sp-lens {display:flex;align-items:center;gap:7px;color:#c6daef;font-size:14px;white-space:nowrap;line-height:1;margin-right:12px;padding:9px 11px;border:1px solid #a9d7ff29;border-radius:10px}
-.sp-lens .i {width:17px;height:17px;color:var(--blue)}
-.sp-lens:hover {border-color:#75d2ff6e;background:#6cd1ff0c;color:white}
 html.in-space,html.in-space body {height:100%;min-height:0;overscroll-behavior:none;overflow:hidden}
 .in-space body {display:flex;flex-direction:column;background:#080e19}
 .in-space .top {flex:none;background:#0a111df7;border-bottom-color:#8eaed41e}
-.in-space .top .bar {height:66px;width:100%;padding-inline:clamp(19px,3.5vw,74px);gap:26px}
-.in-space #home {font-size:21px;gap:10px}
-.in-space .mark {width:31px;height:31px}
-.in-space #trail {display:flex;border:0;padding-left:0}
-.in-space #source {font-size:13px;white-space:nowrap}
-.in-space #lens {display:none}
 .in-space #notice:not([hidden]) {position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:4;width:fit-content;background:#211c1bfa;padding:9px 19px;font-size:13px;border:1px solid #f8c28445;border-radius:10px}
 .in-space #content {width:100%;flex:1;min-height:0}
-.sp-switch {display:inline-flex;align-items:center;white-space:nowrap;height:35px;background:#050a1285;border:1px solid #a1bdd513;border-radius:11px;padding:3px;gap:1px}
-.sp-switch>* {display:flex;align-items:center;height:100%;padding-inline:13px;border-radius:8px;font-size:13px}
-.sp-switch>span {background:linear-gradient(170deg,#273546,#172333);box-shadow:inset 0 0 0 1px #d9edff0f;color:#e7f5ff}
-.sp-switch>a {color:#92a2ba}
 .space.page,.sp-screen,.sp-field,.sp-targets {position:relative;width:100%;height:100%;padding:0;margin:0;isolation:isolate;overflow:hidden}
 .sp-screen {--edge-x:clamp(26px,3.7vw,76px);background:radial-gradient(ellipse at 40% 2%,#11305064,transparent 59%),radial-gradient(ellipse at 98% 92%,#152c4938,transparent 54%),#070e19}
 .sp-field {position:absolute;inset:0;z-index:0;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none!important}
@@ -138,23 +125,12 @@ html.in-space,html.in-space body {height:100%;min-height:0;overscroll-behavior:n
   .sp-commands {max-width:55%}
 }
 @media(max-width:840px){
-  .sp-lens {padding:6px 9px;margin-right:3px}
-  .sp-lens span {display:none}
-  .in-space .top .bar {gap:12px;padding-inline:18px}
-  .in-space #source {display:none}
   .sp-info {padding-top:18px}
   .sp-heading h1 {font-size:23px}
   .sp-lead {gap:8px}
 }
 @media(max-width:709px){
   .sp-arrange {position:absolute;right:0;bottom:calc(100% + 10px);background:#132238;border:1px solid #9ccbff3b}
-  .in-space .top .bar {height:56px;gap:14px;justify-content:flex-start;padding-inline:15px}
-  .in-space #home {font-size:17px;gap:6px}
-  .in-space .mark {width:24px;height:24px}
-  .in-space .tools {gap:0;margin-left:auto}
-  .in-space .tools .icon {width:32px}
-  .sp-switch>* {font-size:12px;padding-inline:9px}
-  .sp-switch {height:32px}
   .sp-screen {--edge-x:17px}
   .sp-info {align-items:stretch;flex-direction:column;gap:5px;padding-bottom:5px}
   .sp-heading h1 {font-size:23px}
@@ -187,8 +163,6 @@ html.in-space,html.in-space body {height:100%;min-height:0;overscroll-behavior:n
   .sp-tip {display:none}
 }
 @media(max-width:390px){
-  .in-space .top .bar {gap:8px;padding-inline:10px}
-  .sp-switch>* {padding-inline:7px}
   .sp-frame {font-size:10.8px}
   .sp-pill {padding-inline:7px}
 }
@@ -197,7 +171,6 @@ html.in-space,html.in-space body {height:100%;min-height:0;overscroll-behavior:n
   .sp-commands:has(.sp-human) .sp-pill>svg.i {display:none}
 }
 @media(max-width:365px){
-  .in-space #home {font-size:0;gap:0}
   .sp-heading h1 {font-size:20px}
   .sp-commands .sp-pill.sp-meter>svg.i,.sp-commands:has(.sp-human) .sp-meter {display:none}
   .sp-commands {gap:5px}
@@ -206,7 +179,6 @@ html.in-space,html.in-space body {height:100%;min-height:0;overscroll-behavior:n
   .sp-level {width:42px}
 }
 @media(max-height:600px){
-  .in-space .top .bar {height:45px}
   .sp-info {padding-top:8px;padding-bottom:6px}
   .sp-heading h1 {font-size:19px}
   .sp-subtitle {margin-top:1px;font-size:12px}

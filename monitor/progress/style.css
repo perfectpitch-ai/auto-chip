@@ -626,3 +626,39 @@ pre {font:13px/1.72 var(--mono);color:#d9e5f5;white-space:pre-wrap;tab-size:4;ov
 @media(max-width:430px) {
   .distribution tbody td {flex-basis:calc((100% - 14px)/2)}
 }
+
+/* Shared navigation stays in the same place across project and module views. */
+.top .bar {width:100%;height:66px;padding-inline:clamp(18px,3.5vw,74px);gap:24px}
+.top #home {font-size:21px;gap:10px}
+.top .mark {width:31px;height:31px}
+#views {display:flex;align-items:stretch;gap:3px;padding:3px;border-radius:12px;border:1px solid #acc6ef26;background:#050b1599}
+#views a {display:flex;align-items:center;justify-content:center;gap:7px;padding:0 13px;min-height:33px;border-radius:8px;white-space:nowrap;color:#a1b2c9;font-size:14px}
+#views .i {width:16px;height:16px;color:inherit}
+#views a:hover {background:#9bcfff12;color:white}
+#views [aria-current] {background:linear-gradient(165deg,#243c50,#182837);color:#ecfaff;box-shadow:inset 0 0 0 1px #91deff42}
+#views [aria-current] .i {color:#93edff}
+#views [aria-disabled] {opacity:.5}
+#trail:empty {display:none}
+#trail:not(:empty) {border:0;padding:16px 0 0}
+@media(max-width:940px){
+  .top .bar {gap:14px;padding-inline:15px}
+  .top #source {display:none}
+  #views a {padding-inline:10px;font-size:13px}
+}
+@media(max-width:710px){
+  .top .bar {height:56px;gap:10px;padding-inline:10px}
+  .top #home {font-size:0;gap:0}
+  .top .tools {gap:0}
+  .top .icon {width:32px}
+  #views .i {display:none}
+}
+@media(max-width:490px){
+  .top .bar {height:auto;flex-wrap:wrap;gap:0;padding-bottom:6px}
+  .top #home {font-size:16px;gap:6px;height:39px}
+  .top .mark {width:24px;height:24px}
+  .top #source {display:flex;font-size:11px}
+  #views {order:3;width:100%}
+  #views a {flex:1;padding:0;font-size:12px;min-height:30px}
+  #trail:has(.project-select) {display:flex}
+  .in-space #notice:not([hidden]) {top:84px}
+}

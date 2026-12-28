@@ -13,7 +13,7 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
   const targets=el('div','sp-targets');
   const field=wrap('div','sp-field',plate,lights,targets);
   field.setAttribute('role','group');
-  field.setAttribute('aria-label','无限流程画布，滚轮缩放，拖动平移，数字键 1、2、3 切换总览、阶段和任务图');
+  field.setAttribute('aria-label','无限流程画板，滚轮缩放，拖动平移，数字键 1、2、3 切换总览、阶段和任务图');
   field.tabIndex=0;
   const heading=el('div','sp-heading'),commands=el('div','sp-commands');
   const info=wrap('div','sp-info',heading,commands);
@@ -25,9 +25,9 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
   mini.setAttribute('aria-label','画布导航图，可点击或拖动定位');
   const chrome=el('nav','sp-dock');chrome.setAttribute('aria-label','画布视角');
   const screen=wrap('div','sp-screen',field,info,legend,status,layer,navigator,chrome,deck,tip,announce);
-  const {trail,other:cardsLink}=ui.lenses();
+  ui.navigation('space');
   root.append(screen);
-  mount(root,'流程画布',[trail]);
+  mount(root,'流程画板');
   $('search').hidden=false;
   $('search').setAttribute('aria-label','查找模块或任务');
   $('search').title='查找模块或任务  /';
@@ -115,7 +115,7 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
     notes.push(line('循环展开','顶部切换到「循环展开」，按实际顺序看每次进入同一阶段的记录。卡内逐步点亮，退回后会接上新的卡片。'));
     if(data?.topic==='infinity'||data?.initialLens==='cards')notes.push(line('样例来源','控制器按测试脚本运行，Agent 和工具均为模拟。耗时含采样开销，未调用外部模型。'));
     else if(recordings)notes.push(line('样例来源','双模块来自两个并行的本地 Collab 调度器，七阶段来自独立的自定义工作流。两者均为测试后端，耗时包含采样等待。Fastone 档案来自另外两次实际运行，不含工程源文件或原始日志。'));
-    present('如何使用流程画布',notes);
+    present('如何使用流程画板',notes);
   }
 
   function pickMoment(){
@@ -360,8 +360,7 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
     const m=current(),v=m.view;
     const far=mode===0;
     const group=far&&!m.source.archive&&!m.source.sample;
-    cardsLink.href='#cards/'+encodeURIComponent(m.key);
-    cardsLink.title='按实际执行顺序逐张查看阶段和退回';
+    ui.navigation('space',m.key);
     const caption=group?demo()?data.title||'Collab 双模块并行':config.project||'芯片研发总览':m.name;
     showLayers(m);
     const comparison=measurements&&(metric==='time'?'累计耗时最长':'已上报 Token 最多')+
@@ -394,7 +393,7 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
     commands.replaceChildren();
     if(group&&demo())overviewControls();
     else if(group&&models.length>1){
-      commands.append(pill('定位模块','search',search),link('sp-pill',null,'#home',icon('activity'),txt('进度看板')));
+      commands.append(pill('定位模块','search',search));
     }else if(!run){
       if(preparing(m))commands.append(pill('放行条件','inspect',()=>conditions(m)));
       else if(m.infinity)commands.append(pill('路径回放','play',()=>startReview(m,-2),'sp-primary'));

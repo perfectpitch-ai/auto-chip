@@ -22,7 +22,7 @@ window.ProgressCards=function ProgressCards(ui,restore){
   let raf=0,previous=0,stopped=false,pending,railKey='',holdScroll=0,frameKey=null;
   const memory=new Map(restore?.memory||[]);
   const root=el('section','cr-shell');
-  const {trail,other:graph}=ui.lenses(true);
+  ui.navigation('cards');
   const heading=el('div','cr-heading'),actions=el('div','cr-actions');
   const header=wrap('header','cr-heading-row',heading,actions);
   const sceneBox=el('div','cr-stage');sceneBox.tabIndex=0;
@@ -58,7 +58,7 @@ window.ProgressCards=function ProgressCards(ui,restore){
   const foot=wrap('footer','cr-foot',rack,player);
   const sr=el('div','sr');sr.setAttribute('aria-live','polite');
   root.append(header,sceneBox,empty,foot,sr);
-  ui.mount(root,'循环展开',[trail]);
+  ui.mount(root,'循环展开');
   $('search').hidden=false;$('search').title='查找阶段或任务  /';
   $('search').setAttribute('aria-label','查找阶段或任务');
   const scene=window.CardStage(ui,sceneBox,{wake,rate:()=>rate,context,pause,overview,card:goCard,
@@ -198,8 +198,7 @@ window.ProgressCards=function ProgressCards(ui,restore){
     const meta=join(demoName(m),passes>1?passes+' 轮':'',cards.length+' 张卡片',
       launches+' 次派发',m.loops.length?m.loops.length+' 次退回':'');
     const sub=el('p','cr-counts',meta);sub.title=meta;
-    graph.href=graphURL(m);
-    graph.title='切回此模块的结构图';
+    ui.navigation('cards',m.key);
     heading.replaceChildren(lead,sub);
     const nav=[];
     if(recordings&&data.frames.length>1&&!m.source.archive){
@@ -406,8 +405,8 @@ window.ProgressCards=function ProgressCards(ui,restore){
       foot.hidden=sceneBox.hidden=true;empty.hidden=false;
       const ready=s.status==='NOT_STARTED'||s.status==='READY';
       empty.replaceChildren(icon('cards'),el('h2','',ready?'等待第一次派发':'暂无可展开的执行记录'),
-        el('p','',ready?'任务实际启动后，第一张卡片会出现在这里。':'可以先到结构图查看流程定义和当前状态。'),
-        link('cr-action',null,graphURL(book.m),icon('flow'),'查看结构图'));
+        el('p','',ready?'任务实际启动后，第一张卡片会出现在这里。':'可以先到流程画板查看流程定义和当前状态。'),
+        link('cr-action',null,graphURL(book.m),icon('flow'),'查看流程画板'));
       return;
     }
     foot.hidden=sceneBox.hidden=false;empty.hidden=true;
@@ -424,7 +423,7 @@ window.ProgressCards=function ProgressCards(ui,restore){
       playing=false;
       seek(to,{instant:true,swap:true,force:true});
       if(!selected&&found==null&&complete&&!reduced()&&book.beats.length>1)start();
-      if(newURL&&document.activeElement?.closest('#trail'))$('content').focus({preventScroll:true});
+      if(newURL&&document.activeElement?.closest('#views'))$('content').focus({preventScroll:true});
     }else{
       const to=follow?book.tail:book.locate(id)??cursor;
       seek(to,{retain:true,force:oldKey!==railKey,instant:!follow});
