@@ -242,12 +242,16 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
     }
     const other=n.events.filter(row=>!n.stats.tasks.some(t=>t.entry===row));
     if(other.length)items.push(groupTitle('其他派发记录'),...other.map(row=>rowButton('flow',row.id,time(row.at,true),()=>ui.dispatchSheet(row),null,'blue')));
-    if(n.unit)items.push(line('子模块记录',n.unit+' · '+(n.child_run||'')),note('此任务属于子模块。这里只显示已登记的子线状态和依赖，不会用父模块的同名记录代替。'));
+    if(n.unit)items.push(line('子模块记录',n.child_run),note('这里只显示子模块的任务状态和依赖。'));
     else if(canInspect(m)){
       const files=m.infinity&&!n.latest?[]:(m.source.files||[]).filter(f=>f.node===n.step);
       if(files.length)items.push(groupTitle('本步骤关联文件'),...files.map(ui.fileRow));
       if(n.stepInfo)items.push(rowButton('spec','步骤说明与交接材料',n.stepInfo.progress?.summary,()=>ui.taskSheet(n.stepInfo),null,'blue'));
     }else items.push(note('当前显示任务索引。完整运行记录尚未就绪。'));
+    if(!offline&&m.source.flow==='hierarchical'&&(n.unit||n.id==='2.units'||n.id==='2.split')){
+      const path='collab/units'+(n.unit?'/'+encodeURIComponent(n.unit):'');
+      items.push(link('inline deep-link',null,ui.inspector(path,m.key),'查看模块分工、验收与回派',icon('jump')));
+    }
     items.push(groupTitle((m.infinity?'从这里进入':'直接依赖')+' · '+n.before.length),...(n.before.length?n.before.map(node):[note('没有已登记的前置任务。')]));
     if(n.after.length)items.push(groupTitle('后续任务 · '+n.after.length),...n.after.map(node));
     if(collabRun(m))items.push(link('inline deep-link',null,moduleURL(m,'metrics'),'完整耗时与 Token',icon('jump')));
@@ -1128,7 +1132,7 @@ window.ProgressSpace=function ProgressSpace(ui,restore) {
     const key=JSON.stringify([next.frame,next.focus,next.project,next.detail,next.series.map(v=>{
       const value=lookup.get(v.key);
       return [v.key,v.source.run,v.source.epoch,v.source.status,v.source.workflow_id,v.source.name,v.source.verdict,v.source.missing_units,v.source.external_score,
-        v.tasks.map(n=>[n.unit,n.child_run,n.id,n.status,n.attempt]),v.source.infinity?.stages,value?.source.updated,value?.source.status,
+        v.tasks.map(n=>[n.unit,n.unit_flow,n.child_run,n.revision,n.id,n.status,n.attempt]),v.source.infinity?.stages,value?.source.updated,value?.source.status,
         value?.reports?.metrics?.usage,value?.reports?.metrics?.elapsed_ms,value?.reports?.interactions?.items?.length];
     })]);
     if(!fresh&&key===beforeUpdate){bind(focus);return;}

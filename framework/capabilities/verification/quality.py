@@ -179,7 +179,7 @@ def extend_gate(block,state,spec,integration,regression,gate):
     pinned=state['baseline'].get('scope_sha')
     if pinned and items.get(KEY,{}).get('sha256')!=pinned:
         failures.append('scope_not_frozen')
-    if pinned:
+    if pinned or state.get('unit_context', {}).get('witnesses'):
         proof,errors=witnesses(store,items,spec,regression)
         gate['witnesses']=proof
         if proof and errors:

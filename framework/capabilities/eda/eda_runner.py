@@ -22,7 +22,7 @@ def source_fingerprint(state):
                'contracts/mutants.json'}
     reports.update({'contracts/3.plan.gpt.json', 'contracts/3.exit.gpt.json'})
     return digest({key:value['sha256'] for key,value in state['artifacts'].items()
-                   if not (state.get('flow') == 'collab' and key in reports)
+                   if not (state.get('flow') in ('collab', 'hierarchical') and key in reports)
                    if key.startswith(('engineering/','contracts/')) or key in ('docs/详细设计方案.md','docs/验证方案.md')})
 
 

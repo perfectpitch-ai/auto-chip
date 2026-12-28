@@ -123,6 +123,8 @@ class Executor:
         return dispatched
 
     def run(self, max_steps=1, *, until_stage=None, flow=None):
+        if self.state and self.state.get('unit_context') and not self.owner:
+            raise a.HarnessError('子线由父级 hierarchical 调度，请在父 Block 操作')
         self.start(flow=flow)
         if self.state['status'] in ('PAUSED', 'NEEDS_HUMAN', 'COMPLETE'):
             return self.summary()

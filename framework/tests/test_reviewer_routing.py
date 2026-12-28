@@ -448,10 +448,10 @@ class RoutingTests(unittest.TestCase):
         atomic_write(helper, "helper 1")
         schema = framework / "schemas/spec-audit.schema.json"
         atomic_write(schema, "schema 1")
-        for name in ("collab-review",
+        for name in ("collab-review", "module-plan", "integration-tests", "integration-routing",
                      "criteria", "scenario-map", "mutants"):
             atomic_write(framework / ("schemas/" + name + ".schema.json"), "schema 1")
-        builtins = ("collab_criteria", "collab_mutants", "plan_judge", "plan_auditor",
+        builtins = ("collab_criteria", "collab_mutants", "plan_judge", "plan_auditor", "module_planner",
                     "collab_design", "collab_verification", "collab_debug", "collab_audit", "collab_plan_review", "collab_exit_review")
         for name in builtins:
             atomic_write(framework / ("roles/" + name + ".md"), name)

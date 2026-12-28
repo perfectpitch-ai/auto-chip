@@ -97,6 +97,18 @@ test('子模块版本、父运行与轮次均参与寻址，重试与状态变�
   assert.equal(model(s).byPath.has(first.flows[0].path),false);
 });
 
+test('按子模块的工作流定位独立方案和动态规划，点击时返回父级登记的模块页',()=>{
+  const s=sample(1,0),f=s.flows[0];
+  f.flow='hierarchical';
+  f.agents=[{...node('2.1',0),unit:'mask',unit_flow:'classic'},
+    {...node('2.inf.e0.s002.plan',1,'planner'),unit:'dma',unit_flow:'infinity'}];
+  const v=model(s),[mask,dma]=v.agents;
+  assert.equal(mask.name,'设计方案');
+  assert.equal(dma.name,'AI 规划');
+  assert.equal(atlasSearch(v,'dma infinity')[0],dma);
+  assert.equal(atlasLink(v.flows[0],dma,'canvas'),'?block=source0&run=r0#collab/units/dma');
+});
+
 test('进度、失败和执行数互相独立，告警分类不会重复统计同一条流',()=>{
   const s=sample(4,0);
   const [a,b,c,d]=s.flows;

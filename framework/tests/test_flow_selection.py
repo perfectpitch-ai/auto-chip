@@ -95,21 +95,21 @@ class FlowSelection(unittest.TestCase):
 
     def test_retired_workflow_cannot_start_or_be_inherited(self):
         from engine.recipes import ids, profile
-        self.assertEqual(ids(F), ('classic', 'collab', 'infinity'))
-        for name in ('dual', 'hierarchical'):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
-                with self.assertRaises(a.HarnessError):
-                    self.s.start(flow=name)
-                a.write_config(Path(temp)/'workflows/old.yaml', dict(profile=name))
-                with self.assertRaises(a.HarnessError):
-                    profile('old', temp)
-                self.assertFalse(self.s.state_path.exists())
+        self.assertEqual(ids(F), ('classic', 'collab', 'hierarchical', 'infinity'))
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(a.HarnessError):
+                self.s.start(flow='dual')
+            a.write_config(Path(temp)/'workflows/old.yaml', dict(profile='dual'))
+            with self.assertRaises(a.HarnessError):
+                profile('old', temp)
+            self.assertFalse(self.s.state_path.exists())
 
     def test_archived_checkpoint_is_not_converted_to_a_new_run(self):
         self.s.start()
-        for old in [dict(flow='hierarchical'), dict(flow='dual'), dict(unit_context={'revision': 1})]:
+        for old, reason in [(dict(flow='dual'), '原发布版本'), (dict(flow='hierarchical'), '运行基线'),
+                            (dict(unit_context={'revision': 1}), '父 Block')]:
             a.write_json(self.s.state_path, dict(self.s.state, **old))
             before = self.s.state_path.read_bytes()
-            with self.subTest(old=old), self.assertRaisesRegex(a.HarnessError, '原发布版本'):
+            with self.subTest(old=old), self.assertRaisesRegex(a.HarnessError, reason):
                 self.controller()
             self.assertEqual(before, self.s.state_path.read_bytes())

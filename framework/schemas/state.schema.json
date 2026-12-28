@@ -4,9 +4,11 @@
   "type": "object",
   "properties": {
     "flow": {
-      "enum": ["collab", "classic"]
+      "enum": ["collab", "classic", "hierarchical"]
     },
     "workflow_id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+    "hierarchy": {"type": "object"},
+    "unit_context": {"type": "object"},
     "collab": {
       "type": "object"
     },

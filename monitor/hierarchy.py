@@ -3,12 +3,14 @@ import json
 import re
 
 if __package__:
-    from . import collab
+    from . import collab, infinity
 else:
-    import collab
+    import collab, infinity
 
 STATES = ("PENDING", "RUNNING", "READY", "NEEDS_HUMAN", "COMPLETE", "PAUSED")
 VERDICTS = ("PASS", "FAIL")
+PROFILES = {"classic": "classic", "collab": "collab", "infinity": "collab"}
+CLASSIC_STEP = re.compile(r"1|2\.(?:[126]|3\.(?:request|offer|confirm|judge))|(?:2\.[45]|3\.5)(?:\.r[123])?|3\.[1-4]|4")
 GOALS = {
     "3.1": "依据拆分方案和冻结的子模块 RTL 完成顶层连接与集成设计。",
     "3.2": "依据原始 SPEC 和集成场景，从外部接口编写黑盒验证方案和测试工程。",
@@ -23,21 +25,39 @@ def _module(value):
     return ""
 
 
-def _step(value):
+def matches_unit(child, parent, epoch, name, revision, run, flow):
+    """只信任父级分配的工作流，旧子线缺省使用 collab。"""
+    source = child.get("unit_context") or {}
+    return (isinstance(flow, str) and flow in PROFILES and child.get("flow") == PROFILES[flow]
+            and child.get("workflow_id", child.get("flow")) == flow
+            and source.get("flow", flow) == flow and revision is not None
+            and child.get("run_id") == run and source.get("parent") == parent and source.get("id") == name
+            and collab._number(source.get("epoch")) == epoch and collab._number(source.get("revision")) == revision)
+
+
+def _known_step(flow, key):
+    if flow == "classic":
+        return CLASSIC_STEP.fullmatch(key)
+    return key in collab.STEPS or (flow == "infinity" and (
+        key in collab.ASSURANCE_STEPS or key in collab.REVIEW_STEPS or infinity.actor(key)))
+
+
+def _step(value, flow):
     parts = re.split(r"[\s,+/]+", value) if isinstance(value, str) else []
-    return "/".join(parts) if parts and all(k in collab.STEPS for k in parts) else ""
+    return "/".join(parts) if parts and all(_known_step(flow, k) for k in parts) else ""
 
 
 def _unit(row):
+    flow = row.get("flow", "collab")
     audit = row.get("audit")
     result = None
     if isinstance(audit, dict) and audit.get("verdict") in VERDICTS:
         passed, total = collab._number(audit.get("passed")), collab._number(audit.get("total"))
         if passed is not None and total is not None and passed <= total:
             result = dict(verdict=audit["verdict"], passed=passed, total=total)
-    return dict(id=row["id"], summary=collab._text(row.get("summary")), requirements=collab._ids(row.get("requirements")),
+    return dict(id=row["id"], flow=flow, summary=collab._text(row.get("summary")), requirements=collab._ids(row.get("requirements")),
                 status=row.get("status") if row.get("status") in STATES else "PENDING",
-                step=_step(row.get("step")), round=collab._number(row.get("round")),
+                step=_step(row.get("step"), flow), round=collab._number(row.get("round")),
                 verdict=row.get("verdict") if row.get("verdict") in VERDICTS else None,
                 revision=collab._number(row.get("revision")), audit=result, issues=collab._number(row.get("issues")),
                 agent_calls=collab._number(row.get("agent_calls")), run_id=collab.identifier(row.get("run_id")))
@@ -54,13 +74,10 @@ def _live_step(state, unit, read):
         if len(raw) > collab.LIVE_LIMIT:
             return
         child = json.loads(raw)
-        if child["run_id"] != unit["run_id"] or child.get("flow") != "collab" or child["status"] != "RUNNING":
+        if child["status"] != "RUNNING" or not matches_unit(
+                child, run, epoch, unit["id"], unit["revision"], unit["run_id"], unit["flow"]):
             return
-        source = child["unit_context"]
-        if (source["parent"] != run or source["id"] != unit["id"] or collab._number(source["epoch"]) != epoch
-                or collab._number(source["revision"]) != unit["revision"]):
-            return
-        active = [k for k in collab.STEPS if child["tasks"].get(k, {}).get("status") == "RUNNING"]
+        active = [k for k, task in child["tasks"].items() if _known_step(unit["flow"], k) and task.get("status") == "RUNNING"]
         if active:
             unit.update(status="RUNNING", step="/".join(active))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
@@ -72,7 +89,8 @@ def summary(state, read=None):
     units, ids, routes = [], set(), []
     for row in book.get("units", []):
         key = _module(row.get("id")) if isinstance(row, dict) else ""
-        if key and key not in ids:
+        flow = row.get("flow", "collab") if key else None
+        if key and key not in ids and isinstance(flow, str) and flow in PROFILES:
             ids.add(key)
             item = _unit(row)
             _live_step(state, item, read)
@@ -88,18 +106,26 @@ def summary(state, read=None):
                            batch_id=collab.identifier(row.get("batch_id")),
                            difficulty=row.get("difficulty") if row.get("difficulty") in ("simple", "complex") else None))
     return dict(top=_module(book.get("top")), units=units, routes=routes,
+                legacy=bool(state.get("run_id")) and "default_flow" not in book,
                 integration_requirements=collab._ids(book.get("integration_requirements")),
                 scenarios=[collab._text(v) for v in book.get("scenarios", []) if isinstance(v, str)])
 
 
-def wait_message(wait, units):
+def wait_message(wait, units, *, legacy=False):
     # 调度器的等待原因可能拼接子线的原始 Agent 说明。只给出公开的模块标识和处置方向。
+    if legacy and wait:
+        blocked = [u["id"] for u in units if u["status"] in ("NEEDS_HUMAN", "PAUSED") or u["verdict"] == "FAIL"]
+        suffix = "待处理模块为 " + "、".join(blocked) if blocked else ""
+        return ("历史记录只读，续跑请使用原发布版本。" + suffix)[:600]
     if wait.get("task_id") == "2.split":
         return "模块拆分暂停，请检查输入和拆分任务。"
     if wait.get("task_id") == "2.units":
-        blocked = [u["id"] for u in units if u["status"] in ("NEEDS_HUMAN", "PAUSED") or u["verdict"] == "FAIL"]
+        failed = [u["id"] for u in units if u["status"] == "COMPLETE" and u["verdict"] == "FAIL"]
+        if failed:
+            return ("子模块验收未通过，请在父级核对基线并重新拆分。待处理模块为 " + "、".join(failed))[:600]
+        blocked = [u["id"] for u in units if u["status"] in ("NEEDS_HUMAN", "PAUSED")]
         if blocked:
-            return ("历史记录只读，续跑请使用原发布版本。待处理模块为 " + "、".join(blocked))[:600]
+            return ("请在父级使用 resume --unit 指定模块。待处理模块为 " + "、".join(blocked))[:600]
         return "子模块调度暂停，请检查调用额度和任务状态。"
     return str(wait.get("reason", ""))[:600]
 

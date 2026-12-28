@@ -2,6 +2,7 @@
 from collections import Counter
 from pathlib import Path
 
+from capabilities.workflow_config import UNIT_FLOWS
 from .handoffs import Handoffs
 from .recipes import (ROOT, RECIPES, FLOWS, DEFAULT_FLOW, component, contracts, operations,
                       project, recipe, require, select_flow)
@@ -17,13 +18,15 @@ class Workflow:
         doc = recipe(flow, self.framework)
         self.profile = kind = doc['profile']
         self.paired_reviews = kind == 'collab' and paired_reviews
-        self.collaborative = kind == 'collab'
         self.adaptive = doc.get('planner') == 'infinity'
+        self.allow_units = kind == 'hierarchical'
+        self.collaborative = kind == 'collab' or self.allow_units
         if kind == 'collab' and flow != kind:
             require(self.paired_reviews, '派生协作流程必须保留 GPT 评审')
         self.on_failure = doc.get('on_failure', {})
         require(not self.on_failure or kind == 'collab', '该流程不支持评审失败策略')
-        self.branches = {}
+        self.branches, self.subflow, self.child_sequence = {}, None, None
+        self.child_handoffs = None
         self.tasks, self.handlers, self.groups, self.limits, self.nodes = {}, {}, {}, {}, {}
         self._outputs = []
         self.phases, self.phase_of = {}, {}
@@ -64,7 +67,7 @@ class Workflow:
     def _add(self, step):
         name = component(step)
         if isinstance(step, str):
-            require(name != 'gate', name + ' 缺少控制方式')
+            require(name not in ('gate', 'modules'), name + ' 缺少控制方式')
             if name in GROUPS:
                 self.limits[name] = 1
         elif 'parallel' in step:
@@ -72,6 +75,16 @@ class Workflow:
             require(name in GROUPS and set(step) <= {'parallel', 'limit'} and type(limit) is int
                     and 1 <= limit <= 6, 'parallel 需要合法的组件和并发上限 1 到 6')
             self.limits[name] = limit
+        elif 'foreach' in step:
+            require(self.allow_units and step['foreach'] in UNIT_FLOWS
+                    and set(step) <= {'foreach', 'sequence', 'handoffs'},
+                    '仅分层流程可为子模块指定 classic、collab 或 infinity')
+            self.subflow = step['foreach']
+            for field in ('sequence', 'handoffs'):
+                require(field not in step or isinstance(step[field], list), '子流程 ' + field + ' 必须是数组')
+            self.child_sequence, self.child_handoffs = step.get('sequence'), step.get('handoffs')
+            Workflow(self.subflow, self.child_sequence, framework=self.framework, handoffs=self.child_handoffs,
+                     paired_reviews=self.subflow == 'infinity')
         else:
             require(step == {'switch': {'FAIL': 'debug', 'PASS': 'audit'}}, '未知控制流或不安全的分支')
             self.branches = {status: BRANCHES[target] for status, target in step['switch'].items()}

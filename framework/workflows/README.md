@@ -1,6 +1,6 @@
 # 工作流配置
 
-[七条内置工作流](../../docs/workflows.md)分两类。`run` 加载本目录的三份正式设计 YAML。`case` 加载 [_strategies.yaml](_strategies.yaml) 中的四条专项流程，支持在 `case.yaml` 中用 `plugins` 选择工具知识。两种入口的验收权限分开，扩展方式见[回执和编排合同](../../docs/cases.md)。
+[八条内置工作流](../../docs/workflows.md)分两类。`run` 加载本目录的四份正式设计 YAML。`case` 加载 [_strategies.yaml](_strategies.yaml) 中的四条专项流程，支持在 `case.yaml` 中用 `plugins` 选择工具知识。两种入口的验收权限分开，扩展方式见[回执和编排合同](../../docs/cases.md)。
 
 每个正式设计流程对应一个 YAML 文件。发布包中的文件名决定 CLI 的 `--flow` 参数，`profile` 决定作者、材料权限与最低验收要求。任务记录中的 `1`、`3.plan`、`4` 等编号用于对齐历史证据、监控和恢复。执行顺序来自命名节点的编排及其依赖。
 
@@ -8,12 +8,17 @@
 |---|---|---|
 | [collab.yaml](collab.yaml) | 两位作者共享白板，独立完成设计和验证 | 冻结场景、方案评审、EDA、变异、独立功能审查、出口评审 |
 | [infinity.yaml](infinity.yaml) | AI 按本轮证据自行规划阶段与并行分工 | 继承协作验收，加查 RTL 编译或 lint 证据、每组代码与功能覆盖率 100% |
+| [hierarchical.yaml](hierarchical.yaml) | 按接口拆成同级子模块，每个模块可选不同工作流 | 子模块独立验收、版本冻结、顶层黑盒验证、问题回派 |
 | [classic.yaml](classic.yaml) | 设计与验证分开出方案 | 对齐、三席评审、实现、结果评审 |
 | [_strategies.yaml](_strategies.yaml) | `parallel` 并行检查、`test-first` 测试先行、`critic` 独立评审、`ablation` 单变量对照 | 独立保留集评估，只返回专项结论 |
 
 ## 读懂流程
 
-`collab` 默认使用 `paired_reviews: true`。`plan_pair` 和 `exit_pair` 保留旧配置名，各自包含一个 GPT 任务和一个程序裁决。旧 YAML 中这两个步骤的 `parallel` 写法也按单席执行。
+[`hierarchical` 的 `foreach: collab`](hierarchical.yaml) 定义子模块的默认流程。拆分计划的 `units[].flow` 可选 `classic`、`collab` 或 `infinity`，父 Block 的 `config/workflow.yaml` 可用 `unit_flows` 按 RTL 模块名预先固定。父级的 `--until-stage 2` 停在所有子模块已验收且版本锁定时。详见[分层配置与恢复](../../docs/hierarchical.md)。
+
+派生的分层流程可以把 `foreach` 的默认值改成上述三种流程之一。嵌在 `foreach` 内的 `sequence` 和 `handoffs` 只影响采用该默认流程的子模块。其余子模块按各自流程编排，不能借用父级配置跳过原有检查。
+
+独立运行的 `collab` 默认使用 `paired_reviews: true`。`plan_pair` 和 `exit_pair` 保留旧配置名，各自包含一个 GPT 任务和一个程序裁决。旧 YAML 中这两个步骤的 `parallel` 写法也按单席执行。分层内的 `collab` 和顶层集成保留回归与独立功能审查，省略这两次 GPT 评审。`infinity` 子模块仍须完成两次评审。
 
 [Infinity 的用法](../../GUIDE.md#infinity)中，`planner: infinity` 仅供内置 `infinity.yaml` 使用。它复用 `collab` 的必要依赖、范围和审批，运行时由规划 Agent 提出单次行动。控制器验证权限和前置条件后生成实际阶段。用 `workflows --flow infinity` 查看可选动作，用 `status` 查看已经生成的阶段。运行前不会预填四个固定阶段。
 

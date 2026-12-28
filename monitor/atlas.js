@@ -14,10 +14,13 @@ function atlasTone(status) {
 function atlasRole(agent,flow) {
   const known=Object.hasOwn(studioRoles,agent.role);
   const actor=known ? agent.role:'agent';
-  const role=known ? studioRole(actor,agent.unit ? {flow:'collab'} : flow) :
+  const scope=agent.unit ? {flow:agent.unit_flow || 'collab'} : flow;
+  const role=known ? studioRole(actor,scope) :
     {name:'Agent',color:'#97c6ff'};
+  if (scope.flow==='infinity' && agent.role==='planner') role.name='AI 规划';
+  if (scope.flow==='infinity' && agent.role==='expert') role.name='专项分析';
   if (actor.endsWith('Review')) role.name=role.name.replace('组','')+(agent.task.match(/\.r(\d+)$/)?.[1] || '');
-  if (flow.flow==='classic' && ['2.1','2.2'].includes(agent.step)) {
+  if (scope.flow==='classic' && ['2.1','2.2'].includes(agent.step)) {
     role.name=actor==='design' ? '设计方案':'验证方案';
   }
   return {actor,name:role.name,color:role.color};
@@ -106,7 +109,7 @@ function atlasSearch(index,q) {
       const terms=prefix+' '+[f.ref,f.name,f.run,f.flow,f.workflow_id].join(' ').toLowerCase();
       if (matches(terms)) { result.push(f); continue; }
       for (const a of f.tasks) {
-        const title=[terms,a.tag,a.title,a.task,a.id,a.unit].join(' ').toLowerCase();
+        const title=[terms,a.tag,a.title,a.task,a.id,a.unit,a.unit_flow].join(' ').toLowerCase();
         if (matches(title)) result.push(a);
         else if (matches([title,a.name,a.role,atlasNodeState(a)].join(' ').toLowerCase())) related.push(a);
       }
@@ -416,7 +419,7 @@ function createAtlas(fleet) {
     if (a) header.append(studioAvatar({id:a.actor,color:a.color || '#94c4ff'}));
     else header.append(icon('flow'));
     const name=el('div');
-    name.append(el('small','',[f.ref,f.name,a?.unit,a?.tag].filter(Boolean).join(' · ')),el('b','',a ? a.title:f.name));
+    name.append(el('small','',[f.ref,f.name,a?.unit,a?.unit_flow,a?.tag].filter(Boolean).join(' · ')),el('b','',a ? a.title:f.name));
     header.append(name);
     box.append(header);
     const state=el('div','at-task-status');

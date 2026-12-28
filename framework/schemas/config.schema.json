@@ -175,6 +175,11 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
         },
+        "unit_flows": {
+          "type": "object",
+          "propertyNames": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,95}$"},
+          "additionalProperties": {"enum": ["classic", "collab", "infinity"]}
+        },
         "paired_reviews": {"type": "boolean"},
         "plugins": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}},
         "required_scenarios": {"type": "array", "items": {"type": "object"}},

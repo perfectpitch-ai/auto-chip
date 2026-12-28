@@ -195,7 +195,7 @@ def record_file(block, state, task):
 def session_scope(block, state, task, config, key):
     isolated, standalone = _isolated(state), independent(task)
     # 评审逐次冷启动。严格隔离的修复由本侧方案、快照、修复记录和受控反馈恢复上下文。
-    paired = state.get("flow") == "collab" and task.get("role_base") in ("design", "verification", "debug")
+    paired = state.get("flow") in ("collab", "hierarchical") and task.get("role_base") in ("design", "verification", "debug")
     fresh = standalone or (isolated and not paired and task.get("mode") == "repair")
     scope = [state["run_id"], task["role"], config.get("auth_mode"), _endpoint(config), config.get("model")]
     if fresh:

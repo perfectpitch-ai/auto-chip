@@ -25,7 +25,7 @@ def check_workspace(block, state, task, *, framework=None):
     original = program.tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
-    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.criteria", "3.mutants")
+    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.split", "2.criteria", "3.mutants")
             or task['id'].startswith('2.inf.')) and task.get("outputs") != original["outputs"]:
         raise NeedsHuman("独立席位只能交付自身的报告")
     expected = original["role_base"] + "-e" + str(state["epoch"])

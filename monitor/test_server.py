@@ -497,6 +497,52 @@ class MonitorTests(unittest.TestCase):
         self.assertIn('审查', comparison['reason'])
         self.assertTrue(comparison['issue_links'][0]['closed'])
 
+    def test_hierarchical_children_and_both_repair_routes(self):
+        import hierarchical_demo
+        from infinity_demo import fixture_tools
+        fixture_tools(self.block, calls=150)
+        backend = hierarchical_demo.DemoBackend(dict(counter='classic', mask='infinity'))
+        self.controller.agent_backend = backend.agent
+        self.controller.eda_backend = backend.eda
+        (self.block / 'inputs/BlockSPEC.md').write_text(hierarchical_demo.SPEC)
+        result = self.controller.run(100, flow='hierarchical', until_stage='2')
+        self.assertTrue(self.get()['plan_ready'], result['wait'])
+        result = self.controller.run(100)
+        self.assertEqual(result['status'], 'COMPLETE', result['wait'])
+        view = self.get()
+        self.assertEqual((view['flow'], view['acceptance']), ('hierarchical', 'PASS'))
+        self.assertEqual([n['id'] for n in view['nodes']][1:3], ['2.split', '2.units'])
+        book = view['hierarchy']
+        self.assertEqual([(u['id'], u['revision']) for u in book['units']], [('counter', 2), ('mask', 1)])
+        self.assertEqual([u['flow'] for u in book['units']], ['classic', 'infinity'])
+        self.assertFalse(book['legacy'])
+        parent, = self.get('/api/atlas')['flows']
+        self.assertEqual(parent['missing_units'], 0)
+        self.assertEqual({(t['unit'], t['unit_flow']) for t in parent['agents'] if 'unit' in t},
+                         {('counter', 'classic'), ('mask', 'infinity')})
+        self.assertTrue(all(u['audit']['verdict'] == u['verdict'] == 'PASS' for u in book['units']))
+        self.assertEqual([r['route'] for r in book['routes']], ['module', 'integration'])
+        self.assertEqual([r['batch_id'] for r in book['routes']], [b['batch_id'] for b in view['collab']['batches']])
+        module, integration = view['loops']
+        self.assertEqual(module['edges'], [['3.5', '2.units']])
+        self.assertEqual(integration['edges'], [['3.5', '3.1'], ['3.5', '3.2']])
+        self.assertTrue(module['closed'] and integration['closed'])
+        self.assertIn('分层集成报告.md', [f['name'] for f in view['files']])
+        self.assertFalse(any(f['path'].startswith(('modules/', 'integration/', 'units/')) for f in view['files']))
+        calls = self.get('/api/interactions')
+        self.assertEqual(calls['unavailable'], 0)
+        by_id = {r['id']: r for r in calls['items']}
+        self.assertIn('回派子模块', by_id['3.5-a1']['result'])
+        self.assertEqual(by_id['2.units-a2']['batch_id'], module['batch_id'])
+        meter = self.get('/api/metrics')
+        self.assertFalse(meter['timing_incomplete'])
+        self.assertEqual(meter['usage']['jobs'] + sum(u['agent_calls'] for u in book['units']),
+                         view['health']['agent_calls'])
+        self.assertEqual(self.get('/api/quality')['review']['audit']['verdict'], 'PASS')
+        comparison = self.get('/api/comparisons')['items']
+        self.assertIn('2.units-a2', comparison[0]['issue_links'][0]['dispatches'])
+        self.assertEqual(comparison[1]['issue_links'][0]['dispatches'], ['3.1-a3', '3.2-a3'])
+
     def test_archived_hierarchy_is_read_only(self):
         state = dict(flow='hierarchical', status='PAUSED', run_id='previous',
                      tasks={}, artifacts={}, events=[], hierarchy=dict(units=[]))

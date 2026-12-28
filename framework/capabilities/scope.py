@@ -129,8 +129,8 @@ def view(baseline, task):
     if 'scope_sha' not in baseline:
         return {}
     group=task.get('review_group', '')
-    if baseline.get('flow') == 'collab':
-        if task['id'] == '3.1':
+    if baseline.get('flow') in ('collab', 'hierarchical'):
+        if task['id'] in ('3.1','2.split'):
             return {'scope/design.json':baseline['design_scope_sha']}
         if (task['id'] in ('2.criteria','3.2','3.mutants','3.5.debug','3.5.audit')
                 or task.get('role_type') in ('collab_plan_review','collab_exit_review')):
@@ -226,7 +226,7 @@ def instructions(state,task):
     elif files:
         additions.append('读取 /input/'+next(iter(files))+'。方案逐项写明本侧必验条款的完整编号、实施位置或可执行检查与判据。不得删项、改变范围或调整覆盖门槛。')
     opts=policy(state)
-    if opts.get('requirements') and (task.get('role_type') in ('verification_plan','verification_impl','result_reviewer','collab_verification') or task.get('review_group')=='2.5'):
+    if (opts.get('requirements') or state.get('unit_context', {}).get('witnesses')) and (task.get('role_type') in ('verification_plan','verification_impl','result_reviewer','collab_verification') or task.get('review_group')=='2.5'):
         additions.append('严格验收要求方案明确每个条款与检查 ID 的对应关系、触发条件和计数点。simulate 模式结束标记之前，按每一条款和检查组合各输出一次 HARNESS_WITNESS <完整条款ID> <检查ID> <已实际比较次数正整数>。不得用常数、全局比较数或覆盖率代替真实触发计数。只在该场景已执行判定时计数。')
     if task.get('role_type') in ('verification_plan','collab_verification') and opts.get('rtl_checks'):
         additions.append('验收矩阵 required_tools 还须包含 '+','.join(opts['rtl_checks'])+'。')

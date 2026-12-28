@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_harness import F, SyntheticBackend
+from hierarchical_demo import DemoBackend, SPEC
 from capabilities.eda import execution_matrix as matrix
 from capabilities import artifacts as a
 from engine import driver
@@ -36,14 +37,14 @@ class BaseFlowTests(unittest.TestCase):
         Controller(block, F).initialize('demo', flow=flow)
         config = block/'config/workflow.yaml'
         a.write_config(config, dict(a.read_config(config), paired_reviews=False))
-        (block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
+        (block/'inputs/BlockSPEC.md').write_text(SPEC if flow == 'hierarchical' else 'SPEC-001 合成规格。')
         path = block/'config/project.yaml'
         a.write_config(path, dict(a.read_config(path), max_agent_calls=120, max_storage_bytes=150_000_000))
 
     def replay(self, flow):
         block = self.root/flow
         self.setup_block(block, flow)
-        backend = SyntheticBackend()
+        backend = DemoBackend() if flow == 'hierarchical' else SyntheticBackend()
         receipts = []
 
         def run_slot(b, state, item, kind, slot):
@@ -92,7 +93,9 @@ class BaseFlowTests(unittest.TestCase):
             rt = driver.current(block, ctl.state)
             self.assertEqual(rt.client.load()['active'], [])
             self.assertEqual(json.loads(rt.client.get(rt.snapshot)), ctl.state)
-            self.assertEqual(len({json.loads(r)['run_id'] for r in receipts}), 1)
+            self.assertEqual(len({json.loads(r)['run_id'] for r in receipts}), 3 if flow == 'hierarchical' else 1)
+            if flow == 'hierarchical':
+                self.assertEqual([u['revision'] for u in result['hierarchy']['units']], [2, 1])
         with driver.scope(block):
             again = Controller(block, F, agent, eda)
             self.assertEqual(again.run(10)['status'], 'COMPLETE')
@@ -103,6 +106,9 @@ class BaseFlowTests(unittest.TestCase):
 
     def test_collab(self):
         self.replay('collab')
+
+    def test_hierarchical(self):
+        self.replay('hierarchical')
 
     def test_same_attempt_restart_reuses_receipt(self):
         block = self.root/'restart'

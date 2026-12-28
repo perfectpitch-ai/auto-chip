@@ -3,7 +3,7 @@ from capabilities import artifacts as a
 from plugins import catalog
 
 ROLES = {
-    'contract': ('input_check', 'collab_criteria', 'plan_judge'),
+    'contract': ('input_check', 'module_planner', 'collab_criteria', 'plan_judge'),
     'design': ('design_plan', 'design_impl', 'collab_design'),
     'verification': ('verification_plan', 'verification_impl', 'collab_verification', 'collab_mutants'),
     'debug': ('collab_debug',),

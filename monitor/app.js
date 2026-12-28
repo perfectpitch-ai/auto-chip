@@ -121,7 +121,8 @@ function summary() {
   $('flow-name').hidden = false;
   $('infinity-route').hidden = !data.infinity;
   if(data.infinity)$('infinity-route').href = '/#space'+(monitorKey?'/'+encodeURIComponent(monitorKey):'');
-  $('flow-name').textContent = data.retired ? '流程已移除' : hierarchical ? 'hierarchical · 历史记录' :
+  $('flow-name').textContent = data.retired ? '流程已移除' :
+    hierarchical ? (data.hierarchy.legacy ? 'hierarchical · 历史记录' : 'hierarchical · 分层协作') :
     collab ? 'collab · 协作' : dual ? 'dual · 历史记录' : 'classic · 独立评审';
   if (data.workflow_id && data.workflow_id !== data.flow && !data.retired) {
     $('flow-name').textContent = data.infinity?'Infinity · 验收依赖':data.workflow_id+' · '+data.flow;
@@ -1067,8 +1068,8 @@ function stopDemo() {
 }
 
 function playDemo(fromLoop = false) {
-  if (!latest?.demo || latest.status !== 'COMPLETE' || !['classic', 'collab'].includes(latest.flow)) return;
-  const collab = latest.flow === 'collab', modern = hasAudit(latest);
+  if (!latest?.demo || latest.status !== 'COMPLETE' || !['classic', 'collab', 'hierarchical'].includes(latest.flow)) return;
+  const collab = isCollaborative(latest.flow), modern = hasAudit(latest);
   const reviewsDue = Object.fromEntries(latest.nodes
     .filter(n => ['2.4','2.5'].includes(n.id) && n.status !== 'REUSED')
     .map(n => [n.id, 'thinking']));
@@ -1077,6 +1078,7 @@ function playDemo(fromLoop = false) {
   const paired = latest.collab?.reviews && pairedReplay(latest);
   const rounds = paired ? paired.rounds : collab ? [
     {'1':'thinking'},
+    ...(latest.flow==='hierarchical' ? [{'2.split':'thinking'},{'2.units':'processing'}] : []),
     ...Array.from({length:Math.max(1,latest.collab.messages.filter(m=>!m.batch_id).length)},()=>
       [{'3.1':'writing','3.2':'tool'},{'3.sync':'deciding'}]).flat(),
     {'3.3':'checking'}, {'3.4':'testing'},

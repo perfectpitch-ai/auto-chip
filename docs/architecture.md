@@ -6,7 +6,7 @@
 
 | 层 | 原来已有 | 这次补上 | 继续守住的边界 |
 |---|---|---|---|
-| L3 工作流 | 两条正式设计流程、阶段、并发、交接和返修 | [四条专项流程](../framework/workflows/_strategies.yaml)、插件知识、有限重试和同组比较 | 正式 Block 只能经 `run` 和交付检查。新流程先以独立 `case` 验证，回执无法指定程序路径 |
+| L3 工作流 | [四条正式设计流程](workflows.md)、阶段、并发、交接和返修 | [四条专项流程](../framework/workflows/_strategies.yaml)、插件知识、有限重试和同组比较 | 正式 Block 只能经 `run` 和交付检查。新流程先以独立 `case` 验证，回执无法指定程序路径 |
 | L2 能力与引擎 | 权限、基线、评审、工具、回归与交付 | [六张方法卡](../framework/capabilities/methods.yaml)、[度量检查](../framework/capabilities/closure.py)、[插件发现](../framework/plugins/catalog.py)、[可重建索引](../framework/capabilities/evidence.py) | 模型负责提出设计、归因和解释，程序负责核对版本、统计、分派及停止 |
 | L1 Base | 内容寻址、单写者、快照、通道、提交幂等、按键恢复 | [重复字节校验复用和逐次作业变更记录](../framework/base/store.py)。沿用只读作业包交付插件文件 | 不增加 DC 专属 RPC。Base 只执行受信发布的 profile，不解析 PPA 或判断芯片通过 |
 
@@ -59,7 +59,7 @@ python3 -B framework/harness.py plugins --id dc
 python3 -B framework/harness.py workflows --flow ablation
 ```
 
-**只读知识**可在 Block 的 `config/workflow.yaml` 或专项的 `case.yaml` 加 `plugins: [dc]`。只有匹配方法的任务会收到知识。六条内置流程保持不变，这项设置不会启动综合。**正式综合检查**则在 `config/tools.yaml` 中合并下面的插槽，其余工具、镜像和资源配置保留。绑定工具时已自动加载相应知识。示例时限仅用于说明格式。
+**只读知识**可在 Block 的 `config/workflow.yaml` 或专项的 `case.yaml` 加 `plugins: [dc]`。只有匹配方法的任务会收到知识。内置流程保持不变，这项设置不会启动综合。**正式综合检查**则在 `config/tools.yaml` 中合并下面的插槽，其余工具、镜像和资源配置保留。绑定工具时已自动加载相应知识。示例时限仅用于说明格式。
 
 ```yaml
 tools:
@@ -94,7 +94,7 @@ set ac_min_wns_ns 0.0
 ### 拿掉 DC
 
 1. 新项目不使用该功能时，去掉 `workflow.plugins` 中的 `dc`、对应强制检查和验收矩阵要求，将该工具插槽还原成 `{enabled: false, command: [], timeout_seconds: null}`。用这个配置建立新基线。不可为解除一次失败而放宽原验收。
-2. 将 `extensions/dc/` 移出扫描目录，重查 `plugins` 与 `workflows`。插件列表会减少一项，内置流程仍为六条。未引用该包的 Block 保持原摘要。安装回相同字节即可重新发现。
+2. 将 `extensions/dc/` 移出扫描目录，重查 `plugins` 与 `workflows`。插件列表会减少一项，内置流程仍为八条。未引用该包的 Block 保持原摘要。安装回相同字节即可重新发现。
 3. 已引用 DC 的活动基线或专项缺少插件会停止。改变专项所用的插件时，请用新目录重新评估。保留旧发布目录供旧运行继续，或按原流程接受新基线并重新验证。Base 的代码摘要也属于运行绑定，升级 L1 时同样保留旧发布。移走包不会删除历史证据。
 
 ## 日志究竟存在哪里

@@ -5,7 +5,7 @@ from . import driver, infinity
 from capabilities.agents import agent_runner
 from capabilities import artifacts as a, evidence
 from capabilities.review import plan_history
-from engine.nodes import planning, collaboration
+from engine.nodes import planning, collaboration, hierarchical
 
 
 class RunState:
@@ -91,7 +91,8 @@ class RunState:
                             if path.is_file():
                                 path.unlink()
         elif self.program.collaborative and task['kind'] == 'agent' and (
-                task['id'] in collaboration.WAIT_POINTS or task['id'].startswith(infinity.PREFIX)):
+                task['id'] in collaboration.WAIT_POINTS or task['id'] == hierarchical.SPLIT
+                or task['id'].startswith(infinity.PREFIX)):
             # 协作中的 BLOCKED 仅报告阻塞，不把不完整草稿写到已有完整快照上。
             entries = {}
         else:
@@ -217,6 +218,8 @@ class RunState:
         if (self.program.collaborative and affected.intersection(collaboration.AUTHORS)
                 and not self.state['collab'].get('active_batch')):
             kept.pop('feedback/batch.json', None)
+        if self.program.subflow and '3.sync' in affected:
+            kept = {n:e for n,e in kept.items() if e['task_id'] != '3.sync'}
         if '1' in affected:
             # Retain previous attempts in the checkpoint store, never in the new task inputs.
             kept.clear()

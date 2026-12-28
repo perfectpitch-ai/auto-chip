@@ -1,4 +1,4 @@
-"""One review budget for all gates on a standalone collab revision."""
+"""Shared review budget for standalone Collab and all Infinity runs."""
 from capabilities import artifacts as a
 
 
@@ -14,8 +14,12 @@ def rounds(data):
                                            for row in data.get(key, [])})]
 
 
+def _limited(ctx):
+    return ctx.flow == 'collab' and (not ctx.owner or ctx.program.adaptive)
+
+
 def exhausted(ctx, new_limit=3):
-    return (ctx.flow == 'collab' and not ctx.owner
+    return (_limited(ctx)
             and len(rounds(ctx.state['collab'])) >= min(limit(ctx), new_limit))
 
 
@@ -26,7 +30,7 @@ def check_new_round(ctx, new_limit=3):
 
 def begin(ctx, seat):
     """A discussion, a retry on the same revision and later gates add no rounds."""
-    if ctx.flow != 'collab' or ctx.owner:
+    if not _limited(ctx):
         return
     data = ctx.state['collab']
     history = rounds(data)

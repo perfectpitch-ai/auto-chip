@@ -57,6 +57,10 @@ test('子模块仅在完成且验收通过时计入通过数，回派修订不�
   assert.equal(unitState({...item,status:'READY'}),'waiting');
   assert.equal(unitStep(running),'设计 / 验证');
   assert.equal(unitStep({step:'3.5.audit'}),'模块审查');
+  assert.equal(unitStep({flow:'classic',step:'2.4.r1/2.4.r2'}),'设计方案评审 1 / 设计方案评审 2');
+  assert.equal(unitStep({flow:'infinity',step:'2.inf.e0.s002.plan'}),'AI 规划');
+  assert.equal(unitStep({flow:'infinity',step:'3.mutation'}),'变异测试');
+  assert.equal(unitAudit({flow:'classic',audit:{verdict:'PASS',passed:2,total:3}}),'结果评审通过 · 2/3 票');
   assert.equal(unitAudit(item),'模块审查通过 · 3/3');
   assert.equal(unitAudit(repairs),'模块审查 · 暂无结论');
 });
@@ -66,6 +70,7 @@ test('模块筛选可按职责、模块、需求编号与回派历史组合，�
   const integration = {unit:'counter',route:'integration'};
   const routes = [integration,{unit:'counter',route:'module'}];
   for (const text of ['count','握手','req-1']) assert.equal(unitMatches(unit,'running',text,routes),true);
+  assert.equal(unitMatches({...unit,flow:'infinity'},'running','infinity',routes),true);
   assert.equal(unitMatches(unit,'passed','',routes),false);
   assert.equal(unitMatches(unit,'returned','握手',[integration]),false);
   assert.equal(unitMatches(unit,'returned','握手',routes),true);
@@ -133,10 +138,11 @@ test('父检查点不变时子模块进度仍刷新，切回其余流程隐藏�
   page.sync(view);
   assert.equal($('units-tab').hidden,false);
   assert.equal(tile().href,route('mask'));
-  assert.equal(tile().children[2].text,'3.1/3.2 · 设计 / 验证');
+  assert.equal(tile().children[2].text,'collab · 3.1/3.2 · 设计 / 验证');
+  unit.flow='infinity';
   unit.step='3.5.audit';
   page.sync(view);
-  assert.equal(tile().children[2].text,'3.5.audit · 模块审查');
+  assert.equal(tile().children[2].text,'infinity · 3.5.audit · 模块审查');
   for (const flow of ['dual','collab','classic']) {
     page.sync(view);
     page.sync({flow});

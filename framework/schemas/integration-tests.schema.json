@@ -1,0 +1,12 @@
+{
+  "type": "object", "required": ["scenarios"], "additionalProperties": false,
+  "properties": {
+    "scenarios": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "required": ["index", "checks"], "additionalProperties": false,
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "checks": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    }}
+  }
+}

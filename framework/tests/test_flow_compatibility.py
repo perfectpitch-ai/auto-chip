@@ -14,6 +14,7 @@ class FlowCompatibility(unittest.TestCase):
         for flow, start, build in (
             ('classic', '2.6', ['3.1', '3.2']),
             ('collab', '2.criteria', ['3.plan']),
+            ('hierarchical', '2.units', ['3.sync']),
         ):
             with self.subTest(flow=flow):
                 tasks = definitions(flow)
@@ -39,8 +40,20 @@ class FlowCompatibility(unittest.TestCase):
         self.assertEqual(tasks['3.5.audit']['role_type'], 'collab_audit')
         self.assertEqual(tasks['3.exit']['deps'], ['3.exit.gpt'])
 
+    def test_hierarchical_only_integration_design_sees_frozen_rtl(self):
+        tasks = definitions('hierarchical')
+        self.assertEqual(tasks['2.units']['deps'], ['2.split'])
+        self.assertIn('unit-rtl:*', tasks['3.1']['sources'])
+        self.assertNotIn('unit-rtl:*', tasks['3.2']['sources'])
+        self.assertEqual(tasks['3.sync']['deps'], ['3.1', '3.2'])
+        self.assertEqual(tasks['3.5']['deps'], ['3.3', '3.4', '3.5.debug', '3.5.audit'])
+        self.assertEqual(tasks['3.5.audit']['role_type'], 'collab_audit')
+        for task in ('3.5.debug', '3.5.audit'):
+            self.assertIn('integration/routing.json', tasks[task]['outputs'])
+        self.assertTrue({'3.plan', '3.exit', '3.mutation'}.isdisjoint(tasks))
+
     def test_rebuilding_a_flow_returns_fresh_tasks(self):
-        for flow in ('classic', 'collab'):
+        for flow in ('classic', 'collab', 'hierarchical'):
             first, second = definitions(flow), definitions(flow)
             self.assertEqual(first, second)
             for key, task in first.items():
@@ -67,6 +80,8 @@ class WorkflowConfig(unittest.TestCase):
             ('collab', ['input', {'loop': ['authors', 'eda', *body[3:]]}, 'delivery']),
             ('collab', ['input', {'loop': [*body[:3], {'switch': {'PASS': 'debug', 'FAIL': 'audit'}},
                                          'resolve']}, 'delivery']),
+            ('hierarchical', ['input', {'loop': ['authors', {'foreach': 'collab'}, *body[1:]]}, 'delivery']),
+            ('hierarchical', ['input', {'foreach': 'collab', 'sequence': Workflow('hierarchical').sequence}, *collab[1:]]),
         ]:
             with self.subTest(flow=flow, steps=steps), self.assertRaises(a.HarnessError):
                 Workflow(flow, steps)

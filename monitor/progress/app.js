@@ -501,6 +501,12 @@
       '查看返修原因和后续结果',()=>toRepair(s.loops.length-1),null,'violet'));
     const fileCount=s.files.length;
     right.append(heading('运行依据'));
+    if(!offline&&s.hierarchy){
+      const units=s.hierarchy.units;
+      const passed=units.filter(u=>u.status==='COMPLETE'&&u.verdict==='PASS').length;
+      right.append(rowButton('layers','子模块进度',units.length?passed+' / '+units.length+' 已验收 · 查看分工、工作流和回派':'等待拆分方案',
+        ()=>{location.href=inspector('collab/units',view.key);},null,'blue'));
+    }
     if(s.external_score){
       const x=s.external_score;
       right.append(rowButton('inspect',M.externalLabel(x),'独立测评 · 第 '+x.case+' 题 · '+x.score+' / 100',
@@ -1158,7 +1164,7 @@
     reduced:G.reduced,refresh:()=>sync(true)});
   const spaceUI={el,wrap,txt,button,link,tag,icon,code,present,closeAll,line,note,groupTitle,rowButton,
     navigation,
-    mount,route,offline,recordings,time,duration,read,taskSheet,dispatchSheet,attentionSheet,metricsSheet,
+    mount,route,inspector,offline,recordings,time,duration,read,taskSheet,dispatchSheet,attentionSheet,metricsSheet,
     fileList,fileRow,collab,selectFrame,projectSheet,data,helpSheet,reduced:G.reduced,refresh:()=>sync(true),
     bind:(view,label)=>{
       if(!sheet.open)active=view;

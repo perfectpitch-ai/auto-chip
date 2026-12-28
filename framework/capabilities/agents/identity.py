@@ -10,5 +10,5 @@ def independent(task):
     return (task.get("kind") == "review"
             or task['id'].startswith('2.inf.')
             or task["id"] in PAIRED_SEATS
-            or task["id"] in ("3.5.audit", "2.criteria", "3.mutants")
+            or task["id"] in ("3.5.audit", "2.split", "2.criteria", "3.mutants")
             or task["id"] in plan_history.INDEPENDENT)

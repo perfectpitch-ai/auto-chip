@@ -46,7 +46,7 @@ def frozen(block):
         if not events:
             raise a.HarnessError('观测事件为空')
         semantics=a.digest(sorted(events,key=lambda row:row['id']))
-    elif state.get('flow') != 'collab':
+    elif state.get('flow') not in ('collab', 'hierarchical'):
         raise a.HarnessError('缺少冻结的观测协议')
     cfg=base['configs']['tools']
     if cfg!=a.read_config(a.safe_file(block,'config/tools.yaml')):

@@ -8,9 +8,9 @@ import threading
 import yaml
 
 if __package__:
-    from . import collab, evidence, metrics, infinity
+    from . import collab, evidence, metrics, hierarchy, infinity
 else:
-    import collab, evidence, metrics, infinity
+    import collab, evidence, metrics, hierarchy, infinity
 
 _ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError)
 _STATES = {"READY", "RUNNING", "PAUSED", "NEEDS_HUMAN", "COMPLETE", "NOT_STARTED"}
@@ -119,8 +119,10 @@ def initial_workflow(block, open_file):
     try:
         with open_file(block, "config/workflow.yaml") as stream:
             raw = stream.read(256 * 1024 + 1)
-        if len(raw) <= 256 * 1024 and yaml.safe_load(raw).get("flow") == "infinity":
-            return dict(flow="collab", workflow_id="infinity", phases=[])
+        if len(raw) <= 256 * 1024:
+            name = yaml.safe_load(raw).get("flow")
+            if name in ("hierarchical", "infinity"):
+                return dict(flow="collab" if name == "infinity" else name, workflow_id=name, phases=[])
     except (*_ERRORS, yaml.YAMLError, IndexError):
         pass
     return {}
@@ -131,12 +133,9 @@ def _project(state, steps, unit=None):
     if not _ID.fullmatch(run) or status not in _STATES or flow not in ("classic", "dual", *collab.FLOWS):
         raise ValueError
     if unit:
-        parent, epoch, name, revision, child_run = unit
-        source = state["unit_context"]
-        if (flow != "collab" or run != child_run or source.get("parent") != parent or source.get("id") != name
-                or collab._number(source.get("epoch")) != epoch or collab._number(source.get("revision")) != revision):
+        if not hierarchy.matches_unit(state, *unit):
             raise ValueError
-        return nodes(state, steps)
+        return nodes(state, infinity.steps(state, steps))
     project = state.get("baseline", {}).get("configs", {}).get("project", {})
     name = project.get("block_id")
     verdict = state.get("acceptance", {}).get("acceptance_status")
@@ -159,7 +158,7 @@ def _project(state, steps, unit=None):
                     or not isinstance(child_run, str) or not _ID.fullmatch(child_run) or module in seen):
                 continue
             seen.add(module)
-            children.append((run, epoch, module, revision, child_run))
+            children.append((run, epoch, module, revision, child_run, row.get("flow", "collab")))
     active = status == "RUNNING" and state["tasks"].get("2.units", {}).get("status") == "RUNNING"
     return result, children, active
 
@@ -216,7 +215,7 @@ class Portfolio:
         item["name"] = item["name"] or base["name"]
         tasks = list(item.pop("nodes"))
         for unit in children:
-            run, epoch, name, revision, child_run = unit
+            run, epoch, name, revision, child_run, unit_flow = unit
             path = f"units/{run}/e{epoch}/{name}/state/state.json"
             try:
                 child_tasks = self._read(block, path, unit, keep)
@@ -227,7 +226,8 @@ class Portfolio:
                 status = seat["status"]
                 if not active and status == "RUNNING":
                     status = "PAUSED" if item["status"] == "PAUSED" else "READY"
-                tasks.append(dict(seat, unit=name, status=status, child_run=child_run, revision=revision))
+                tasks.append(dict(seat, unit=name, unit_flow=unit_flow, status=status,
+                                  child_run=child_run, revision=revision))
         # 执行进度和验收结果独立。DONE 的失败结果也已结束，仍需保留告警。
         counted = (item.get("infinity") or {}).get("nodes", tasks)
         item["total"] = sum(t["status"] != "SKIPPED" for t in counted)

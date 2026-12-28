@@ -255,6 +255,35 @@ class ProgressTests(unittest.TestCase):
         save(self.a, dict(parent, epoch=4))
         self.assertEqual(len(report()["agents"]), 1)
 
+    def test_hierarchical_preview_and_mixed_flow_children(self):
+        panel = self.panel()
+        (self.a / "state/state.json").unlink()
+        (self.a / "config").mkdir()
+        (self.a / "config/workflow.yaml").write_text("flow: hierarchical\n")
+        preview = panel.collect()["flows"][0]
+        self.assertEqual((preview["status"], preview["workflow_id"]), ("NOT_STARTED", "hierarchical"))
+        units = [dict(id=key, run_id="child-"+key, revision=1, flow=flow) for key, flow in
+                 (("mask", "collab"), ("port", "classic"), ("dma", "infinity"))]
+        parent = state(run="top", flow="hierarchical", epoch=0,
+                       tasks={"2.units": dict(task(), kind="decision")}, hierarchy=dict(units=units))
+        save(self.a, parent)
+        for row, key in zip(units, ["3.1", "2.5.r2", "2.inf.e0.s002.plan"]):
+            name, flow = row["id"], row["flow"]
+            marker = dict(id=name, epoch=0, parent="top", revision=1, flow=flow)
+            child = state(run=row["run_id"], unit_context=marker, workflow_id=flow, tasks={key: task()},
+                          flow="collab" if flow == "infinity" else flow, notes="private")
+            save(self.a / "units/top/e0" / name, child)
+        view = panel.collect()["flows"][0]
+        self.assertEqual(view["missing_units"], 0)
+        self.assertEqual([(n["unit_flow"], n["role"]) for n in view["agents"]],
+                         [("collab", "design"), ("classic", "verifyReview"), ("infinity", "planner")])
+        self.assertNotIn("private", json.dumps(view))
+        units[-1]["flow"] = "collab"  # Same profile cannot stand in for an Infinity checkpoint.
+        save(self.a, parent)
+        mismatch = panel.collect()["flows"][0]
+        self.assertEqual(mismatch["missing_units"], 1)
+        self.assertEqual([n["unit"] for n in mismatch["agents"]], ["mask", "port"])
+
     def test_thousand_nodes_in_a_single_request(self):
         blocks = {}
         for i in range(100):

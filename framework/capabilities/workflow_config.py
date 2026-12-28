@@ -7,7 +7,8 @@ from capabilities import artifacts as a
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES = ROOT / 'workflows'
 DEFAULT_FLOW = 'collab'
-FLOWS = ('classic', 'collab')
+FLOWS = ('classic', 'collab', 'hierarchical')
+UNIT_FLOWS = ('classic', 'collab', 'infinity')
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 FIELDS = {'profile', 'phases', 'repair_from', 'sequence', 'handoffs', 'on_failure', 'checkpoints', 'planner'}
 
@@ -15,6 +16,19 @@ FIELDS = {'profile', 'phases', 'repair_from', 'sequence', 'handoffs', 'on_failur
 def require(condition, message):
     if not condition:
         raise a.HarnessError('工作流配置错误，' + message)
+
+
+def unit_problems(cfg, flow):
+    """Report prerequisites without starting a tool or reading credentials."""
+    from capabilities.agents import agent_runner
+    from capabilities.infinity import problems
+    require(flow in UNIT_FLOWS, '不允许的子模块流程')
+    issues = problems(cfg) if flow == 'infinity' else []
+    try:
+        agent_runner.check_review_models(cfg, flow, paired_reviews=flow == 'infinity')
+    except a.HarnessError as exc:
+        issues.append(str(exc))
+    return issues
 
 
 def ids(framework=ROOT):

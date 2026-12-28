@@ -104,7 +104,11 @@ def path(stage, file):
 def author_inputs(state, task):
     """给作者本轮计划与最近的适用意见。各侧专项审阅不得交叉下发。"""
     selected = {}
-    for stage in reversed(state['infinity']['stages']):
+    stages = state['infinity']['stages']
+    # Integration feedback starts a new unit revision. Earlier consultations
+    # stay in the route history but no longer apply to the new assignment.
+    start = state.get('unit_context', {}).get('advice_start', 0)
+    for stage in reversed(stages[start:]):
         if stage['epoch'] != state['epoch']:
             break
         # A retry shares the same mandate. Only a previous stage in which

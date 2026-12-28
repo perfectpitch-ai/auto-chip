@@ -1,5 +1,5 @@
 """Trusted operations, role scopes and task factories. Ordering belongs to YAML."""
-from .nodes import (assurance, paired, input_check, planning, collaboration,
+from .nodes import (assurance, paired, hierarchical, input_check, planning, collaboration,
                     verification, delivery)
 from .recipes import require
 
@@ -17,6 +17,7 @@ COMPONENTS = {
     'plan_review': ('classic', planning, planning.plan_reviews),
     'implement': ('classic', verification, verification.implementation_tasks),
     'result_review': ('classic', verification, verification.result_reviews),
+    'modules': ('hierarchical', hierarchical, hierarchical.module_tasks),
     'authors': ('collaboration', collaboration, collaboration.author_tasks),
     'sync': ('collaboration', collaboration, collaboration.sync_tasks),
     'gate': ('collaboration', collaboration, collaboration.gate_tasks),
@@ -67,6 +68,8 @@ def build(name, program, upstream):
             audit = next(t for t in items if t['id'] == collaboration.AUDIT)
             audit['deps'].extend(upstream)
             audit['sources'] += assurance.PROOFS + [assurance.RAW]
+    if program.subflow and handler is collaboration:
+        hierarchical.integrate(items)
     return handler, items
 
 

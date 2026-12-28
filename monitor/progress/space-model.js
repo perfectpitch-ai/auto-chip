@@ -55,7 +55,13 @@
     return Math.min(4,M.stageOf(ids[0]||'1'));
   };
   function graph(flow,view,analysis) {
-    const source=view.source, units=flow.tasks.filter(t=>t.unit);
+    const source=view.source;
+    const manifest=source.hierarchy&&new Map(source.hierarchy.units.map(u=>[u.id,u]));
+    const units=flow.tasks.filter(t=>{
+      if(!t.unit||!manifest)return !!t.unit;
+      const child=manifest.get(t.unit);
+      return child&&child.run_id===t.child_run&&child.revision===t.revision&&(child.flow||'collab')===(t.unit_flow||'collab');
+    });
     // Only use the focused snapshot together with its own run's children.
     const current=source.run_id&&source.run_id===flow.source.run;
     const inf=source.infinity;
@@ -72,7 +78,7 @@
       const tasks=unit?[]:(records.get(key)||[]).filter(t=>match(t.attempt,t.started_at));
       const step=!unit&&(!inf||n.latest)&&summaries.get(n.step||key);
       const node={...n,task:key,id:inf?n.id:unitKey(unit,key),rank:0,order:n.order??i,stepInfo:step,
-        deps:unique(n.deps||[]).map(k=>unitKey(unit,k)),name:inf&&n.title||taskName(key,unit?'collab':source.flow),
+        deps:unique(n.deps||[]).map(k=>unitKey(unit,k)),name:inf&&n.title||taskName(key,unit?n.unit_flow||'collab':source.flow),
         actor:role(n),stats:C.collect(tasks),events:unit?[]:(events.get(key)||[]).filter(t=>match(t.attempt,t.at)),
         gates:unit?[]:(gates.get(key)||[]).filter(g=>match(g.row?.attempt??g.audit?.attempt,g.row?.at)),
         tone:n.prior?'grey':tone(n.status),label:n.status==='PENDING'&&tasks.length?'等待复验':M.stepState(n),before:[],after:[]};
@@ -107,7 +113,8 @@
     const defs=definition.slice();
     // Units are separate scopes, not dependencies on equal-named parent tasks.
     for(const [unit,list] of by(units,n=>n.unit)){
-      if(lookup.has(unitKey(unit,list[0].id)))defs.push({name:unit,unit,tasks:list.map(n=>unitKey(unit,n.id))});
+      const name=unit+' · '+(list[0].unit_flow||'collab');
+      if(lookup.has(unitKey(unit,list[0].id)))defs.push({name,unit,tasks:list.map(n=>unitKey(unit,n.id))});
     }
     const groups=defs.map((g,i)=>{
       const tasks=g.tasks.map(id=>lookup.get(id)).filter(Boolean);

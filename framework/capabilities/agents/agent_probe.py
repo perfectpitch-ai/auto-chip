@@ -19,6 +19,8 @@ def fingerprint(config, framework):
              "schemas/mutants.schema.json", "schemas/scenario-map.schema.json",
              "roles/collab_plan_review.md", "roles/collab_exit_review.md", "schemas/collab-review.schema.json",
              "roles/collab_audit.md", "schemas/spec-audit.schema.json", "tools/collab.py",
+             "roles/module_planner.md", "schemas/module-plan.schema.json",
+             "schemas/integration-tests.schema.json", "schemas/integration-routing.schema.json",
              *config.get("role_files", {}).values()]
     # 阶段定义和动态角色提示也会改变任务材料范围。
     files += ["plugins/runtime_worker.py", "plugins/bundle.py", "contracts/contract.schema.json"]

@@ -35,7 +35,7 @@ def _write(path, value, limit=client.MAX_LIVE):
 
 def setup(base, framework, state, task):
     """prepare 最后一步。live.json 的原子出现表示本次尝试可接收更新。"""
-    if state.get('flow') != 'collab' or task['id'] not in SIDES:
+    if state.get('flow') not in ('collab', 'hierarchical') or task['id'] not in SIDES:
         return
     meta = _identity(state, task)
     helper = a.safe_file(framework, 'tools/collab.py').read_bytes()

@@ -2,7 +2,12 @@
 
 // 子模块审查、子模块验收、顶层总审查是三类不同的结论。
 const unitRoute = id => '#collab/units'+(id ? '/'+encodeURIComponent(id) : '');
+const unitFlow = u => u.flow || 'collab';
 const unitSteps = {'1':'输入检查','3.1':'设计','3.2':'验证','3.sync':'双方同步','3.3':'构建与自检',
+  '2.1':'设计方案','2.2':'验证方案','2.3.request':'验证提需','2.3.offer':'设计回应','2.3.confirm':'验证确认',
+  '2.3.judge':'接口裁决','2.4':'设计方案评审','2.5':'验证方案评审','2.6':'方案终检',
+  '2.criteria':'冻结场景','3.plan.gpt':'方案评审','3.plan':'方案裁决','3.mutants':'变异方案',
+  '3.mutation':'变异测试','3.exit.gpt':'出口评审','3.exit':'出口裁决',
   '3.4':'仿真回归','3.5.debug':'Debug 查因','3.5.audit':'模块审查','3.5':'结果裁决','4':'验收交付'};
 
 function moduleGraph(parents) {
@@ -21,13 +26,19 @@ function unitStatus(u) {
 }
 
 function unitStep(u) {
-  return u.step ? u.step.split('/').map(step=>unitSteps[step] || step).join(' / ') : '暂无步骤';
+  if (!u.step) return '暂无步骤';
+  return u.step.split('/').map(step=>{
+    if (step.startsWith('2.inf.')) return step.endsWith('.plan') ? 'AI 规划' : '专项分析';
+    const seat = step.match(/^(2\.[45]|3\.5)\.r([1-3])$/);
+    if (seat) return (seat[1]==='3.5' ? '结果评审' : unitSteps[seat[1]])+' '+seat[2];
+    return unitSteps[step] || step;
+  }).join(' / ');
 }
 
 function unitMatches(u,filter,query,routes) {
   const matches = filter==='returned' ? routes.some(r=>r.route==='module' && r.unit===u.id) :
     filter==='all' || unitState(u)===filter;
-  return matches && (!query || [u.id,u.summary,...u.requirements].some(s=>s.toLowerCase().includes(query)));
+  return matches && (!query || [u.id,unitFlow(u),u.summary,...u.requirements].some(s=>s.toLowerCase().includes(query)));
 }
 
 function unitSummary({units}) {
@@ -63,6 +74,8 @@ function unitRepairLink(route) {
 }
 
 function unitAudit(u) {
+  if (u.flow==='classic') return u.audit ? '结果评审'+auditVerdict(u.audit.verdict)+' · '+u.audit.passed+'/'+u.audit.total+' 票' :
+    '结果评审 · 暂无结论';
   if (!u.audit) return '模块审查 · 暂无结论';
   return '模块审查'+auditVerdict(u.audit.verdict)+' · '+u.audit.passed+'/'+u.audit.total;
 }
@@ -82,8 +95,8 @@ function unitTiles(book,quality=false) {
     tile.dataset.tone = unitState(u);
     tile.title = u.summary;
     if (quality || u.status==='COMPLETE') tile.dataset.audit = u.audit?.verdict || '';
-    tile.append(el('strong','',u.id),el('span','',unitStatus(u)),el('small','',
-      quality || u.status==='COMPLETE' ? unitAudit(u) : [u.step,unitStep(u)].filter(Boolean).join(' · ')));
+    const progress = quality || u.status==='COMPLETE' ? unitAudit(u) : [u.step,unitStep(u)].filter(Boolean).join(' · ');
+    tile.append(el('strong','',u.id),el('span','',unitStatus(u)),el('small','',unitFlow(u)+' · '+progress));
     tiles.append(tile);
   }
   return tiles;
@@ -132,17 +145,18 @@ function unitDetails(u,book) {
   const title = el('div','unit-heading');
   const tag = el('strong','unit-label',unitStatus(u));
   tag.dataset.tone = unitState(u);
-  title.append(el('h2','',u.id),tag,el('span','',u.revision==null ? '' : '版本 '+u.revision));
+  title.append(el('h2','',u.id),el('code','',unitFlow(u)),tag,el('span','',u.revision==null ? '' : '版本 '+u.revision));
   const flow = el('div','unit-progress');
   const steps = el('div');
   steps.append(el('small','','执行步骤'),el('strong','',[u.step,unitStep(u)].filter(Boolean).join(' · ')));
   const audit = el('div');
   audit.dataset.verdict = u.audit?.verdict || '';
-  audit.append(el('small','','功能点核对'),el('strong','',unitAudit(u)));
+  audit.append(el('small','',u.flow==='classic' ? '三席独立评审' : '功能点核对'),el('strong','',unitAudit(u)));
   flow.append(steps,audit);
   const facts = el('div','unit-facts');
   const returned = book.routes.filter(r=>r.unit===u.id && r.route==='module');
-  for (const [label,value] of [['协作轮次',u.round],['待解决问题',u.issues],['Agent 调用',u.agent_calls],['回派记录',returned.length]]) {
+  const roundLabel = u.flow==='classic' ? '结果评审轮次' : '协作轮次';
+  for (const [label,value] of [[roundLabel,u.round],['待解决问题',u.issues],['Agent 调用',u.agent_calls],['回派记录',returned.length]]) {
     const fact = el('div');
     fact.append(el('small','',label),el('strong','',value ?? '—'));
     facts.append(fact);
@@ -188,7 +202,7 @@ function createHierarchyView() {
       const link = journeyLink(unitRoute(u.id),'','unit-line');
       link.dataset.tone = unitState(u);
       link.append(el('strong','',u.id),el('span','',unitStatus(u)),
-        el('small','',[(u.round!=null ? '第 '+u.round+' 轮' : ''),u.step,unitStep(u)].filter(Boolean).join(' · ')));
+        el('small','',[unitFlow(u),(u.round!=null ? '第 '+u.round+' 轮' : ''),u.step,unitStep(u)].filter(Boolean).join(' · ')));
       return link;
     },book.units.length ? '无匹配项' : '等待模块拆分');
     for (const item of list.children) {

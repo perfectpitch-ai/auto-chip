@@ -12,7 +12,7 @@ from . import verification as verify
 
 SYNC = '3.sync'
 GATE = 'feedback/gate.json'
-DRAFTS = {DP, VP, ACC, assurance.MAPPING}
+DRAFTS = {DP, VP, ACC, assurance.MAPPING, 'contracts/integration-tests.json'}
 WAIT_POINTS = assurance.TASKS | {'3.4'} | set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
 
 def initial():
@@ -92,6 +92,9 @@ def preflight(ctx, item):
         if batch:
             # 收件与认领分开。交付本批修复前不扣任何问题的复验额度。
             item.update(mode='repair', pool_ids=_ledger_ids(batch), repair_origin=batch['batch_id'])
+            if ctx.program.subflow and item['id'] == '3.1':
+                from capabilities.verification import hierarchy_integration as integration
+                integration.authorize_patches(item, batch)
     elif item['id'] == SYNC:
         data = ctx.state['collab']
         if not data['messages'] or data['messages'][-1]['round'] != data['round']:
@@ -114,7 +117,9 @@ def preflight(ctx, item):
 def redispatch(ctx, target='authors', *, side=None, origin='discussion'):
     review_policy.check_new_round(ctx)
     roots = ctx.program.nodes[target]
-    if target == 'authors':
+    if ctx.state.get('hierarchy', {}).get('repairs'):
+        roots = ctx.program.nodes['modules'][-1:]
+    elif target == 'authors':
         roots = repair.select(ctx, side, origin)
     ctx.invalidate(roots)
     ctx.state['collab']['round'] += 1
@@ -172,6 +177,16 @@ def _sync(ctx, item):
         for key, side in AUTHORS.items():
             state['tasks'][key]['issue_ids'] = [i for r in collab_workspace.current(work)
                                                if side in r['owners'] for i in r['ledger_ids']]
+    if ctx.program.subflow:
+        from capabilities.verification import hierarchy_integration as integration
+        if integration.queue_patches(ctx, item):
+            _decision(ctx, item, 'repair', '集成方已提交模块补丁，重新验证受影响子线')
+            redispatch(ctx)
+            return
+        integration.assemble(ctx, item)
+    elif state.get('unit_context', {}).get('patch'):
+        from capabilities.verification import hierarchy_integration as integration
+        integration.apply_patch(ctx, item)
     if ctx.program.paired_reviews:
         repair.freeze(state)
         _, mapping = assurance.check_mapping(ctx.block, state, state['artifacts'])
@@ -302,6 +317,10 @@ def _decide(ctx, item):
         _decision(ctx, item, 'human', reason)
         ctx.wait(item, reason)
     elif audit and audit['verdict'] == 'PASS':
+        if ctx.program.subflow:
+            from capabilities.verification import hierarchy_integration as integration
+            integration.verify(ctx.block, state)
+            integration.report(ctx, item)
         _decision(ctx, item, 'advance', '执行及独立审查通过，全部功能点与问题已复核')
         _report(ctx, item, gate)
         if ctx.program.paired_reviews:
@@ -310,6 +329,9 @@ def _decide(ctx, item):
             verify.freeze_delivery(ctx, item)
     else:
         collab = state['collab']
+        if ctx.program.subflow:
+            from capabilities.verification import hierarchy_integration as integration
+            integration.route(ctx, batch, audit)
         collab['batches'].append(batch)
         collab['active_batch'] = batch['batch_id']
         collab_workspace.enqueue(work, batch)
@@ -394,6 +416,8 @@ def on_error(ctx, item, reason):
 
 def resume_route(ctx, route, resolution):
     tasks = ctx.state['tasks']
+    if ctx.program.subflow and tasks['2.units']['status'] != 'DONE':
+        raise a.HarnessError('子模块尚未通过验收。请在等待的子线上使用 --unit，或重试当前拆分任务')
     wait = ctx.state.get('wait') or {}
     if wait.get('task_id') == '3.5' and wait['category'] == 'decision':
         raise a.HarnessError('当前批次未获派发，不能跳过裁决。达到修复上限时请用 --issue 和 --extra-repairs 追加轮次')

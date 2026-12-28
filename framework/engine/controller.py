@@ -19,7 +19,7 @@ from . import plan_recovery
 from .recipes import profile, select_flow
 from .scheduler import Workflow
 from .scheduler import FLOWS, DEFAULT_FLOW, definitions  # 保留原有 Python 调用入口
-from engine.nodes import verification, collaboration, paired
+from engine.nodes import verification, collaboration, hierarchical, paired
 from .state import RunState
 from .executor import Executor
 
@@ -85,12 +85,17 @@ class Controller(RunState, Executor):
         if self.state and self.state.get('version') != VERSION:
             raise a.HarnessError('运行状态版本不匹配；禁止静默迁移已批准证据')
         if self.state:
-            if self.state.get('unit_context') or self.flow not in FLOWS:
+            unit = self.state.get('unit_context')
+            if unit is not None or owner:
+                self._check_unit(unit, self.workflow_id)
+            if self.flow not in FLOWS:
                 raise a.HarnessError('此检查点属于已停用的流程，请使用原发布版本查看或续跑')
             baseline = self.state['baseline']
             if (self.flow != baseline.get('flow', 'classic')
                     or self.workflow_id != baseline.get('workflow_id', self.flow)):
                 raise a.HarnessError('工作流名称或执行策略与运行基线不一致')
+            if self.flow == 'hierarchical' and 'default_flow' not in self.state.get('hierarchy', {}):
+                raise a.HarnessError('旧版分层检查点缺少子流程绑定，请用原发布版本续跑')
         self.program = self._compile(self.workflow_id, self.state['baseline']['configs']) if self.state else None
         if self.state:
             infinity.restore(self.program, self.state, self.block)
@@ -103,12 +108,25 @@ class Controller(RunState, Executor):
                 self.wait(first, '、'.join(unresolved.values())+'。核对原作业已结束后用 --retry 和 --resolution 重试',
                           'job_unknown', failures=unresolved)
 
+    def _check_unit(self, unit, workflow_id):
+        if not self.owner:
+            raise a.HarnessError('子线由父 Block 管理，请从父级操作')
+        if (not isinstance(unit, dict) or type(unit.get('epoch')) is not int
+                or unit['epoch'] < 0 or unit.get('flow') != workflow_id):
+            raise a.HarnessError('子模块未绑定父运行或工作流')
+        expected = (Path(self.owner).resolve() / 'units' / a.identifier(unit.get('parent'))
+                    / ('e%d' % unit['epoch']) / a.identifier(unit.get('id')))
+        if self.block != expected:
+            raise a.HarnessError('子模块目录与父级登记不一致')
+
     def _compile(self, workflow_id, cfg):
         if self.state and profile(workflow_id, self.framework) != self.flow:
             raise a.HarnessError('工作流执行策略与运行基线不一致')
         config = cfg['workflow']
         program = Workflow(workflow_id, config.get('sequence'), framework=self.framework, handoffs=config.get('handoffs'),
-                           paired_reviews=not self.owner and config.get('paired_reviews', True))
+                           paired_reviews=config.get('paired_reviews', True))
+        if config.get('unit_flows') and not program.subflow:
+            raise a.HarnessError('unit_flows 仅适用于 hierarchical 分层工作流')
         if config.get('required_scenarios') and not program.paired_reviews:
             raise a.HarnessError('所选工作流不能关闭 required_scenarios 要求的独立评审')
         return program
@@ -160,11 +178,13 @@ class Controller(RunState, Executor):
         return select_flow(flow if flow is not None else cfg['workflow'].get('flow'),
                            assured=cfg['project'].get('assurance', {}).get('multi_model'), framework=self.framework)
 
-    def start(self, *, flow=None):
+    def start(self, *, flow=None, unit_context=None):
         cfg = None if self.state else a.configs(self.block, owner=self.owner, framework=self.framework)
         workflow_id = self.selected_flow(flow, cfg)
         if self.state:
             return
+        if unit_context is not None or self.owner:
+            self._check_unit(unit_context, workflow_id)
         flow = profile(workflow_id, self.framework)
         agent_runner.check_review_models(cfg, flow)
         self.program = self._compile(workflow_id, cfg)
@@ -178,8 +198,12 @@ class Controller(RunState, Executor):
                           artifacts={}, issues={}, sessions={}, decisions=[], review_cycles={},
                           review_snapshots={}, events=[], wait=None, approved_snapshot=None,
                           counters={'agent_calls': 0, 'steps': 0, 'sequence': 0})
+        if unit_context is not None:
+            self.state['unit_context'] = deepcopy(unit_context)
         if self.program.collaborative:
             self.state['collab'] = collaboration.initial()
+        if self.program.subflow:
+            self.state['hierarchy'] = hierarchical.initial(self.program.subflow)
         if self.program.adaptive:
             infinity.initialize(self)
         self.save_config()
@@ -196,14 +220,19 @@ class Controller(RunState, Executor):
             raise a.NeedsHuman('输入、配置或框架发生变化；修改原文后使用 resume --accept-changes 固定新版本并重查')
 
     def resume(self, resolution=None, accept_changes=False, retry=False, route=None,
-               issue_id=None, extra_repairs=0, manual_feedback=None, *, upgrade_reviews_from=None):
+               issue_id=None, extra_repairs=0, manual_feedback=None, unit=None, *, upgrade_reviews_from=None):
         if not self.state:
             raise a.HarnessError('还没有运行状态')
         if (self.state.get('wait') or {}).get('category') == 'review_limit':
             raise a.HarnessError('评审轮次已达上限，本次运行已停止。请核对人工介入说明，处理后在新 Block 评审。')
-        if upgrade_reviews_from is not None and (accept_changes or retry or extra_repairs
+        if self.state.get('unit_context') and not self.owner:
+            raise a.HarnessError('请在父 Block 使用 resume --unit 指定子线')
+        if upgrade_reviews_from is not None and (unit or accept_changes or retry or extra_repairs
                 or issue_id or manual_feedback is not None or route != 'replan-both'):
             raise a.HarnessError('评审升级仅与 --route replan-both 和 --resolution 配合使用')
+        if unit:
+            return hierarchical.resume_unit(self, unit, resolution, retry, route, issue_id, extra_repairs,
+                                            accept_changes, manual_feedback)
         if self.state['status'] == 'COMPLETE':
             raise a.HarnessError('该运行已正常结束；保留交付结果，使用新 Block 运行目录开展新任务')
         if (self.state.get('wait') or {}).get('category') == 'job_unknown' and (not retry or route):
@@ -277,6 +306,8 @@ class Controller(RunState, Executor):
             self.invalidate(['1'])
             if self.program.collaborative:
                 collaboration.rebase(self.state, old_baseline)
+                if self.program.subflow:
+                    self.state['hierarchy'] = hierarchical.initial(self.program.subflow)
             else:
                 plan_history.rebase(self,old_baseline,old_tasks)
             self.save_config()
@@ -342,7 +373,8 @@ class Controller(RunState, Executor):
                 result['workflow_id'] = self.selected_flow()
                 result['flow'] = profile(result['workflow_id'], self.framework)
             return result
-        return {**(paired.summary(self) if self.program.paired_reviews else {}),
+        return {**({'hierarchy':hierarchical.summary(self.state)} if self.program.subflow else {}),
+                **(paired.summary(self) if self.program.paired_reviews else {}),
                 **({'infinity': self.state['infinity']} if self.program.adaptive else {}),
                 'block':str(self.block), 'run_id':self.state['run_id'], 'flow':self.flow,
                 'workflow_id':self.workflow_id, 'status':self.state['status'],

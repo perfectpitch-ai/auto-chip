@@ -21,10 +21,21 @@ class HierarchyTests(unittest.TestCase):
             for flow in ("collab", "classic", "hierarchical"):
                 path.write_text(json.dumps(dict(flow=flow)))
                 view = server.snapshot(block)
-                self.assertEqual(view["retired"], flow == "hierarchical")
-                self.assertNotIn("hierarchy", view)
-                self.assertEqual(view["flow"], "classic" if flow == "classic" else "collab")
-                self.assertFalse({"2.split", "2.units"} & {n["id"] for n in view["nodes"]})
+                self.assertFalse(view["retired"])
+                self.assertEqual(view["flow"], flow)
+                self.assertEqual("hierarchy" in view, flow == "hierarchical")
+                self.assertEqual("collab" in view, flow in collab.FLOWS)
+                nodes = [n["id"] for n in view["nodes"]]
+                report = metrics.Metrics(None, server.TASK_STEP).collect(server.load_state(block))
+                steps = [s["id"] for stage in report["stages"] for s in stage["steps"]]
+                for key in ("2.split", "2.units"):
+                    self.assertEqual(key in nodes, flow == "hierarchical")
+                    self.assertEqual(key in steps, flow == "hierarchical")
+                if flow == "hierarchical":
+                    self.assertEqual(nodes, ["1", "2.split", "2.units", *list(collab.STEPS)[1:]])
+                    self.assertEqual(view["hierarchy"]["units"], [])
+                    self.assertEqual(nodes, steps)
+                    self.assertEqual([n["parts"][0]["actor"] for n in view["nodes"][1:3]], ["planner", "scheduler"])
             self.assertFalse((block / "state").exists())
 
     def test_parent_is_authoritative_child_only_supplies_live_steps(self):
@@ -51,6 +62,7 @@ class HierarchyTests(unittest.TestCase):
         public = hierarchy.summary(state, read)
         self.assertNotIn("私有", json.dumps(public, ensure_ascii=False))
         unit, = public["units"]
+        self.assertEqual(unit["flow"], "collab")
         self.assertEqual((unit["step"], unit["agent_calls"], unit["revision"]), ("3.1/3.2", 5, 2))
         self.assertEqual(unit["audit"], dict(verdict="FAIL", passed=1, total=2))
         self.assertEqual([r["unit"] for r in public["routes"]], ["mod_a", ""])
@@ -64,6 +76,26 @@ class HierarchyTests(unittest.TestCase):
         self.assertEqual(hierarchy.summary(state, lambda p, n: b"{")["units"][0]["step"], "1")
         state["tasks"]["2.units"]["status"] = "DONE"
         self.assertEqual(hierarchy.summary(state, lambda *_: self.fail("不再读取子线"))["units"][0]["step"], "1")
+
+    def test_live_steps_match_the_bound_child_workflow_and_profile(self):
+        row = dict(id="dma", status="READY", revision=1, step="1", run_id="child")
+        state = dict(flow="hierarchical", status="RUNNING", run_id="parent", epoch=2,
+                     tasks={"2.units": dict(status="RUNNING")}, hierarchy=dict(units=[row]))
+        marker = dict(parent="parent", id="dma", epoch=2, revision=1)
+        for flow, profile, step in [("classic", "classic", "2.4.r2"), ("infinity", "collab", "2.inf.e0.s033.plan"),
+                                    ("classic", "classic", "3.5.r1"), ("infinity", "collab", "3.exit.gpt")]:
+            row["flow"] = flow
+            child = dict(run_id="child", flow=profile, workflow_id=flow, unit_context=marker, status="RUNNING",
+                         tasks={step: dict(status="RUNNING"), "private": dict(status="RUNNING")})
+            def projected(**changes):
+                read = lambda *_: json.dumps(dict(child, **changes)).encode()
+                return hierarchy.summary(state, read)["units"][0]
+            self.assertEqual((projected()["flow"], projected()["step"]), (flow, step))
+            self.assertEqual(projected(workflow_id="collab")["step"], "1")
+            self.assertEqual(projected(flow="hierarchical")["step"], "1")
+            self.assertEqual(projected(unit_context=dict(marker, flow="collab"))["step"], "1")
+        row["flow"] = "untrusted"
+        self.assertFalse(hierarchy.summary(state)["units"])
 
     def test_parent_view_hides_private_unit_wait_and_raw_contracts(self):
         blocked = dict(id="read_unit", status="NEEDS_HUMAN", step="3.sync", agent_calls=7, revision=1)
@@ -82,7 +114,12 @@ class HierarchyTests(unittest.TestCase):
         self.assertEqual([f["name"] for f in view["files"]], ["分层集成报告.md"])
         self.assertNotIn("私有说明", json.dumps(view, ensure_ascii=False))
         self.assertIn("read_unit", view["wait"])
+        self.assertTrue(view["hierarchy"]["legacy"])
+        self.assertNotIn("resume --unit", view["wait"])
         self.assertIn("原发布版本", view["wait"])
+        self.assertIn("resume --unit", hierarchy.wait_message(state["wait"], [blocked]))
+        blocked.update(status="COMPLETE", verdict="FAIL")
+        self.assertNotIn("resume --unit", hierarchy.wait_message(state["wait"], [blocked]))
 
     def test_unit_waves_exclude_pause_and_child_calls(self):
         names = [(0, "run_started"), (1, "task_started:2.split"), (1, "agent_budget_reserved:2.split"),

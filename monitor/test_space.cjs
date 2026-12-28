@@ -74,6 +74,19 @@ test('child runs have independent identities, no borrowed times, dependencies, o
   assert.equal(m.links.length,4);
 });
 
+test('a hierarchical detail uses only the matching child revision and workflow from the indexed run',()=>{
+  const nodes=[node('1'),node('2.units',['1'])];
+  const units=['port','dma','mux','alu'].map(unit=>({...node('2.1'),unit,unit_flow:'classic',child_run:'run-'+unit,revision:2}));
+  const hierarchy={units:units.map(({unit:id,child_run:run_id})=>({id,run_id,flow:'classic',revision:2}))};
+  hierarchy.units[1].revision=3;
+  hierarchy.units[2].flow='infinity';
+  hierarchy.units[3].run_id='other';
+  const m=make(nodes,frozen('1','2.units'),{flow:'hierarchical',hierarchy},[],[],units);
+  assert.deepEqual(m.children.map(e=>e.to.name),['port · classic']);
+  assert.equal(m.lookup.get('port/2.1').name,'制定设计方案');
+  assert.equal(m.nodes.length,3);
+});
+
 test('review attempts and elapsed overlap cannot substitute for the actual repair batch',()=>{
   const nodes=[node('3.1'),node('3.2'),node('3.sync',['3.1','3.2']),node('3.plan',['3.sync'])];
   const loops=[{batch_id:'first',edges:[['3.plan','3.1'],['3.plan','3.2']],steps:[['3.1','3.2'],['3.sync'],['3.plan']],closed:true},

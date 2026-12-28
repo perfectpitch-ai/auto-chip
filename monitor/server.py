@@ -467,14 +467,14 @@ def load_state(block):
                 with open_file(block, "config/project.yaml") as stream:
                     strict = yaml.safe_load(stream).get("assurance", {}).get("multi_model")
                 flow = "classic" if strict is True else "collab"
-            if flow in ("collab", "classic"):
+            if flow in (*collab.FLOWS, "classic"):
                 state["flow"] = flow
             elif flow == "infinity":
                 state.update(flow="collab", workflow_id="infinity")
-            elif flow in ("dual", "hierarchical"):
+            elif flow == "dual":
                 # Continue to read historical checkpoints, never offer this profile on a new run.
                 state.update(status="NEEDS_HUMAN", retired=True, wait={
-                    "reason": "原流程已移除。请选择 collab、classic 或 infinity，以下为默认流程预览。"})
+                    "reason": "原流程已移除。请选择 collab、classic、hierarchical 或 infinity，以下为默认流程预览。"})
         except (OSError, ValueError, AttributeError, KeyError, IndexError, TypeError,
                 yaml.YAMLError, RecursionError, OverflowError):
             pass
@@ -556,10 +556,11 @@ def snapshot(block):
     history, routes = loops.task_history(state, TASK_STEP, read)
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
                 flow=flow, workflow_id=state.get("workflow_id", flow), **extra,
-                demo=flow in ("classic", "collab") and not state.get("retired") and (block / "DEMO_ONLY.txt").is_file(),
+                demo=flow in ("classic", *collab.FLOWS) and not state.get("retired") and (block / "DEMO_ONLY.txt").is_file(),
                 retired=bool(state.get("retired")), status=state["status"],
                 updated=events[-1].get("at") if events else None,
-                wait=hierarchy.wait_message(wait, extra.get("hierarchy", {}).get("units", [])),
+                wait=hierarchy.wait_message(wait, extra.get("hierarchy", {}).get("units", []),
+                                            legacy=extra.get("hierarchy", {}).get("legacy", False)),
                 spec_wait=wait.get("category") == "spec",
                 acceptance=state.get("acceptance", {}).get("acceptance_status"),
                 health=health.collect(state, block, spec),

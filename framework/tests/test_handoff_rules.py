@@ -41,6 +41,16 @@ class HandoffRules(unittest.TestCase):
                     self.assertEqual(task[field], program.tasks[key][field])
             self.assertNotIn(rule(), default.handoffs.rules)
 
+    def test_child_rules_are_scoped_and_checked_during_parent_compilation(self):
+        steps = Workflow('hierarchical').sequence
+        steps[1]['handoffs'] = [rule()]
+        program = Workflow('hierarchical', steps)
+        self.assertEqual(program.child_handoffs, [rule()])
+        self.assertNotIn(rule(), program.handoffs.rules)
+        steps[1]['handoffs'] = [rule(source='2.split')]
+        with self.assertRaises(a.HarnessError):
+            Workflow('hierarchical', steps)
+
     def context(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

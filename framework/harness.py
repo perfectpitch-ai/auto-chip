@@ -28,6 +28,7 @@ FRAMEWORK=Path(__file__).resolve().parent
 
 def workflows(selected=None):
     from engine.scheduler import Workflow
+    from capabilities.workflow_config import UNIT_FLOWS
     from capabilities.methods import cards
     blocks = ids(FRAMEWORK)
     trials = strategies.library(FRAMEWORK)
@@ -44,7 +45,8 @@ def workflows(selected=None):
                         experts=EXPERTS, policy=POLICY, on_failure=flow.on_failure,
                         operations={k: dict(role=v['role'], deps=v['deps'], purpose=v['purpose'])
                                     for k, v in flow.tasks.items()})
-        return dict(mode='run', workflow_id=selected, phases=flow.phases, repair_from=flow.repair_from,
+        units = {'unit_flows': UNIT_FLOWS, 'default_unit_flow': flow.subflow} if flow.subflow else {}
+        return dict(mode='run', workflow_id=selected, phases=flow.phases, repair_from=flow.repair_from, **units,
                     tasks={k: dict(role=v['role'], deps=v['deps'], purpose=v['purpose'])
                            for k, v in flow.tasks.items()})
     if selected:
@@ -111,12 +113,20 @@ def doctor(block, flow=None):
     workflow_id=controller.selected_flow(flow, cfg)
     flow=profile(workflow_id, FRAMEWORK)
     program=controller._compile(workflow_id, cfg)
+    selected_units = {}
+    if program.subflow:
+        from capabilities.workflow_config import unit_problems
+        selected_units.update(cfg['workflow'].get('unit_flows', {}))
+        if controller.state:
+            selected_units.update({row['id']: row['flow'] for row in controller.state['hierarchy']['units']})
+        for name, child_flow in sorted(selected_units.items()):
+            problems.extend(f'{name} ({child_flow}) {why}' for why in unit_problems(cfg, child_flow))
     try:
         agent_runner.check_review_models(cfg, flow, paired_reviews=program.paired_reviews)
     except HarnessError as exc:
         problems.append(str(exc))
     problems += ['Agent: '+x for x in agent_runner.preflight(cfg['agents'],agent=True,block=block,
-                                                           check_reviewers=flow=='classic')]
+                                                           check_reviewers=flow=='classic' or 'classic' in selected_units.values())]
     problems += ['EDA: '+x for x in eda_runner.preflight(cfg['tools'])]
     if program.adaptive:
         from capabilities.infinity import problems as infinity_problems
@@ -150,6 +160,7 @@ def doctor(block, flow=None):
     ignored=[name for key,name in INPUTS.items()
              if scope[key]=='not_provided' and (Path(block)/'inputs'/name).exists()]
     return {'ready':not problems,'version':VERSION,'flow':flow,'workflow_id':workflow_id,
+            **({'unit_flows': selected_units} if program.subflow else {}),
             'handoffs':program.handoffs.rules,'problems':problems,'storage':inventory(block),'input_scope':scope,'ignored_unconfigured_files':ignored,
             'note':'doctor 仅检查配置与依赖；部署后还需 isolation-probe 和真实 Block 端到端验收。'}
 
@@ -193,8 +204,9 @@ def main(argv=None):
             command.add_argument('--seed',action='append',type=int,required=True,help='可重复给出')
         if name=='run':
             command.add_argument('--max-steps',type=int,default=1,help='最多推进的任务数，默认 1。多步运行按 workflow.max_parallel_agents 并发调度独立角色')
-            command.add_argument('--until-stage',choices=['1','2'],help='1 在输入通过时返回，2 在 collab 双方 Ready 或 classic 终检后返回')
+            command.add_argument('--until-stage',choices=['1','2'],help='1 在输入通过时返回，2 在 hierarchical 子模块全部通过、collab/infinity 双方 Ready 或 classic 终检后返回')
         if name=='resume':
+            command.add_argument('--unit',help='hierarchical 恢复指定子模块，其余子线保留检查点')
             command.add_argument('--resolution',help='人工处理原因与依据，写入历史')
             command.add_argument('--accept-changes',action='store_true',help='接受新输入/配置/框架版本；保守失效全部相关任务')
             command.add_argument('--upgrade-reviews-from', type=Path, metavar='OLD_FRAMEWORK',
@@ -238,7 +250,7 @@ def main(argv=None):
                 elif args.command=='run':
                     if args.max_steps<1:raise HarnessError('max-steps 必须大于 0')
                     result=scheduler.run(args.max_steps, until_stage=args.until_stage, flow=args.flow)
-                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,upgrade_reviews_from=args.upgrade_reviews_from)
+                elif args.command=='resume':result=scheduler.resume(args.resolution,args.accept_changes,args.retry,args.route,args.issue,args.extra_repairs,read_json(args.feedback) if args.feedback else None,unit=args.unit,upgrade_reviews_from=args.upgrade_reviews_from)
                 elif args.command=='archive':
                     if not scheduler.state:raise HarnessError('尚未启动')
                     result=clean(block,scheduler.state,args.apply)
