@@ -180,7 +180,7 @@
           "enum": ["collab", "classic", "hierarchical"]
         },
         "workflow_id": {
-          "const": "infinity"
+          "enum": ["infinity", "collab-direct"]
         },
         "workflow_status": {
           "const": "COMPLETE"

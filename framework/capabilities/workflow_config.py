@@ -6,7 +6,7 @@ from capabilities import artifacts as a
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES = ROOT / 'workflows'
-DEFAULT_FLOW = 'collab'
+DEFAULT_FLOW = 'collab-direct'
 FLOWS = ('classic', 'collab', 'hierarchical')
 UNIT_FLOWS = ('classic', 'collab', 'infinity')
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')

@@ -62,7 +62,7 @@ class FlowSelection(unittest.TestCase):
         policy = a.read_config(config)
         policy.pop('flow')
         a.write_config(config, policy)
-        self.assertEqual(self.s.selected_flow(), 'collab')
+        self.assertEqual(self.s.selected_flow(), 'collab-direct')
         self.s.start(flow='classic')
         state = self.s.state
         state.pop('flow')
@@ -95,7 +95,7 @@ class FlowSelection(unittest.TestCase):
 
     def test_retired_workflow_cannot_start_or_be_inherited(self):
         from engine.recipes import ids, profile
-        self.assertEqual(ids(F), ('classic', 'collab', 'hierarchical', 'infinity'))
+        self.assertEqual(ids(F), ('classic', 'collab', 'collab-direct', 'hierarchical', 'infinity'))
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(a.HarnessError):
                 self.s.start(flow='dual')

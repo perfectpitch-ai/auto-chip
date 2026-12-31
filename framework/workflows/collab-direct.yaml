@@ -1,0 +1,18 @@
+profile: collab
+phases:
+  SPEC 与必测场景:
+    - input
+    - criteria
+  直接设计与验证:
+    - parallel: authors
+    - sync
+  工程验证:
+    - eda
+    - mutants
+    - mutation
+  实测报告与交付:
+    - parallel: reports
+    - switch: {FAIL: debug, PASS: audit}
+    - resolve
+    - exit_pair
+    - delivery

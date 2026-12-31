@@ -1,6 +1,6 @@
 """两侧共同就绪后执行。失败由 Debug 查因，通过后由独立审查员逐点核验。"""
 
-from capabilities import artifacts as a
+from capabilities import artifacts as a, direct
 from capabilities.agents import agent_runner, collab_channel, collab_workspace
 from capabilities.review import collab_audit, collab_debug
 from capabilities.eda import eda_runner
@@ -13,7 +13,7 @@ from . import verification as verify
 SYNC = '3.sync'
 GATE = 'feedback/gate.json'
 DRAFTS = {DP, VP, ACC, assurance.MAPPING, 'contracts/integration-tests.json'}
-WAIT_POINTS = assurance.TASKS | {'3.4'} | set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
+WAIT_POINTS = set(direct.REPORTS) | assurance.TASKS | {'3.4'} | set(AUTHORS) | set(paired.PAIRED_SEATS) | paired.DECISIONS | {SYNC, DEBUG, AUDIT, '3.5'}
 
 def initial():
     return dict(round=1, review_rounds=[], messages=[], batches=[], audits=[], discussions=0, workspace=collab_workspace.initial())
@@ -46,6 +46,30 @@ def author_tasks():
                           plans + [code + '/*', _sync_name(side)],
                           '依据 SPEC 编写和维护本侧方案与代码，与对方同步，按当前批次独立决定修复。'))
     return items
+
+
+def report_tasks():
+    sources = ORIGINALS + [ACC, 'engineering:*', 'diagnostic-evidence:*', GATE] + assurance.PROOFS
+    return [task(key, 'agent', key, 'collab_report', ['3.mutation'], sources, [path],
+                 '仅根据本轮冻结工程与实测证据编写' + path + '，不得修改工程或验收条件。')
+            for key, path in direct.REPORTS.items()]
+
+
+def direct_contracts(name, items):
+    for item in items:
+        key = item['id']
+        if name == 'authors' or key == DEBUG:
+            item['sources'] = [s for s in item['sources'] if s.lstrip('?') not in (DP, VP)]
+            item['outputs'] = [s for s in item['outputs'] if s not in (DP, VP)]
+            if name == 'authors':
+                item['purpose'] = '依据 SPEC 直接实现本侧工程，与对方同步并修复。无需提交方案或报告。'
+        if key == SYNC:
+            item['outputs'].append(assurance.PROBES)
+        if key == AUDIT or key == '3.exit.gpt':
+            item['sources'] = [{DP: direct.DESIGN, VP: direct.VERIFICATION}.get(s, s) for s in item['sources']]
+            item['purpose'] = item['purpose'].replace('双方方案', '双方报告')
+        if key == '3.mutants':
+            item['purpose'] = '根据冻结场景与回归证据提出可执行的局部 RTL 变异。'
 
 
 def sync_tasks():
@@ -100,15 +124,15 @@ def preflight(ctx, item):
         if not data['messages'] or data['messages'][-1]['round'] != data['round']:
             collab_channel.recover(ctx)
     elif (item['id'] in ('3.3', '3.4', '3.mutants', '3.mutation', DEBUG, AUDIT, '3.5')
-          or item['id'] in paired.PAIRED_SEATS or item['id'] in paired.DECISIONS):
+          or item['id'] in direct.REPORTS or item['id'] in paired.PAIRED_SEATS or item['id'] in paired.DECISIONS):
         if ctx.state['tasks'][SYNC].get('frozen') != eda_runner.source_fingerprint(ctx.state):
             raise a.HarnessError('工程与双方 Ready 时版本不一致')
         _check_sources(ctx)
         if item['id'] in paired.PAIRED_SEATS:
             paired.review_delta.attach(ctx, item)
-        if item['id'] == '3.3' and ctx.program.paired_reviews:
+        if item['id'] == '3.3' and ctx.program.paired_reviews and not ctx.program.direct:
             paired.require_pass(ctx, ctx.state, 'plan')
-        if item['id'] == AUDIT and ctx.program.paired_reviews:
+        if (item['id'] == AUDIT or item['id'] in direct.REPORTS) and ctx.program.paired_reviews:
             assurance.current(ctx, ctx.state)
         if item['id'] == AUDIT and not read_artifact(ctx, GATE)['passed']:
             raise a.HarnessError('执行门槛尚未通过，不能审查')
@@ -194,7 +218,11 @@ def _sync(ctx, item):
     collab['matrix_sha'] = a.require_artifact(state, ACC)['sha256']
     item['frozen'] = eda_runner.source_fingerprint(state)
     if ctx.program.paired_reviews:
-        review_policy.begin(ctx, state['tasks']['3.plan.gpt'])
+        if ctx.program.direct:
+            review_policy.begin(ctx, item)
+            ctx.artifact(assurance.PROBES, a.canonical(assurance.probes([])), item)
+        else:
+            review_policy.begin(ctx, state['tasks']['3.plan.gpt'])
     reason = ('复核并沿用 ' + AUTHORS[row['reuse']['peer']] + ' 原始提交，锁定本轮工程'
               if 'reuse' in row else '双方 Ready，锁定同轮设计与验证工程')
     _decision(ctx, item, 'advance', reason, snapshot=item['frozen'])
@@ -216,7 +244,7 @@ def _after_execution(ctx, item):
             ctx.state['tasks'][key].update(status='SKIPPED', outcome='NOT_RUN')
     if ctx.program.paired_reviews:
         if selected != AUDIT:
-            for key in ('3.mutants', '3.mutation'):
+            for key in ('3.mutants', '3.mutation', *ctx.program.nodes.get('reports', [])):
                 ctx.state['tasks'][key].update(status='SKIPPED', outcome='NOT_RUN')
         else:
             assurance.after_regression(ctx, item)
@@ -261,7 +289,7 @@ def _report(ctx, item, gate):
             sections.extend(['### %s · %s · %s' % (p['id'], p['requirement_id'], p['verdict']),
                              p['behavior'], p['reason'], '检查项 ' + ', '.join(p['check_ids']),
                              a.table(['材料', '定位'], [[label, p[k] or '缺失'] for label, k in zip(
-                                 ('原文', '设计方案', 'RTL', '验证测试点', 'TB 激励', 'Checker', '仿真证据'),
+                                 ('原文', '设计报告' if ctx.program.direct else '设计方案', 'RTL', '验证测试点', 'TB 激励', 'Checker', '仿真证据'),
                                  collab_audit.REFS)])])
             if p.get('suggestion'):
                 sections.append('建议（不阻塞） ' + p['suggestion'])
@@ -394,6 +422,9 @@ def finish_agent(ctx, item, record):
         report = read_artifact(ctx, item['outputs'][0])
         item['verdict'] = report['verdict']
         _decision(ctx, item, 'advance', 'GPT 评审报告已锁定，等待程序核验')
+        return
+    if item['id'] in direct.REPORTS:
+        _decision(ctx, item, 'advance', '本轮实测报告已提交')
         return
     reason = {'2.criteria': '必测场景已冻结', '3.mutants': '变异计划已锁定，等待隔离执行',
               DEBUG: '根因批次已提交，等待复算', AUDIT: '独立审查已提交，等待裁决'}.get(

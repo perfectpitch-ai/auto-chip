@@ -543,7 +543,7 @@ def _vcs_instructions(state, task):
     common = """
 ## VCS / URG 工程约定
 
-本轮使用内置适配器。方案须把本侧实现需要的模块名、端口、位宽、时钟、复位与观测约定写全。实现、修复和评审均限于任务授权范围。
+本轮使用内置适配器。工程须把本侧实现需要的模块名、端口、位宽、时钟、复位与观测约定写全。实现、修复和评审均限于任务授权范围。
 设计侧将 RTL 与观测适配按一文件一模块平铺在 engineering/design/<模块名>.sv，文件基本名必须与模块一致。DUT 顶层名沿用原始输入，未指定时统一用 dut（对应 engineering/design/dut.sv）。子模块各用独立的同名 .sv 文件。设计目录不含子目录、其他 HDL 格式或额外构建脚本。接口和行为不得猜测。
 每个源文件都显式声明时间尺度，避免部分模块未指定时 VCS 报 ITSFM。没有其他指定时统一采用 `timescale 1ns/1ps。单个文件的注释也不得包含被禁用的预处理指令或系统调用。
 使用可直接编译的独立 SystemVerilog 源码，不依赖 include、宏定义、DPI、$system、$fopen、脚本、外部库或额外编译选项。若原始要求无法用这套工具满足，按角色规则报告冲突，保留原标准。
@@ -553,9 +553,9 @@ def _vcs_instructions(state, task):
     return common + """
 ### 验证工程和验收矩阵
 
-- 验证方案必须完整写明 contracts/acceptance.json 中的检查 ID、自检 ID、模式、expected_checker、覆盖目标、配置与门槛。接口确认后两份材料须一致，验证实现须逐项落实。
+- 在 contracts/acceptance.json 中完整写明检查 ID、自检 ID、模式、expected_checker、覆盖目标、配置与门槛。接口确认后工程与矩阵须一致，验证实现须逐项落实。
 - required_tools 先列 simulate 再列 coverage，构建与自检由前序阶段执行。每个配置须有一对 coverage_targets，code 取 URG LINE，functional 取 GROUP。未另行约定时 config 用 default，门槛须有原文依据。用真实 covergroup 采集功能覆盖。required_selftests 必须包括 positive、negative、end_to_end。
-- 仅在明确要求组合回归时写 regression_matrix，例如 [{"config":"default","seeds":[1,2]}]。每种配置执行全部检查，多个配置在 vcs.json 中用 config_tops 映射不同顶层。方案必须写明全部配置、种子和真实激励控制方式。
+- 仅在明确要求组合回归时写 regression_matrix，例如 [{"config":"default","seeds":[1,2]}]。每种配置执行全部检查，多个配置在 vcs.json 中用 config_tops 映射不同顶层。工程必须明确全部配置、种子和真实激励控制方式。
 - 组合回归的 simulate 读取 +HARNESS_SEED=<十进制> 和 +HARNESS_CONFIG=<配置>，用该种子驱动实际激励。单独打印一行 HARNESS_RUN <配置> <种子>，每次采样打印 HARNESS_STIMULUS <纯十六进制 DUT 输入序列>，不拼入配置、种子或时间。无组合回归不要输出这两类标记。
 - 验证侧实现交付 engineering/verification/tb.sv（顶层 tb，含独立参考模型和检查器）和 engineering/verification/vcs.json。下例 dut_modules 第一项改为实际 DUT 顶层名。sources 相对 engineering/，用固定标记 design/*.sv 一次引用冻结的设计源文件，由适配器展开并补入子模块。保持标记原样，不混入显式设计文件名，不推测或复制设计源码。
 {"top":"tb","sources":["design/*.sv","verification/tb.sv"],"dut_modules":["dut"],"seed":1,"config":"default"}
@@ -646,18 +646,32 @@ def prepare(block, framework, state, task):
     role = task["role_type"]
     role_file = ("roles/" + role + ".md" if role in ("plan_judge", "plan_auditor", "module_planner",
                                                     "collab_design", "collab_verification", "collab_debug", "collab_audit",
-                                                    "collab_plan_review", "collab_exit_review", "collab_criteria", "collab_mutants",
+                                                    "collab_report", "collab_plan_review", "collab_exit_review", "collab_criteria", "collab_mutants",
                                                     "infinity_planner", "infinity_expert")
                  else state["baseline"]["configs"]["agents"]["role_files"][role])
+    from capabilities import direct
+    post = state.get('workflow_id') == direct.FLOW
+    if post and role in ('collab_design', 'collab_verification'):
+        role_file = 'roles/direct_' + task['role_base'] + '.md'
     instructions = (Path(framework) / "AGENTS.md").read_text()
+    if post:
+        instructions += "\n当前流程为 collab-direct。仅按本轮 outputs 交付，验证通过前无需编写方案或报告。\n"
     if state.get("flow") in ("collab", "hierarchical") and task["id"] in ("3.1","3.2"):
         from capabilities.agents.collab_submission import AUTHOR_RULES
         if state.get('workflow_id') == 'infinity' or state.get('flow') == 'hierarchical':
             label = 'Infinity' if state.get('workflow_id') == 'infinity' else '分层集成'
             instructions += AUTHOR_RULES.replace('当前流程为 collab。', label + '的设计和验证作者遵循 collab 协作协议。')
+        elif post:
+            instructions += AUTHOR_RULES.removeprefix("\n当前流程为 collab。")
         else:
             instructions += AUTHOR_RULES
-    instructions += "\n" + safe_file(framework, role_file).read_text()
+    role_text = safe_file(framework, role_file).read_text()
+    if post and role in ('collab_audit', 'collab_exit_review'):
+        role_text = (role_text.replace('详细设计方案', '设计报告').replace('验证方案', '验证报告')
+                     .replace('方案', '报告'))
+    if post and role == 'collab_debug':
+        role_text = role_text.replace('双方方案、', '').replace('代码、方案、', '代码、')
+    instructions += "\n" + role_text
     from capabilities import methods
     instructions += methods.instructions(framework, state, task)
     instructions += _rtl_instructions(framework, task)
@@ -917,6 +931,8 @@ def collect(block, framework, state, task, packet, outbox, *, before_lock=None):
             if packet["status"] == "COMPLETE":
                 from capabilities.scope import check_plan
                 check_plan(block,state,name,text)
+                from capabilities.verification.quality import check_report
+                check_report(block,state,name,text)
             if "<!--" in text or re.search(r"\bTODO\b|待补充|待填写", text):
                 raise HarnessError("文档仍包含未填写模版: " + name)
             for heading in sections.get(Path(name).stem, []):

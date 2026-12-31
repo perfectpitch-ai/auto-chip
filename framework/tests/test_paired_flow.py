@@ -18,7 +18,7 @@ class PairedFlow(unittest.TestCase):
         self.block = Path(tmp.name).resolve() / 'block'
         self.backend = SyntheticBackend()
         self.s = Controller(self.block, F, self.agent, self.backend.eda)
-        self.s.initialize('example')
+        self.s.initialize('example', flow='collab')
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
         cfg = self.block/'config/project.yaml'
         a.write_config(cfg, dict(a.read_config(cfg), max_agent_calls=100, max_storage_bytes=200_000_000))

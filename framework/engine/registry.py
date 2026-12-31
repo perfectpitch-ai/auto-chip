@@ -6,7 +6,7 @@ from .recipes import require
 
 # Each permission corresponds to a role or evidence contract. A derived file
 # cannot omit a required gate.
-GROUPS = {'plans', 'plan_review', 'implement', 'authors', 'result_review'}
+GROUPS = {'reports', 'plans', 'plan_review', 'implement', 'authors', 'result_review'}
 BRANCHES = {'debug': collaboration.DEBUG, 'audit': collaboration.AUDIT}
 COMPONENTS = {
     'input': ('common', input_check, input_check.definitions),
@@ -18,6 +18,7 @@ COMPONENTS = {
     'implement': ('classic', verification, verification.implementation_tasks),
     'result_review': ('classic', verification, verification.result_reviews),
     'modules': ('hierarchical', hierarchical, hierarchical.module_tasks),
+    'reports': ('direct', collaboration, collaboration.report_tasks),
     'authors': ('collaboration', collaboration, collaboration.author_tasks),
     'sync': ('collaboration', collaboration, collaboration.sync_tasks),
     'gate': ('collaboration', collaboration, collaboration.gate_tasks),
@@ -36,10 +37,13 @@ def validate_contracts(program):
     if program.paired_reviews:
         scopes.add('paired')
     required = {name for name, (scope, _, _) in COMPONENTS.items() if scope in scopes}
+    if program.direct:
+        required.remove('plan_pair')
+        required.add('reports')
     require(program.nodes.keys() == required, '操作缺失或越过权限范围 ' + str(sorted(required ^ program.nodes.keys())))
     if program.paired_reviews:
-        for gate, consumer in (('criteria', 'authors'), ('plan_pair', 'eda'),
-                               ('mutation', 'gate'), ('exit_pair', 'delivery')):
+        for gate, consumer in (('criteria', 'authors'), ('sync' if program.direct else 'plan_pair', 'eda'),
+                               ('mutation', 'reports' if program.direct else 'gate'), ('exit_pair', 'delivery')):
             guard = program.nodes[gate][-1]
             require(any(guard in program.tasks[key]['deps'] for key in program.nodes[consumer]),
                     gate + ' 未绑定 ' + consumer)
@@ -50,7 +54,11 @@ def build(name, program, upstream):
     require(name in COMPONENTS, '未知组件 ' + name)
     _, handler, factory = COMPONENTS[name]
     if name == 'eda':
-        return (collaboration if program.collaborative else handler), factory(upstream)
+        items = factory(upstream)
+        if program.direct:
+            for item in items:
+                item['sources'].remove(planning.VP)
+        return (collaboration if program.collaborative else handler), items
     if name == 'input' and program.paired_reviews:
         factory = input_check.precheck_tasks
     items = factory()
@@ -68,6 +76,8 @@ def build(name, program, upstream):
             audit = next(t for t in items if t['id'] == collaboration.AUDIT)
             audit['deps'].extend(upstream)
             audit['sources'] += assurance.PROOFS + [assurance.RAW]
+    if program.direct:
+        collaboration.direct_contracts(name, items)
     if program.subflow and handler is collaboration:
         hierarchical.integrate(items)
     return handler, items

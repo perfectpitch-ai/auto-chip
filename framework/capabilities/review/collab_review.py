@@ -110,8 +110,10 @@ def validate(block, state, task, value):
     lines = _lines(store, available, value)
     refs = [lines[ref] for ref in value['evidence_refs']]
     paths = {path for path, _, _ in refs}
-    if not PLANS <= paths:
-        raise a.HarnessError('评审须引用双方方案')
+    from capabilities import direct
+    documents = set(direct.REPORTS.values()) if state.get('workflow_id') == direct.FLOW else PLANS
+    if not documents <= paths:
+        raise a.HarnessError('评审须引用双方文档')
     if value['verdict'] == 'PASS':
         for side in ('design', 'verification'):
             if not any(p.startswith('engineering/' + side + '/') and Path(p).suffix.lower() in CODE for p in paths):
@@ -147,6 +149,6 @@ def validate(block, state, task, value):
         if not any(path == source and (line in anchors.get(req, []) if anchors else req in IDENT.findall(text))
                    for path, line, text in issue_refs):
             raise a.HarnessError('问题缺少对应条款的原文位置 ' + req)
-        if not any(path in PLANS or path.startswith(('engineering/', 'contracts/', 'evidence/'))
+        if not any(path in documents or path.startswith(('engineering/', 'contracts/', 'evidence/'))
                    for path, _, _ in issue_refs):
             raise a.HarnessError('问题缺少方案、工程或执行证据 ' + req)

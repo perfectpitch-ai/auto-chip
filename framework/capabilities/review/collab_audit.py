@@ -37,9 +37,12 @@ def _simulation_files(report, available):
 
 def _check_refs(point, row, available, logs, required, anchors):
     key = point['id']
+    from capabilities import direct
+    post = direct.DESIGN in available
     sources = {
         'spec_ref': 'sources/' + a.INPUTS[row['source']],
-        'design_ref': 'docs/详细设计方案.md', 'verification_ref': 'docs/验证方案.md',
+        'design_ref': direct.DESIGN if post else 'docs/详细设计方案.md',
+        'verification_ref': direct.VERIFICATION if post else 'docs/验证方案.md',
     }
     for field in REFS:
         ref = point[field]

@@ -121,8 +121,8 @@ def initial_workflow(block, open_file):
             raw = stream.read(256 * 1024 + 1)
         if len(raw) <= 256 * 1024:
             name = yaml.safe_load(raw).get("flow")
-            if name in ("hierarchical", "infinity"):
-                return dict(flow="collab" if name == "infinity" else name, workflow_id=name, phases=[])
+            if name in ("hierarchical", "infinity", "collab-direct"):
+                return dict(flow="collab" if name != "hierarchical" else name, workflow_id=name, phases=[])
     except (*_ERRORS, yaml.YAMLError, IndexError):
         pass
     return {}

@@ -6,7 +6,8 @@
 
 | 入口 | 调用模块 | 负责的判断 |
 | --- | --- | --- |
-| `collab` 自主协作（默认） | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
+| `collab-direct` 直接实现（默认） | [collab-direct.yaml](framework/workflows/collab-direct.yaml) | 确认 SPEC 与必测场景后并行实现，验证通过后生成两份报告，再独审和出口校验 |
+| `collab` 自主协作 | [`collaboration.py`](framework/engine/nodes/collaboration.py) | 异步消息、共享白板、共同就绪、按需调试、独立功能点审查与问题池批量返修 |
 | [`hierarchical` 分层交付](docs/hierarchical.md) | [调度](framework/engine/nodes/hierarchical.py)、[拆分](framework/capabilities/verification/hierarchy_plan.py)、[集成](framework/capabilities/verification/hierarchy_integration.py) | 固定子工作流、限制并发和预算、核对每条子线审批、装配 RTL、顶层黑盒验证、回派与重验 |
 | `infinity` 动态规划 | [规划与恢复](framework/engine/infinity.py)、[验收条件](framework/capabilities/infinity.py)、[画布数据](monitor/infinity.py) | 按证据创建阶段，按席位授权，保留每次尝试，交付前复核硬性门槛 |
 | `classic` 四阶段流程 | [方案](framework/engine/nodes/planning.py)、[验证](framework/engine/nodes/verification.py)、[评审](framework/capabilities/review/classic.py) | 方案对齐、三席独评、分侧实现、实测复核、结果表决与交付 |
@@ -63,7 +64,7 @@
 - **评审计算器（`capabilities/review/classic.py`）**：纯规则计算模块，负责算分、计票、过滤受控反馈与统计同一问题的修复进展（不调用大模型）。
 - **产物与存储层（`artifacts.py`）**：负责内容寻址存储、白名单输入打包、提交校验、Schema 校验与文档渲染。
 
-**默认流程 `collab`** 的四个业务阶段来自 [collab.yaml](framework/workflows/collab.yaml)。每个阶段保留内部任务编号，支持分步运行和检查点恢复。
+**保留方案评审的 `collab`** 的四个业务阶段来自 [collab.yaml](framework/workflows/collab.yaml)。每个阶段保留内部任务编号，支持分步运行和检查点恢复。
 
 ```mermaid
 flowchart TD
@@ -83,7 +84,7 @@ flowchart TD
     R -->|达到上限| H["暂停等待人工处理"]
 ```
 
-- `Controller.start` 按首次 `run --flow`、`workflow.flow`、默认值 `collab` 的顺序选择流程。要求三模型独立评审的 Block 只允许 `classic`。实际选择写入基线摘要和 `state.workflow_id`，`state.flow` 保留权限模板，原始配置保留在 `baseline.configs`，`config.snapshot.json` 展示生效选择。没有 `flow` 的旧运行按 `classic` 恢复。
+- `Controller.start` 按首次 `run --flow`、`workflow.flow`、默认值 `collab-direct` 的顺序选择流程。要求三模型独立评审的 Block 只允许 `classic`。实际选择写入基线摘要和 `state.workflow_id`，`state.flow` 保留权限模板，原始配置保留在 `baseline.configs`，`config.snapshot.json` 展示生效选择。没有 `flow` 的旧运行按 `classic` 恢复。
 - 两位作者各自读取获授权的 SPEC、约束、本侧材料和共享消息。双方可在一次调用中多次交流，最后提交本轮同步文件。详细字段与放行规则见[协作协议与执行条件](#collab-protocol)。
 - `3.sync` 汇总本轮两侧状态。若尚未共同就绪，双方下一轮可在 `feedback/thread.json` 读取本次基线内的协作消息。连续未就绪达到 `workflow.max_sync_rounds`（默认 6）时转人工。使用 `run --until-stage 2` 可在同步通过后、构建前返回。
 - 执行未过门槛时，`3.5.debug` 只读分析证据，提交 `contracts/debug-batch.json`。每个问题记录根因、检查点、引用证据和建议处理方。`3.5` 复算证据，将待修根因纳入问题池，本轮参与返修的作者收到 `feedback/batch.json`。问题由作者自行认领，也可共同认领，按批次统一复验。

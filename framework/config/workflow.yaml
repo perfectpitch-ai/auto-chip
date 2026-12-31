@@ -1,5 +1,5 @@
-flow: collab
-# 开启方案、出口两次 GPT 单席评审及场景和变异验证
+flow: collab-direct
+# 开启独立验收。collab-direct 仅在出口做 GPT 评审
 paired_reviews: true
 # 独立 collab 同一版工程共用一轮，含首轮，最多三轮
 max_review_rounds: 3

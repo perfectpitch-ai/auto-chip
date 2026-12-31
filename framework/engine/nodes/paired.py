@@ -127,7 +127,8 @@ def resolve(ctx, item):
         state['artifacts'].pop(FEEDBACK)
         a.artifact_path(ctx.run_dir, FEEDBACK).unlink(missing_ok=True)
     if phase == 'exit':
-        require_pass(ctx, state, 'plan')
+        if not ctx.program.direct:
+            require_pass(ctx, state, 'plan')
         assurance.current(ctx, state)
     ctx.decision_record(item, dict(action='advance', verdict='PASS', reason=label + '通过，已核验 GPT 报告'))
     if phase == 'exit':
@@ -171,7 +172,7 @@ def summary(ctx):
 
 
 def render(history):
-    lines = ['# 协作评审记录', '方案和出口各由 GPT 独立评审，程序核验本轮结论及交付证据。历次报告见 interface/paired-reviews.json。']
+    lines = ['# 协作评审记录', 'GPT 独立评审，程序核验本轮结论及交付证据。历次报告见 interface/paired-reviews.json。']
     rows = []
     for phase, name in [('plan', '方案'), ('exit', '出口')]:
         for family in sorted({key for r in history if r['stage'] == phase for key in r['reports']}):

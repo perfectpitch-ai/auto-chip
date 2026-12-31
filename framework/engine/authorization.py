@@ -1,6 +1,7 @@
 """角色授权在工作流层重建，未经授权的任务不能增加挂载或复用会话。"""
 import re
 
+from capabilities import direct
 from capabilities.artifacts import NeedsHuman, safe_file, task_workspace
 from capabilities.agents.identity import PAIRED_SEATS, independent
 
@@ -18,14 +19,14 @@ def check_workspace(block, state, task, *, framework=None):
             or profile(workflow_id, framework) != flow):
         raise NeedsHuman('任务授权与固定工作流不一致')
     program = Workflow(workflow_id, config.get('sequence'), framework=framework, handoffs=config.get('handoffs'),
-                       paired_reviews="3.plan.gpt" in state["tasks"])
+                       paired_reviews="3.exit.gpt" in state["tasks"])
     if program.adaptive:
         from .infinity import restore
         restore(program, state, block)
     original = program.tasks.get(task["id"])
     if not original or any(original.get(k) != task.get(k) for k in ("role_type", "role_base", "kind", "review_group")):
         raise NeedsHuman("任务与授权角色不一致")
-    if (task["id"] in PAIRED_SEATS or task["id"] in ("2.split", "2.criteria", "3.mutants")
+    if (task["id"] in direct.REPORTS or task["id"] in PAIRED_SEATS or task["id"] in ("2.split", "2.criteria", "3.mutants")
             or task['id'].startswith('2.inf.')) and task.get("outputs") != original["outputs"]:
         raise NeedsHuman("独立席位只能交付自身的报告")
     expected = original["role_base"] + "-e" + str(state["epoch"])

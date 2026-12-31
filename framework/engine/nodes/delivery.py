@@ -45,7 +45,7 @@ def finish(ctx,item,extra=None):
                 problems.append('invalid_author_revision:' + str(exc))
             try:
                 gate.setdefault('assurance', {})['paired_reviews'] = {
-                    phase: paired.require_pass(ctx, expected, phase) for phase in ('plan', 'exit')}
+                    phase: paired.require_pass(ctx, expected, phase) for phase in (('exit',) if ctx.program.direct else ('plan', 'exit'))}
             except (a.HarnessError, OSError, ValueError, KeyError, TypeError) as exc:
                 problems.append('invalid_paired_review:' + str(exc))
             try:
@@ -96,7 +96,7 @@ def finish(ctx,item,extra=None):
         spec={}
         gate['failures'].append('invalid_acceptance_matrix')
         gate['passed']=False
-    identity = {'workflow_id': ctx.workflow_id} if ctx.program.adaptive else {}
+    identity = {'workflow_id': ctx.workflow_id} if ctx.program.adaptive or ctx.program.direct else {}
     report_data={**identity,'flow':ctx.flow,'workflow_status':'COMPLETE','acceptance_status':'PASS' if gate['passed'] else 'FAIL',
                  'input_scope':dict(frozen.get('input_scope',ctx.state['baseline']['input_scope'])),
                  'run_id':ctx.state['run_id'],'approved_snapshot':frozen.get('hash'),

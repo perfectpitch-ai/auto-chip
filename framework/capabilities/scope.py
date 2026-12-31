@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from capabilities import artifacts as a
+from capabilities import artifacts as a, direct
 
 IDENT = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Za-z0-9]*(?:-[A-Z0-9]+)+(?![A-Za-z0-9_-])")
 DECLARED = re.compile(r"^(?:[-*]\s+)?(?:\*\*|\x60)?((?:[A-Za-z0-9]+-)*SPEC-(?:REQ-)?\d+)(?:\*\*|\x60)?(?=\s|[：:])")
@@ -133,7 +133,7 @@ def view(baseline, task):
         if task['id'] in ('3.1','2.split'):
             return {'scope/design.json':baseline['design_scope_sha']}
         if (task['id'] in ('2.criteria','3.2','3.mutants','3.5.debug','3.5.audit')
-                or task.get('role_type') in ('collab_plan_review','collab_exit_review')):
+                or task.get('role_type') in ('collab_plan_review','collab_exit_review','collab_report')):
             return {'scope/approved.json':baseline['scope_sha']}
     if task['id'] in ('2.1','2.3.offer') or group=='2.4':
         return {'scope/design.json':baseline['design_scope_sha']}
@@ -207,9 +207,9 @@ def check_matrix(block,state,spec):
 
 def check_plan(block,state,name,text):
     data=approved(block,state)
-    if not data or name not in ('docs/详细设计方案.md','docs/验证方案.md'):
+    if not data or name not in ('docs/详细设计方案.md','docs/验证方案.md',direct.DESIGN,direct.VERIFICATION):
         return
-    design=name=='docs/详细设计方案.md'
+    design=name in ('docs/详细设计方案.md',direct.DESIGN)
     must={r['id'] for r in data['requirements'] if r['kind']=='required'
           and not (design and r['source']=='verification_constraints')}
     missing={key for key in must if not re.search(
@@ -224,14 +224,14 @@ def instructions(state,task):
     if files and task['id'] in ('2.criteria','3.mutants'):
         additions.append('按 /input/scope/approved.json 核对必验条款和原文位置。不得删项、扩大范围或调整门槛。')
     elif files:
-        additions.append('读取 /input/'+next(iter(files))+'。方案逐项写明本侧必验条款的完整编号、实施位置或可执行检查与判据。不得删项、改变范围或调整覆盖门槛。')
+        additions.append('读取 /input/'+next(iter(files))+'。按任务要求逐项核对本侧必验条款的完整编号、实施位置或可执行检查与判据。不得删项、改变范围或调整覆盖门槛。')
     opts=policy(state)
     if (opts.get('requirements') or state.get('unit_context', {}).get('witnesses')) and (task.get('role_type') in ('verification_plan','verification_impl','result_reviewer','collab_verification') or task.get('review_group')=='2.5'):
-        additions.append('严格验收要求方案明确每个条款与检查 ID 的对应关系、触发条件和计数点。simulate 模式结束标记之前，按每一条款和检查组合各输出一次 HARNESS_WITNESS <完整条款ID> <检查ID> <已实际比较次数正整数>。不得用常数、全局比较数或覆盖率代替真实触发计数。只在该场景已执行判定时计数。')
+        additions.append('严格验收要求明确每个条款与检查 ID 的对应关系、触发条件和计数点。simulate 模式结束标记之前，按每一条款和检查组合各输出一次 HARNESS_WITNESS <完整条款ID> <检查ID> <已实际比较次数正整数>。不得用常数、全局比较数或覆盖率代替真实触发计数。只在该场景已执行判定时计数。')
     if task.get('role_type') in ('verification_plan','collab_verification') and opts.get('rtl_checks'):
         additions.append('验收矩阵 required_tools 还须包含 '+','.join(opts['rtl_checks'])+'。')
     if opts.get('implementation'):
-        if task.get('role_type') in ('design_plan','collab_design'):
+        if task.get('role_type') in ('design_plan','collab_design') and state.get('workflow_id') != direct.FLOW:
             additions.append('在外部接口与时序章节按 Markdown 表格逐行列出全部顶层端口，前三列依次为信号名称、方向（输入或输出）、位宽（十进制正整数）。')
         if task.get('role_type') in ('verification_impl','collab_verification'):
             additions.append('每项检查须有对应的真实判定。TB 中以字符串常量列出检查 ID 或使用 HARNESS_CHECK <ID> 标记，并输出明确的 PASS/FAIL。')

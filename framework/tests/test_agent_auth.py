@@ -32,7 +32,7 @@ class AgentAuthTests(unittest.TestCase):
             self.addCleanup(mock.stop)
         self.block = self.home / "block"
         self.cshrc = self.home / ".cshrc"
-        Controller(self.block, FRAMEWORK).initialize("auth-test")
+        Controller(self.block, FRAMEWORK).initialize("auth-test", flow="collab")
         (self.block / "inputs/BlockSPEC.md").write_text("SPEC-001 合成测试。")
         directory = self.block / "config"
         # These fixtures exercise a single-model local Docker deployment.

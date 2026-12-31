@@ -288,8 +288,8 @@ def current(ctx, state):
     seen = collab_criteria.check_execution(ctx.block, state, criteria, mapping)
     if not seen['passed'] or seen != bound(SCENARIOS, '3.4'):
         raise a.HarnessError('冻结场景与实测证据不符')
-    pending = probes(state['collab']['reviews'])
-    if pending != bound(PROBES, '3.plan'):
+    pending = probes(state['collab'].get('reviews', []))
+    if pending != bound(PROBES, '3.sync' if ctx.program.direct else '3.plan'):
         raise a.HarnessError('方案实测疑点未全部保留')
     plan = bound(MUTANTS, '3.mutants')
     _validate_plan(ctx.block, state, plan)

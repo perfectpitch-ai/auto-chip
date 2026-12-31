@@ -4,6 +4,7 @@ import json
 import re
 
 FLOWS = ("collab", "hierarchical")
+REPORT_STEPS = {"3.report.design": "设计报告", "3.report.verification": "验证报告"}
 UNIT_STEPS = {"2.split": "模块拆分", "2.units": "子模块协作"}
 ASSURANCE_STEPS = {"2.criteria": "必测场景", "3.mutants": "变异方案", "3.mutation": "变异测试"}
 STEPS = {
@@ -52,7 +53,7 @@ POOL_STATES = {"open", "claimed", "pending_verification", "verified", "reopened"
 SOURCE_REF = r"[^#\\\x00-\x1f]+\.(?i:sv|svh|v|vh|vhd|vhdl|py|cc|cpp|c|h)"
 AUDIT_REFS = {
     "spec_ref": r"sources/(?:BlockSPEC|Block需求|设计约束|验证约束)\.md",
-    "design_ref": r"docs/详细设计方案\.md", "verification_ref": r"docs/验证方案\.md",
+    "design_ref": r"docs/(?:详细设计方案|设计报告)\.md", "verification_ref": r"docs/(?:验证方案|验证报告)\.md",
     "rtl_ref": "engineering/design/" + SOURCE_REF,
     "stimulus_ref": "engineering/verification/" + SOURCE_REF,
     "tb_ref": "engineering/verification/" + SOURCE_REF,
@@ -75,7 +76,7 @@ def paired(state):
     if state.get("tasks") or state.get("run_id"):
         tasks = state.get("tasks", {})
         return all(gate in tasks and all(f"{gate}.{name}" in tasks for name in reviewers(state))
-                   for gate in REVIEW_GATES)
+                   for gate in (("3.exit",) if state.get("workflow_id") == "collab-direct" else REVIEW_GATES))
     return state.get("paired_reviews") is True
 
 
@@ -86,6 +87,11 @@ def assured(state):
 
 
 def goal(state, key, default=None):
+    if state.get("workflow_id") == "collab-direct":
+        if key in REPORT_STEPS:
+            return "依据冻结工程和实测证据编写" + REPORT_STEPS[key] + "。"
+        if key in ("3.1", "3.2", "3.sync", "3.5.audit"):
+            return GOALS[key].replace("设计方案与 ", "").replace("验证方案、", "").replace("设计方案", "设计报告").replace("验证方案", "验证报告")
     if paired(state):
         if key == "3.sync":
             return "交换双方留言。双方均 Ready 后进入方案评审，否则继续协作。"
@@ -104,12 +110,17 @@ def steps(state):
         keys[1:1] = UNIT_STEPS
     if paired(state):
         for gate, before in (("3.plan", "3.3"), ("3.exit", "4")):
+            if gate == "3.plan" and state.get("workflow_id") == "collab-direct":
+                continue
             pos = keys.index(before)
             keys[pos:pos] = [*(f"{gate}.{name}" for name in reviewers(state)), gate]
     if assured(state):
         keys.insert(1, "2.criteria")
         pos = keys.index("3.4") + 1
         keys[pos:pos] = ["3.mutants", "3.mutation"]
+    if state.get("workflow_id") == "collab-direct":
+        pos = keys.index("3.5.debug")
+        keys[pos:pos] = REPORT_STEPS
     if (state.get("run_id") or state.get("tasks")) and "3.5.audit" not in state.get("tasks", {}):
         keys.remove("3.5.audit")
     return keys
@@ -515,6 +526,8 @@ def progress(state, key, status, space=None):
     detail = goal(state, key)
     if status == "WAITING":
         text = "等待人工处理"
+    elif key in REPORT_STEPS:
+        text = {"DONE": "报告已提交", "RUNNING": "核对实测证据", "SKIPPED": "验证未通过"}.get(status, "验证通过后编写报告")
     elif key in ASSURANCE_STEPS:
         text = {"2.criteria": "核对条款与判据", "3.mutants": "设计变异反例", "3.mutation": "检查错误检出能力"}[key]
         if status == "DONE":
@@ -531,6 +544,8 @@ def progress(state, key, status, space=None):
                     return dict(summary=text, detail=detail, verdict="FAIL")
     elif key in AUTHORS:
         label = "设计方案与 RTL" if key == "3.1" else "验证方案与 TB"
+        if state.get("workflow_id") == "collab-direct":
+            label = "实现 RTL" if key == "3.1" else "实现 TB 与验收矩阵"
         received = task.get("pool_ids", task.get("issue_ids", []))
         pool = [i for i in (space or {}).get("pool", []) if i["batch_id"] == task.get("repair_origin")]
         owned = sum(AUTHORS[key] in item["owners"] for item in pool)
@@ -555,7 +570,7 @@ def progress(state, key, status, space=None):
         text = f"第 {current} 轮 · {label}"
     elif key == "3.sync":
         if status == "DONE":
-            text = f"第 {current} 轮已同步 · " + ("进入方案评审" if paired(state) else "进入构建")
+            text = f"第 {current} 轮已同步 · " + ("进入方案评审" if "3.plan" in state["tasks"] else "进入构建")
         elif status == "RUNNING":
             text = "正在核对双方 Ready"
         else:

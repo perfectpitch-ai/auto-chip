@@ -286,7 +286,7 @@ class Interactions:
                     extra["batch_id"] = active
                     materials.append(dict(source="3.5", feedback=True, name=f"批次 {active} · 回派子模块"))
             elif key == "3.sync":
-                expected = ["双方 Ready 状态", "进入方案评审或继续协作" if collab.paired(state) else "进入构建或继续协作"]
+                expected = ["双方 Ready 状态", "进入方案评审或继续协作" if "3.plan" in state["tasks"] else "进入构建或继续协作"]
                 for peer in collab.AUTHORS:
                     materials.append(dict(source=peer, name="本轮留言与 Ready 状态", signal=True))
             elif key in collab.REVIEW_GATES:
@@ -361,7 +361,7 @@ class Interactions:
                             materials.append(dict(source="system", name=label, signal=True))
                     continue
                 if collaborative and name.startswith("feedback/"):
-                    if key == "3.mutants" and name == "feedback/probes.json":
+                    if key == "3.mutants" and name == "feedback/probes.json" and "3.plan" in state["tasks"]:
                         materials.append(dict(source="3.plan", name="方案评审的待实测反例清单", signal=True))
                     if key == "3.2" and name == "feedback/verification-gap.json":
                         kind = "feedback"
@@ -540,7 +540,7 @@ class Interactions:
                                  and d["action"] != "reuse"
                                  and (index not in next_start or d["at"] < next_start[index])), None)
                 if decision:
-                    item["result"] = _decision(decision, dual or collaborative, collab.paired(state))
+                    item["result"] = _decision(decision, dual or collaborative, "3.plan" in state["tasks"])
                     if collaborative and decision.get("action") in ("advance", "repair", "revise", "discuss",
                                                                       "supplement", "human", "review", "retry"):
                         item["decision"] = dict(action=decision["action"], at=decision["at"])

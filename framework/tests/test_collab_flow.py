@@ -21,7 +21,7 @@ class CollabFlow(unittest.TestCase):
         self.backend = SyntheticBackend()
         self.edit = None
         self.s = self.controller()
-        self.s.initialize('example')
+        self.s.initialize('example', flow='collab')
         workflow = self.block/'config/workflow.yaml'
         a.write_config(workflow, dict(a.read_config(workflow), paired_reviews=False))
         (self.block/'inputs/BlockSPEC.md').write_text('SPEC-001 合成规格。')
@@ -68,7 +68,7 @@ class CollabFlow(unittest.TestCase):
 
     def test_default_direct_pass_and_fourth_stage(self):
         self.assertEqual(self.s.selected_flow(), 'collab')
-        self.assertEqual(set(definitions()), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4',
+        self.assertEqual(set(definitions('collab')), {'1', '3.1', '3.2', SYNC, '3.3', '3.4', DEBUG, AUDIT, '3.5', '4',
                                                   '2.criteria', '3.mutants', '3.mutation',
                                                   '3.plan', '3.plan.gpt',
                                                   '3.exit', '3.exit.gpt'})

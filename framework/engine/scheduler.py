@@ -2,6 +2,7 @@
 from collections import Counter
 from pathlib import Path
 
+from capabilities import direct
 from capabilities.workflow_config import UNIT_FLOWS
 from .handoffs import Handoffs
 from .recipes import (ROOT, RECIPES, FLOWS, DEFAULT_FLOW, component, contracts, operations,
@@ -18,12 +19,15 @@ class Workflow:
         doc = recipe(flow, self.framework)
         self.profile = kind = doc['profile']
         self.paired_reviews = kind == 'collab' and paired_reviews
+        self.direct = flow == direct.FLOW
         self.adaptive = doc.get('planner') == 'infinity'
         self.allow_units = kind == 'hierarchical'
         self.collaborative = kind == 'collab' or self.allow_units
         if kind == 'collab' and flow != kind:
             require(self.paired_reviews, '派生协作流程必须保留 GPT 评审')
         self.on_failure = doc.get('on_failure', {})
+        if self.direct:
+            self.on_failure.pop('plan_pair', None)
         require(not self.on_failure or kind == 'collab', '该流程不支持评审失败策略')
         self.branches, self.subflow, self.child_sequence = {}, None, None
         self.child_handoffs = None
@@ -40,7 +44,7 @@ class Workflow:
         validate_contracts(self)
         self.sequence = project(steps, self.repair_from)
         self.loop_heads = self.nodes[self.repair_from]
-        self.routes = Routes(self.on_failure, paired=self.paired_reviews, repair_from=self.repair_from)
+        self.routes = Routes(self.on_failure, direct=self.direct, paired=self.paired_reviews, repair_from=self.repair_from)
 
         # Every task must be an ancestor of delivery. This catches reordered
         # declarations that would leave a required review outside the chain.
@@ -54,6 +58,14 @@ class Workflow:
                 '检查点必须对应已注册节点')
         self.checkpoint = self.stop_at('2')
         rules = [r for r in contracts(self.framework, kind) if enabled(r, self.paired_reviews)]
+        if self.direct:
+            removed = {'3.plan', '3.plan.gpt'}
+            rules = [r for r in rules if r['from'] not in removed and r['to'] not in removed]
+            for rule in rules:
+                if rule['to'] == '3.3' and rule['from'] == '3.2':
+                    rule['files'].pop('docs/验证方案.md', None)
+            rules.extend({'from': key, 'to': BRANCHES['audit'], 'files': {path: {'format': 'markdown'}}}
+                         for key, path in direct.REPORTS.items())
         require(handoffs is None or isinstance(handoffs, list), 'handoffs 需要数组')
         self.handoffs = Handoffs(self.framework, self.tasks, rules + doc.get('handoffs', []) + (handoffs or []))
 

@@ -1,6 +1,6 @@
 # 严格验收与独立评估
 
-用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时不能指定 `--flow collab`。普通新 Block 默认使用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 单席评审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
+用一份项目负责人确认的清单规定本轮必须验证的条款、覆盖率和回归组合。框架在方案或报告提交时核对清单，在 3.5 和阶段 4 重新读取执行证据。`init --assured` 固定使用 `classic` 和三模型独立评审。此时不能指定 `--flow collab`。普通新 Block 默认使用 `collab-direct`，双方 Ready 后直接构建。验证通过后对照冻结工程编写设计与验证报告，再做独立功能审查和出口校验。若显式选用 `collab`，在双方 Ready 后和冻结交付前分别进行 [GPT 单席评审](reviewer-routing.md)。执行门槛通过后的独立功能点审查保留，采用独立会话和普通角色模型。需要三模型严格验收时请在初始化时指定 `--assured`。
 
 ## 启用
 
@@ -145,7 +145,7 @@ python3 -B framework/benchmark.py --block blocks/run_a --block blocks/run_b --bl
 
 第二条命令需要同一组输入、附图、确认范围、观测事件和采样语义、工具配置下独立生成的三份真实工程，运行号和冻结摘要必须不同。三个 RTL 分别配三套 TB，共九对。生成过程独立性需审计运行来源。分歧须按 SPEC、合法延迟和独立参考分析，不能凭交叉通过数量判责。
 
-`classic` 的 `contracts/observation.json` 固定观测和采样协议。默认 `collab` 在同一工程内协商设计与验证，未生成此协议时仅支持第一条命令。共享相同的 SPEC 和场景编号不足以证明不同工程的 TB 能互换。单工程的 `report.json` 可通过[监控页](../GUIDE.md#monitor)的 `--benchmark` 查看。
+`classic` 的 `contracts/observation.json` 固定观测和采样协议。`collab-direct` 与 `collab` 在同一工程内协商设计与验证，未生成此协议时仅支持第一条命令。共享相同的 SPEC 和场景编号不足以证明不同工程的 TB 能互换。单工程的 `report.json` 可通过[监控页](../GUIDE.md#monitor)的 `--benchmark` 查看。
 
 <a id="collab-scenarios"></a>
 ## 独立 collab 的验收场景和变异

@@ -33,12 +33,12 @@ AUTHOR_RULES = """
 对方可能已提交或尚未启动，请继续本侧工作，避免重复等待。下轮仍可读取这些消息。
 每次 COMPLETE 必交本侧 contracts/<side>-sync.json，格式见 collab-sync.schema.json。
 将最近一次 show 已读的 seq 写入 seen_seq。有未读对方消息或白板尚未共同确认时不能开始仿真。
-需要对方回复时 ready=false，可仅提交同步文件并说明问题。可同时提交完整文档草稿或本侧完整工程快照。
+需要对方回复时 ready=false，可仅提交同步文件并说明问题。可同时提交 outputs 允许的文档草稿或本侧完整工程快照。
 无需等待回复且已自查完成时 ready=true，交齐 outputs 的全部产物。双方有效 Ready 才运行工具。单侧返修时引擎可能沿用另一侧已锁定的提交。若必须重议接口、需要对方修改或归属有误，发消息并提交 ready=false，调度器将重新召集双方。
 若有 /input/feedback/batch.json，同时核对 gate.json 和执行证据。双方收到相同批次，独立判断，
 先从当前批次自主认领，可共同认领和释放本侧认领。调试或独立审查给出的建议侧仅供参考。
 origin=audit 表示工程虽通过仿真，独立审查仍发现功能点缺口。按 requirement_id、point_id、
-behavior 和引用逐项核查本侧，补齐实现、方案、激励与有效判定，保留原检查并在原编号下补测。
+behavior 和引用逐项核查本侧，补齐实现、适用文档、激励与有效判定，保留原检查并在原编号下补测。
 双方再次 Ready 后会重跑工具，并由新的审查会话对所有功能点复审。
 对 issues 中每个 issue_id 各写一条 actions，说明理由。fix 最终认领并修复本侧，no_change
 放弃本侧认领并保持本侧工程，discuss 继续讨论且必须 ready=false。未被任何人认领的问题会阻止

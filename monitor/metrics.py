@@ -20,6 +20,7 @@ DUAL_ACTORS = {
     "3.1": "design", "3.2": "verification", "3.3": "eda", "3.4": "eda",
     "3.5.check": "verification", "3.5": "scheduler", "4": "scheduler",
     "3.sync": "scheduler", "3.5.debug": "debug", "3.5.audit": "auditor",
+    "3.report.design": "design", "3.report.verification": "verification",
     **collab.REVIEW_SEATS, **dict.fromkeys(collab.REVIEW_GATES, "scheduler"),
     "2.split": "planner", "2.units": "scheduler",
     "2.criteria": "criteria", "3.mutants": "mutants", "3.mutation": "eda",
@@ -307,7 +308,7 @@ class Metrics:
             for key in ids:
                 if key[0] not in stage:
                     continue
-                if not collaborative and key in (*collab.UNIT_STEPS, *collab.ASSURANCE_STEPS, *collab.REVIEW_STEPS,
+                if not collaborative and key in (*collab.REPORT_STEPS, *collab.UNIT_STEPS, *collab.ASSURANCE_STEPS, *collab.REVIEW_STEPS,
                                                  "3.sync", "3.5.debug", "3.5.audit"):
                     continue
                 tasks = [r for r in members if r["step"] == key]

@@ -7,13 +7,14 @@
   const M=root.ProgressModel || require('./model.js');
   const phases=[
     {name:'需求与验收标准',short:'确定标准',icon:0,goal:'核对原始要求，确定要测哪些场景、怎样算通过。'},
-    {name:'设计与验证协作',short:'设计与验证',icon:1,goal:'设计和验证两侧分别提交，核对约定，再由评审检查方案。'},
+    {name:'设计与验证协作',short:'设计与验证',icon:1,goal:'设计和验证两侧分别提交，核对接口约定并确认就绪。'},
     {name:'工程验证',short:'工程验证',icon:2,goal:'构建、仿真并检查测试是否能发现注入的故障。'},
     {name:'最终验收与交付',short:'验收交付',icon:4,goal:'失败时先查原因。通过后独立核查功能点，再做出口评审和最终验收。'}
   ];
   const actors={planner:'AI 规划',expert:'专项研究员',design:'设计侧',verification:'验证侧',gpt:'GPT 评审',gemini:'Gemini 评审',debug:'失败分析',
     criteria:'场景编制',auditor:'独立审查',mutants:'故障设计',eda:'仿真工具',scheduler:'调度器',input_check:'输入检查'};
   const names={'1':'需求检查','2.criteria':'冻结验收标准','3.1':'编写电路','3.2':'编写测试','3.sync':'双方确认',
+    '3.report.design':'设计报告','3.report.verification':'验证报告',
     '3.plan':'方案评审','3.3':'构建与自检','3.4':'仿真回归','3.mutants':'生成故障样本','3.mutation':'故障检出检查',
     '3.5.debug':'失败归因','3.5.audit':'独立功能审查','3.5':'结果裁决','3.exit':'出口评审','4':'最终验收'};
   const gates=new Set(['1','2.criteria','3.sync','3.plan','3.3','3.4','3.mutation','3.5.debug','3.5.audit','3.5','3.exit','4']);

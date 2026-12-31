@@ -10,7 +10,7 @@ Block Harness 是面向单个芯片功能模块（Block）的设计与验证调�
 
 | 你要做什么 | 从这里进入 |
 |---|---|
-| 从 SPEC 到 RTL、验证与交付 | 默认 `collab`，由 AI 动态规划用 [`infinity`](#infinity)，分阶段多席评审用 `classic` |
+| 从 SPEC 到 RTL、验证与交付 | 默认 `collab-direct`，由 AI 动态规划用 [`infinity`](#infinity)，分阶段多席评审用 `classic` |
 | 把大模块拆成同级子模块，分别开发、验收并集成 | [`hierarchical` 分层工作流](docs/hierarchical.md)，支持子模块分别选择 `classic`、`collab` 和 `infinity` |
 | 定位失败、补验证、做 DC 优化、分析功耗或处理后端违例 | [四条专项的选择和停止条件](docs/workflows.md) · `parallel`、`test-first`、`critic`、`ablation` |
 | 查看分工、交互和验收 | [流程图与芯片场景](docs/flow-atlas.md) · [研究来源](docs/workflows.md#怎么选择协作方式) · [接入执行器和比较记录](docs/cases.md) |
@@ -27,12 +27,12 @@ python3 -B framework/harness.py plugins --id dc
 
 ## 选择运行流程
 
-四种设计流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。[Block 设置](#workflow-config)负责选择流程、并发预算和补充交接约束。调整编排请编辑发布目录中对应的工作流或添加派生 YAML。
+五种设计流程共用[组件和调度规则](framework/engine/scheduler.py)，每条流程有[独立的 YAML 定义](framework/workflows/README.md)。日常使用只需选 `flow`。[Block 设置](#workflow-config)负责选择流程、并发预算和补充交接约束。调整编排请编辑发布目录中对应的工作流或添加派生 YAML。
 
 准备好输入和配置后，在首次 `run` 时选择流程。以下示例分别使用两个已初始化的 Block 目录。
 
 ```sh
-# 普通新 Block 默认使用 collab，也可显式加 --flow collab
+# 普通新 Block 默认使用 collab-direct，也可显式加 --flow collab-direct
 python3 framework/harness.py run --block blocks/dma_demo --max-steps 100
 
 # classic 保留原来的四阶段流程
@@ -41,18 +41,19 @@ python3 framework/harness.py run --block blocks/dma_review --flow classic --max-
 
 | 流程 | 从 SPEC 到实现 | 回归后如何决定下一步 |
 | --- | --- | --- |
-| **`collab`（默认）** | 设计与验证作者并行编写方案和工程，在共享白板上确认约定。双方就绪后由 GPT 做方案评审 | 实测失败由 Debug 查因。实测通过后先逐项独立审查 SPEC，再由 GPT 在全新会话核对实现和验收证据 |
+| **`collab-direct`（默认）** | SPEC 与必测场景确认后并行开发 RTL、TB。双方 Ready 后直接构建 | 回归与变异通过后并行写两份报告，再独审、出口校验、交付 |
+| **`collab`** | 设计与验证作者并行编写方案和工程，在共享白板上确认约定。双方就绪后由 GPT 做方案评审 | 实测失败由 Debug 查因。实测通过后先逐项独立审查 SPEC，再由 GPT 在全新会话核对实现和验收证据 |
 | **[`infinity`](#infinity)** | AI 按可用证据安排阶段，选择串行、并行或临时委托专家 | 审批不能跳过。每个配置和种子的代码、功能覆盖率都须达到 100%，缺口保留在历史中 |
 | **[`hierarchical`](docs/hierarchical.md)** | 从 SPEC 拆出同级模块，每个模块独立开发与验收，全部通过后才开始顶层设计和黑盒验证 | 按责任回派模块或修复顶层。复验模块版本、顶层场景和实际合入的 RTL |
 | **`classic`** | 方案和实现由不同 Agent 承担。保留独立判断、两组三席方案评审和全量一致性检查 | 三席独立结果评审，调度器按逐项表决和硬门槛决定修复、补证或交付 |
 
-四条设计流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。
+五条设计流程共用输入基线、交接校验、版本检查、运行恢复和交付逻辑。仅 `classic` 进行三席独立评审。`init --assured` 强制使用 `classic`。
 
 **独立 `collab` 默认在方案和出口各设一个 GPT 评审席位。** Fastone 初始化时使用 [`--cli-profile ppaibb-gpt`](docs/reviewer-routing.md)，只需 GPT 凭据。保留 [`paired_reviews: true`](#workflow-config)，该兼容字段同时启用场景冻结、变异验证和两次评审。
 
 `init --flow` 写入 `config/workflow.yaml` 的 `flow`。首次 `run --flow` 优先于该配置，选择随本次运行固定，原配置文件保留。可先用 `doctor --flow` 预检，预检不会锁定选择。续跑省略参数即可，`status` 显示当前流程。切换流程时请使用新 Block 目录。
 
-普通 Block 首次运行时，若配置中没有 `flow`，默认使用 `collab`。没有流程标记的旧检查点沿用 `classic`。框架版本摘要变化仍需按原规则确认并重新检查。
+普通 Block 首次运行时，若配置中没有 `flow`，默认使用 `collab-direct`。没有流程标记的旧检查点沿用 `classic`。框架版本摘要变化仍需按原规则确认并重新检查。
 
 <a id="infinity"></a>
 ### Infinity 动态规划
@@ -148,7 +149,9 @@ python3 -B -m unittest discover -s framework/tests -v
 
 ### 1.1 流程与步骤编号速查
 
-**默认流程 `collab`** 将方案、实现和修复合并到两位作者的工作中。默认按需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段运行。命令 `status` 的 `phases` 按阶段返回进度，`tasks` 保留每个内部检查点。异步消息、共享白板和问题池均内置于此流程，沿用原来的 `run` 命令。
+**默认流程 `collab-direct`** 省去前置设计方案、验证方案和方案评审。保留 `paired_reviews: true`，配置出口评审用的 GPT。双方按 SPEC 并行实现并确认接口，`--until-stage 2` 停在 Ready。构建、自检、回归、场景和变异验证通过后，两个报告任务只读冻结版本，分别提交 `documents/设计报告.md` 和 `documents/验证报告.md`。独立功能点审查和出口校验使用本轮报告。返修后重新验证并更新两份报告。交付的 `workflow_id` 为 `collab-direct`，`flow` 为 `collab`。见[流程图](docs/flow-atlas.md#collab-direct)。
+
+**保留方案评审的 `collab`** 将方案、实现和修复合并到两位作者的工作中。默认按需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段运行。命令 `status` 的 `phases` 按阶段返回进度，`tasks` 保留每个内部检查点。异步消息、共享白板和问题池均内置于此流程，沿用原来的 `run` 命令。
 
 | 步骤 | 谁做什么 | 下一步 |
 | --- | --- | --- |
@@ -279,7 +282,7 @@ python3 framework/harness.py init --block blocks/dma_demo --name dma_demo
 
 - `--block`：决定文件夹建在哪里（相对当前目录）；
 - `--name` 指定模块名，写入配置文件的 `block_id`。
-- 可选的 `--flow` 设置新 Block 的流程。普通初始化默认 `collab`，`--assured` 固定使用 `classic`。
+- 可选的 `--flow` 设置新 Block 的流程。普通初始化默认 `collab-direct`，`--assured` 固定使用 `classic`。
 
 命令会返回 `block_id: dma_demo`、绝对路径和 `status: INITIALIZED_NOT_READY`，并自动生成以下目录骨架（如果目录已存在，会拒绝覆盖）：
 
@@ -394,7 +397,7 @@ Fastone 用户请先看 [Singularity 与 Slurm 部署说明](IMPLEMENTATION.md#f
 | `cli.yaml` | 用户填写 CLI、API 网关和凭据来源。可选填模型 ID |
 | `agents.yaml` | 部署者填写容器运行时、镜像摘要、受控网络、超时时间和资源配额 |
 | `tools.yaml` | 填入容器运行时、镜像摘要、网络、4 个基础工具的适配命令与超时时间；如需许可证服务器环境变量，填在 `environment` 里 |
-| `workflow.yaml` | `flow` 默认 `collab`。在 Fastone 上保留 `paired_reviews: true`。下方 Docker 直连示例将其设为 `false` |
+| `workflow.yaml` | `flow` 默认 `collab-direct`，保留 `paired_reviews: true`。关闭评审的 Docker 示例须显式选择 `collab` |
 | `retention.yaml` | 首次运行保持默认策略（保留已引用证据，不自动删证据） |
 | `scope.yaml` | 启用[严格条款验收](docs/assurance.md)时，由项目负责人确认必验条款、覆盖率门槛和回归组合 |
 
@@ -661,7 +664,7 @@ python3 monitor/server.py --block blocks/dma_demo --port 8088
 
 - [Infinity](#infinity) 在运行中生成阶段。顶部进度、任务图和执行时间轴按实际派发归档。需要查看固定验收依赖时进入工程视图。
 
-- 阶段来自本次运行冻结的工作流。默认 [Collab](framework/workflows/collab.yaml) 有需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段。自定义流程按实际定义展开。历史记录缺少完整阶段表时，画布按任务依赖分组并明确标注。点击阶段标题可看阶段用时和每次派发。
+- 阶段来自本次运行冻结的工作流。[Collab](framework/workflows/collab.yaml) 有需求与验收标准、设计与验证协作、工程验证、最终验收与交付四个阶段。自定义流程按实际定义展开。历史记录缺少完整阶段表时，画布按任务依赖分组并明确标注。点击阶段标题可看阶段用时和每次派发。
 - 「逐步审批」按记录显示双方确认、评审席意见、裁决、复评、转人工和最终验收。切到「所有步骤」可看每一次派发。单审和历史双审按实际报告显示。检查点就绪和恢复调度都不代表人工批准，页面不会提交人工决定。
 - 「耗时与 Token」按任务区间合并重叠时间。点时间轴左侧的阶段可展开每次尝试。按角色、模型或阶段查看输入与输出，`≥` 表示仅有部分上报，`—` 表示没有可核对的计量或此步骤不涉及调用。CLI 自报值单列。返修成本已计入总量。
 - 「验证质量」可按条款、场景或检查项搜索独立审查依据。「协作记录」可查看双方约定与各轮回复。「任务与文件」保留任务、文件、报告、暂停原因和返修入口。打开详情时保留该次记录，底层有新检查点时会提示更新。
@@ -1330,7 +1333,7 @@ harness-project/
 │   └── script-calls.png / .svg
 ├── framework/                        # 所有 Block 共用的核心框架
 │   ├── harness.py                    # 唯一 CLI 入口
-│   ├── workflows/                    # L3 四条设计流程、四条专项流程和交接规则
+│   ├── workflows/                    # L3 五条设计流程、四条专项流程和交接规则
 │   ├── extensions/                   # 可移除的工具与知识
 │   ├── engine/                       # L2 调度、执行、状态、授权和节点实现
 │   ├── capabilities/                 # L2 agents、eda、review、verification 公共能力

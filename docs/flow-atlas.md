@@ -2,7 +2,7 @@
 
 [查看原六条流程的两页版（PDF）](autochip-six-flows.pdf)
 
-**要交付一个 Block**，选择 [classic](#classic)、[collab](#collab)、[infinity](#infinity) 或 [hierarchical](#hierarchical)。**只需解决一个问题**，直接选 [parallel](#parallel)、[test-first](#test-first)、[critic](#critic) 或 [ablation](#ablation)。以下示例解释分工，未声称取得真实芯片实测结果。
+**要交付一个 Block**，默认选择 [collab-direct](#collab-direct)，也可用 [classic](#classic)、[collab](#collab)、[infinity](#infinity) 或 [hierarchical](#hierarchical)。**只需解决一个问题**，直接选 [parallel](#parallel)、[test-first](#test-first)、[critic](#critic) 或 [ablation](#ablation)。以下示例解释分工，未声称取得真实芯片实测结果。
 
 ## 正式设计与交付
 
@@ -45,9 +45,30 @@ flowchart TD
 - **局限**　交接和复核多。修改接口约定时要回到方案重新对齐。
 - **验收重点**　逐条核对新增延迟、吞吐和清空行为。三席表决不能替代工程实测。
 
+### collab-direct
+
+默认用于新建 Block。双方通过白板确认端口和时序，验收矩阵与场景映射随 TB 提交。实现阶段无需编写方案，也没有方案评审。
+
+```mermaid
+flowchart TD
+    I["读取 SPEC 并确认必测场景"] --> D["RTL"]
+    I --> V["TB、矩阵与场景映射"]
+    D --> S["双方 Ready"]
+    V --> S
+    S --> T{"构建、自检、回归与变异通过？"}
+    T -- 否 --> R["定位问题并返修"]
+    R --> S
+    T -- 是 --> DR["设计报告"]
+    T -- 是 --> VR["验证报告"]
+    DR --> A{"独立功能审查与出口校验"}
+    VR --> A
+    A -- 通过 --> O["冻结交付"]
+    A -- 需返修 --> R
+```
+
 ### collab
 
-**02 · 设计与验证 AI 协作，默认流程**　适合从需求直接做出可验证工程，尤其需要双方反复确认接口的模块。
+**02 · 设计与验证 AI 协作，含方案评审**　适合从需求直接做出可验证工程，尤其需要双方反复确认接口的模块。
 
 **芯片问题**　请求被反压同时发生清空，设计何时取消事务，验证在哪一拍停止期待响应？
 

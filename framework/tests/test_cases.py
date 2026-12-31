@@ -81,7 +81,7 @@ class Trials(unittest.TestCase):
 
     def test_only_registered_workflows_are_offered(self):
         inventory = harness.workflows()
-        self.assertEqual(inventory['run'], ('classic', 'collab', 'hierarchical', 'infinity'))
+        self.assertEqual(inventory['run'], ('classic', 'collab', 'collab-direct', 'hierarchical', 'infinity'))
         self.assertEqual([row['flow'] for row in inventory['cases']], sorted(BATCHES))
         self.assertTrue(all(row['mode'] == 'trial' and not row['problems'] for row in inventory['cases']))
         for name in inventory['run']:

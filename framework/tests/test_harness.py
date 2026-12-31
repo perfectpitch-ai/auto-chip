@@ -82,9 +82,9 @@ class SyntheticBackend:
             points.append(dict(id='POINT-%03d' % (len(points) + 1), requirement_id=row['id'],
                                behavior=row['id'] + ' 对应的输入和输出行为', check_ids=row['checks'],
                                spec_ref=source + '#L' + str(line),
-                               design_ref='docs/详细设计方案.md#L5',
+                               design_ref='docs/设计报告.md#L5' if (inputs/'docs/设计报告.md').exists() else 'docs/详细设计方案.md#L5',
                                rtl_ref='engineering/design/dut.sv#L3',
-                               verification_ref='docs/验证方案.md#L5',
+                               verification_ref='docs/验证报告.md#L5' if (inputs/'docs/验证报告.md').exists() else 'docs/验证方案.md#L5',
                                stimulus_ref='engineering/verification/dut.sv#L4',
                                tb_ref='engineering/verification/dut.sv#L5',
                                evidence_ref=(str(log.relative_to(inputs))+'#L1' if log else 'evidence/regression.json#L1'), verdict='PASS',
@@ -163,6 +163,8 @@ class SyntheticBackend:
                 matrix=read_json(base/'input/contracts/acceptance.json')
                 refs=['docs/详细设计方案.md#L5','docs/验证方案.md#L5',
                       'engineering/design/dut.sv#L3','engineering/verification/dut.sv#L4']
+                if state.get('workflow_id') == 'collab-direct':
+                    refs[:2] = ['docs/设计报告.md#L5','docs/验证报告.md#L5']
                 if task['role_type']=='collab_exit_review':
                     log=next((base/'input/evidence/raw').glob('3.4-*/simulate/vcs/simulate.log'))
                     refs+=['contracts/spec-audit.json#L1',str(log.relative_to(base/'input'))+'#L1']
@@ -661,7 +663,7 @@ class HarnessTests(unittest.TestCase):
         write_config(self.block/'config/project.yaml',value)
         with self.assertRaises(HarnessError):configs(self.block)
         sections=read_json(F/'templates/sections.json')
-        self.assertEqual(len(sections),21)
+        self.assertEqual(len(sections),23)
         self.assertIn('验证结果评分与归因报告',sections)
         self.assertTrue(all((F/'templates'/(n+'.md')).is_file() for n in sections))
         self.assertFalse((F/'capabilities/isolation.py').exists())

@@ -123,7 +123,7 @@ def execution_documents(ctx,item):
                 '代码覆盖率':a.json_block([c for c in coverage if c['kind']=='code']),
                 '功能覆盖率':a.json_block([c for c in coverage if c['kind']=='functional']),
                 '约束门槛与差距':a.json_block({'targets':targets,'actual':coverage}),
-                '排除项与依据':'仅使用原始验证约束及已批准验证方案中的排除项；本报告没有新增授权排除项。',
+                '排除项与依据':'仅采用已获批准的排除项。本报告没有新增授权排除项。',
                 '采集状态与证据':a.json_block({'execution':limitations,'evidence':evidence,'missing':'缺失采集数据不记为 0% 或通过'})}}
     for name in names:
         ctx.artifact('docs/'+name+'.md',a.render(name,contents[name]),item)

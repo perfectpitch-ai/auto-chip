@@ -20,6 +20,25 @@ import test_plan_checks
 
 
 class MonitorTests(unittest.TestCase):
+    def test_direct_report_sequence(self):
+        path = self.block / 'config/workflow.yaml'
+        write_config(path, dict(read_config(path), flow='collab-direct', paired_reviews=True))
+        for stage in ('preview', 'sync', 'complete'):
+            if stage != 'preview':
+                result = self.controller.run(100, until_stage='2' if stage == 'sync' else None)
+                self.assertFalse(result['wait'])
+            view = self.get()
+            keys = [n['id'] for n in view['nodes']]
+            self.assertNotIn('3.plan', keys)
+            self.assertIn('3.exit.gpt', keys)
+            self.assertLess(keys.index('3.mutation'), keys.index('3.report.design'))
+            self.assertLess(keys.index('3.report.verification'), keys.index('3.5.audit'))
+            if stage == 'sync':
+                self.assertTrue(view['plan_ready'])
+            if stage == 'complete':
+                self.assertEqual([k for p in view['phases'] for k in p['tasks']], keys)
+                self.assertEqual(view['collab']['reviews'][-1]['stage'], 'exit')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

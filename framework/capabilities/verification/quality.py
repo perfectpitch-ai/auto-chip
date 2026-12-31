@@ -3,7 +3,7 @@ import json
 import re
 
 from adapters.vcs_adapter import expand_design
-from capabilities import artifacts as a
+from capabilities import artifacts as a, direct
 from capabilities.scope import KEY, policy
 
 PROOF = "evidence/implementation.json"
@@ -63,11 +63,12 @@ def compare(plan, rtl, tb, top, spec):
     expected={}
     actual={}
     try:
-        expected=expected_ports(plan)
         actual=actual_ports(rtl,top)
-        for name in sorted(set(expected)|set(actual)):
-            if actual.get(name)!=expected.get(name):
-                failures.append('port:'+name)
+        if plan is not None:
+            expected=expected_ports(plan)
+            for name in sorted(set(expected)|set(actual)):
+                if actual.get(name)!=expected.get(name):
+                    failures.append('port:'+name)
     except ValueError as exc:
         failures.append('port_table:'+str(exc))
     clean=uncomment(tb)
@@ -76,6 +77,9 @@ def compare(plan, rtl, tb, top, spec):
         declared.update(re.findall(r'"([A-Za-z0-9_.-]+)"',clean))
     missing=sorted(set(spec['required_checks'])-declared)
     failures.extend('checker:'+name for name in missing)
+    if plan is None:
+        return dict(top=top, ports=actual, missing_check_ids=missing, failures=failures,
+                    scope='RTL 顶层端口和 TB 检查标记。报告提交时核对端口表及检查编号。')
     return dict(top=top,planned_ports=len(expected),actual_ports=len(actual),
                 missing_check_ids=missing,failures=failures,
                 scope="ANSI 端口声明和 TB 检查标记。行为、可达性和真实判据须由执行与 3.5 复核。")
@@ -88,7 +92,8 @@ def static_report(block,state,spec):
         if name not in items:
             raise a.HarnessError('缺少实现对照材料 '+name)
         return store.get(items[name]['sha256']).decode()
-    plan=read('docs/详细设计方案.md')
+    post = state.get('workflow_id') == direct.FLOW
+    plan = None if post else read('docs/详细设计方案.md')
     config='engineering/verification/vcs.json'
     project=expand_design(json.loads(read(config)),items) if config in items else {}
     files=project.get('sources') or [key[len('engineering/'):] for key in items if key.startswith('engineering/') and key.endswith(('.v','.sv'))]
@@ -102,13 +107,33 @@ def static_report(block,state,spec):
     if not isinstance(top,str) or not re.fullmatch(NAME,top):
         raise a.HarnessError('无法识别顶层模块，需在 vcs.json 中明确 dut_modules 第一项')
     result=compare(plan,rtl,tb,top,spec)
-    vp=read('docs/验证方案.md')
-    for check in spec['required_checks']:
-        if not re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(check)+r'(?![A-Za-z0-9_-])',vp):
-            result['failures'].append('verification_plan:'+check)
+    if not post:
+        vp=read('docs/验证方案.md')
+        for check in spec['required_checks']:
+            if not re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(check)+r'(?![A-Za-z0-9_-])',vp):
+                result['failures'].append('verification_plan:'+check)
     from capabilities.eda.eda_runner import source_fingerprint
     result['source_fingerprint']=source_fingerprint(state)
     return result
+
+
+def check_report(block, state, name, text):
+    if name not in direct.REPORTS.values() or not policy(state).get('implementation'):
+        return
+    store = a.Store(block)
+    def read(path):
+        return json.loads(store.get(a.require_artifact(state, path)['sha256']))
+    if name == direct.DESIGN:
+        try:
+            ports = expected_ports(text)
+        except ValueError as exc:
+            raise a.HarnessError('设计报告端口表无效') from exc
+        if a.canonical(ports) != a.canonical(read(PROOF)['ports']):
+            raise a.HarnessError('设计报告端口表与冻结 RTL 不符')
+    else:
+        for check in read('contracts/acceptance.json')['required_checks']:
+            if not re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(check)+r'(?![A-Za-z0-9_-])',text):
+                raise a.HarnessError('验证报告缺少检查编号 ' + check)
 
 
 def attach_implementation(block,state,task,result,entries):

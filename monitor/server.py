@@ -121,7 +121,7 @@ def members(step, flow="classic"):
 
 TASK_STEP = {key: step for step in STEPS for key in members(step)}
 TASK_STEP["3.5.check"] = "3.5"
-TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.UNIT_STEPS,
+TASK_STEP.update({step: step for step in (*collab.STEPS, *collab.REPORT_STEPS, *collab.UNIT_STEPS,
                                           *collab.REVIEW_STEPS, *collab.ASSURANCE_STEPS)})
 
 
@@ -210,7 +210,9 @@ def node_info(step, tasks, workflow, flow="classic"):
         status = "READY"
     else:
         status = "PENDING"
-    if step in collab.UNIT_STEPS:
+    if step in collab.REPORT_STEPS:
+        title = collab.REPORT_STEPS[step]
+    elif step in collab.UNIT_STEPS:
         title = collab.UNIT_STEPS[step]
     elif step in collab.ASSURANCE_STEPS:
         title = collab.ASSURANCE_STEPS[step]
@@ -328,7 +330,7 @@ def progress(node, state, spec, results, space=None, units=None):
         detail = "涉及规格歧义或新增功能，确认是否变更输入后再恢复。"
     elif step in collab.UNIT_STEPS:
         return hierarchy.progress(step, status, units or [])
-    elif state.get("flow") in collab.FLOWS and step in collab.GOALS:
+    elif state.get("flow") in collab.FLOWS and (step in collab.GOALS or step in collab.REPORT_STEPS):
         info = collab.progress(state, step, status, space)
         if state["flow"] == "hierarchical" and step in hierarchy.GOALS:
             info["detail"] = hierarchy.GOALS[step]
@@ -469,8 +471,8 @@ def load_state(block):
                 flow = "classic" if strict is True else "collab"
             if flow in (*collab.FLOWS, "classic"):
                 state["flow"] = flow
-            elif flow == "infinity":
-                state.update(flow="collab", workflow_id="infinity")
+            elif flow in ("infinity", "collab-direct"):
+                state.update(flow="collab", workflow_id=flow)
             elif flow == "dual":
                 # Continue to read historical checkpoints, never offer this profile on a new run.
                 state.update(status="NEEDS_HUMAN", retired=True, wait={
@@ -551,7 +553,7 @@ def snapshot(block):
     elif collaborative:
         plan_ready = (state["status"] == "READY" and tasks.get("3.sync", {}).get("status") == "DONE"
                       and tasks.get("3.3", {}).get("status") == "PENDING"
-                      and (not collab.paired(state) or all(tasks["3.plan." + name]["status"] == "PENDING"
+                      and (not collab.paired(state) or state.get("workflow_id") == "collab-direct" or all(tasks["3.plan." + name]["status"] == "PENDING"
                                                           for name in collab.reviewers(state))))
     history, routes = loops.task_history(state, TASK_STEP, read)
     return dict(block=project.get("block_id", block.name), run_id=state["run_id"], plan_ready=plan_ready,
